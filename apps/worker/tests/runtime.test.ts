@@ -237,6 +237,43 @@ describe('limits', () => {
     );
     expect(usage.map((row) => row.costMicroUsd)).toEqual([7, 7, 7]);
   });
+
+  it('stops at the monthly budget of the workspace, counting this month only', async () => {
+    const agent = testAgent([], {
+      async first({ generate, state }) {
+        await generate({ model: 'test/one', system: '', messages: [] });
+        return { next: 'first', state };
+      },
+    });
+    let asked = 0;
+    work([agent], {
+      generate: () => {
+        asked++;
+        return Promise.resolve({
+          text: '',
+          object: undefined,
+          toolCalls: [],
+          finishReason: 'stop',
+          inputTokens: 1,
+          outputTokens: 1,
+          costMicroUsd: 400_000,
+        });
+      },
+    });
+    const setBudget = (monthlyBudgetUsd: number) =>
+      withContext(r.db, r.owner, (tx) => tx.update(schema.workspace).set({ monthlyBudgetUsd }));
+    const admin = new pg.Client(r.adminUrl);
+    await admin.connect();
+    // Earlier tests spent a little. Last month's spending must not count.
+    await admin.query(`update usage_record set created_at = now() - interval '32 days'`);
+    await setBudget(1);
+    const { run } = await r.waitFor(await r.start(agent, {}), 'FAILED');
+    expect(run.error?.code).toBe('BUDGET_REACHED');
+    expect(asked).toBe(3);
+    await admin.query(`update usage_record set created_at = now() - interval '32 days'`);
+    await admin.end();
+    await setBudget(50);
+  });
 });
 
 describe('tools', () => {

@@ -1,8 +1,17 @@
 import js from '@eslint/js';
+import hooks from 'eslint-plugin-react-hooks';
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
-  { ignores: ['**/node_modules', 'coverage'] },
+  {
+    ignores: [
+      '**/node_modules',
+      'coverage',
+      '**/.next',
+      '**/next-env.d.ts',
+      '**/postcss.config.js',
+    ],
+  },
   js.configs.recommended,
   ...tseslint.configs.recommendedTypeChecked,
   {
@@ -18,4 +27,5 @@ export default tseslint.config(
       'no-console': 'error',
     },
   },
+  { files: ['apps/web/**/*.tsx', 'apps/web/**/use-*.ts'], ...hooks.configs.flat.recommended },
 );

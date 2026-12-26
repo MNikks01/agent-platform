@@ -1,7 +1,7 @@
 import { metrics, SpanStatusCode, trace, type Span } from '@opentelemetry/api';
 import type { ExecutionStatus } from '@platform/contracts';
 import { schema, withContext, type Database, type Transaction } from '@platform/database';
-import { and, count, eq, gt, sql } from 'drizzle-orm';
+import { and, count, eq, gt, gte, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import type { Agent, AgentRegistry, StepResult } from './agent.ts';
 import { InfrastructureError, RunError, RunStopped, toFailure, ToolError } from './errors.ts';
@@ -10,7 +10,7 @@ import type { LanguageModel, ModelRequest, ModelResponse } from './model.ts';
 import { updateExecution, type Execution, type ExecutionRef, type NewEvent } from './store.ts';
 import { createToolCaller, untilAborted } from './tool-caller.ts';
 
-const { agentExecution, approval, usageRecord } = schema;
+const { agentExecution, approval, usageRecord, workspace } = schema;
 
 const tracer = trace.getTracer('agent-runtime');
 const meter = metrics.getMeter('agent-runtime');
@@ -292,6 +292,33 @@ class Run {
     this.changed();
   }
 
+  /** Checked before each call, so runs working at once can pass it by their calls in progress. */
+  private async checkMonthlyBudget(): Promise<void> {
+    const { workspaceId } = this.ref;
+    const { budget, spent } = await this.transaction(async (tx) => {
+      const [settings] = await tx
+        .select({ budget: workspace.monthlyBudgetUsd })
+        .from(workspace)
+        .where(eq(workspace.id, workspaceId));
+      const [month] = await tx
+        .select({ spent: sql<string>`coalesce(sum(${usageRecord.costMicroUsd}), 0)` })
+        .from(usageRecord)
+        .where(
+          and(
+            eq(usageRecord.workspaceId, workspaceId),
+            gte(usageRecord.createdAt, sql`date_trunc('month', now(), 'UTC')`),
+          ),
+        );
+      return { budget: settings!.budget, spent: Number(month!.spent) / 1_000_000 };
+    });
+    if (spent >= budget) {
+      throw new RunError(
+        'BUDGET_REACHED',
+        `This workspace has used its model budget of $${budget} for this month`,
+      );
+    }
+  }
+
   private async generate(
     request: ModelRequest,
     maxTokens: number,
@@ -301,6 +328,7 @@ class Run {
     const remaining = maxTokens - this.execution.tokensUsed;
     if (remaining <= 0)
       throw new RunError('TOKEN_LIMIT', `Reached the limit of ${maxTokens} tokens`);
+    await this.checkMonthlyBudget();
     const maxOutputTokens = Math.min(request.maxOutputTokens ?? 8_192, remaining);
     return tracer.startActiveSpan(
       `chat ${request.model}`,

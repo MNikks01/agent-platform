@@ -1,0 +1,82 @@
+'use client';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import Link from 'next/link';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { AccountForm, EMAIL } from '../../../components/account-form.tsx';
+import { Button, Failure } from '../../../components/ui.tsx';
+import { api, ApiError } from '../../../lib/api.ts';
+import { safePath } from '../../../lib/format.ts';
+
+export default function SignIn() {
+  const params = useSearchParams();
+  const router = useRouter();
+  const cache = useQueryClient();
+  const next = safePath(params.get('next'));
+  return (
+    <>
+      {params.has('verified') && !params.has('error') && (
+        <p role="status" className="mb-6 border-l-4 border-good pl-3">
+          Your email is verified. Sign in to continue.
+        </p>
+      )}
+      {params.has('error') && (
+        <p role="alert" className="mb-6 border-l-4 border-bad pl-3">
+          That verification link no longer works. Sign in to get a new one.
+        </p>
+      )}
+      <AccountForm
+        title="Sign in"
+        action="Sign in"
+        inputs={[
+          EMAIL,
+          {
+            name: 'password',
+            label: 'Password',
+            type: 'password',
+            autoComplete: 'current-password',
+          },
+        ]}
+        submit={async (values) => {
+          await api('POST', '/auth/sign-in/email', values);
+          cache.clear();
+          router.replace(next);
+        }}
+        explain={(error, { email }) =>
+          error instanceof ApiError && error.code === 'EMAIL_NOT_VERIFIED' ? (
+            <Unverified email={email!} />
+          ) : undefined
+        }
+      >
+        <p>
+          <Link href="/forgot-password">Reset your password</Link>
+        </p>
+        <p>
+          New here? <Link href="/sign-up">Create an account</Link>
+        </p>
+      </AccountForm>
+    </>
+  );
+}
+
+function Unverified({ email }: { email: string }) {
+  const resend = useMutation({
+    mutationFn: () =>
+      api('POST', '/auth/send-verification-email', {
+        email,
+        callbackURL: `${location.origin}/sign-in?verified=1`,
+      }),
+  });
+  return (
+    <div role="alert" className="space-y-3 border-l-4 border-bad pl-3">
+      <p>Verify your email before you sign in. The link is in your inbox.</p>
+      {resend.isSuccess ? (
+        <p>A new link is on its way to {email}.</p>
+      ) : (
+        <Button onClick={() => resend.mutate()} disabled={resend.isPending}>
+          Send the link again
+        </Button>
+      )}
+      <Failure error={resend.error} />
+    </div>
+  );
+}

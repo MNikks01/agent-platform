@@ -1,5 +1,5 @@
 import type { Role } from '@platform/contracts';
-import { agents } from '@platform/agents';
+import { createAgents } from '@platform/agents';
 import { createDatabase, schema } from '@platform/database';
 import { createLogger } from '@platform/observability';
 import { and, desc, eq, like } from 'drizzle-orm';
@@ -40,7 +40,7 @@ export async function startApp(env: Record<string, string> = {}) {
     config,
     db: database.db,
     redis,
-    agents,
+    agents: createAgents(),
     log: createLogger(config.LOG_LEVEL),
   });
 
@@ -56,7 +56,7 @@ export async function startApp(env: Record<string, string> = {}) {
         .limit(1);
       if (!mail) throw new Error(`No mail for ${to}`);
       return mail.body;
-    });
+    }, 15_000);
   const linkIn = (text: string) => /https?:\/\/\S+/.exec(text)![0];
 
   async function signIn(email: string, password = PASSWORD) {

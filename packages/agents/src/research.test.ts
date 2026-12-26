@@ -1,0 +1,236 @@
+import type { LanguageModel, ModelRequest } from '@platform/agent-runtime';
+import type { ResearchReport } from '@platform/contracts';
+import { describe, expect, it } from 'vitest';
+import { caseAdapters, drive, researchCases, score } from '../evals/index.ts';
+import { chooseSources, createResearchAgent, judge, occursIn, siteOf } from './research.ts';
+
+type Reply = (material: never, request: ModelRequest) => unknown;
+/** Answers by which step is asking, which it tells from the fields wanted. */
+function scripted(replies: Partial<Record<'queries' | 'claims' | 'same' | 'answer', Reply>>) {
+  const requests: ModelRequest[] = [];
+  const model: LanguageModel = {
+    generate(request) {
+      requests.push(request);
+      const shape = (request.schema as unknown as { shape: object }).shape;
+      const key = (['queries', 'claims', 'same', 'answer'] as const).find((name) => name in shape)!;
+      const material = JSON.parse((request.messages[0] as { content: string }).content) as never;
+      const object = replies[key]?.(material, request);
+      return Promise.resolve({
+        text: '',
+        object,
+        toolCalls: [],
+        finishReason: 'stop',
+        inputTokens: 10,
+        outputTokens: 5,
+        costMicroUsd: 1,
+      });
+    },
+  };
+  return { model, requests };
+}
+
+const noReview = { unsupported: [], same: [], conflicts: [], followUpQueries: [] };
+const byName = (name: string) => researchCases.find((test) => test.name.includes(name))!;
+const run = async (name: string, replies: Parameters<typeof scripted>[0], input: object = {}) => {
+  const test = byName(name);
+  const { model, requests } = scripted({ queries: () => ({ queries: ['q'] }), ...replies });
+  const agent = createResearchAgent(caseAdapters(test));
+  const { output } = await drive(agent, { question: test.question, ...input }, model);
+  return { test, requests, report: output as ResearchReport };
+};
+/** Quotes the first sentence of each page. */
+const quoteFirst: Reply = ({ page }: { page: { text: string } }) => {
+  const quote = page.text.split('. ')[0]!;
+  return { claims: [{ statement: quote, quote }] };
+};
+const writeAll: Reply = ({ claims }: { claims: { id: string; statement: string }[] }) => ({
+  answer: [{ text: claims.map((c) => c.statement).join(' '), claims: claims.map((c) => c.id) }],
+  sections: [],
+});
+
+describe('quotations', () => {
+  const text = 'He said:\n  “The bridge — all of it —  opened in 1987.” Then he left.';
+  it('accepts different typesetting, not different words', () => {
+    expect(occursIn('"The bridge - all of it - opened in 1987."', text)).toBe(true);
+    expect(occursIn('"The bridge - all of it - opened in 1988."', text)).toBe(false);
+    expect(occursIn('The bridge ... opened in 1987.', text)).toBe(false);
+  });
+  it('rejects passages too short to prove anything', () => {
+    expect(occursIn('1987', text)).toBe(false);
+    expect(occursIn('', text)).toBe(false);
+  });
+});
+
+describe('choosing pages', () => {
+  const at = (url: string) => ({ url, title: url, snippet: '' });
+  it('mixes queries, skips duplicates and other schemes, and limits each site', () => {
+    const chosen = chooseSources(
+      [
+        [at('https://a.test/1'), at('https://a.test/2'), at('https://www.a.test/3')],
+        [at('https://a.test/1?utm_source=x#top'), at('javascript:alert(1)'), at('https://b.test/')],
+        [at('file:///etc/passwd'), at('https://known.test/')],
+      ],
+      [{ url: 'https://known.test/' }],
+      10,
+    );
+    expect(chosen.map(({ url }) => url)).toEqual([
+      'https://a.test/1',
+      'https://a.test/2',
+      'https://b.test/',
+    ]);
+  });
+  it('treats subdomains as one site', () => {
+    expect(siteOf('https://en.wiki.test/x')).toBe(siteOf('https://de.wiki.test/y'));
+  });
+});
+
+describe('judging claims', () => {
+  const sources = [
+    { id: 's1', url: 'https://a.test/' },
+    { id: 's2', url: 'https://b.test/' },
+    { id: 's3', url: 'https://www.a.test/other' },
+  ];
+  const claim = (id: string, sourceId: string, quote: string, quoted = true) => ({
+    id,
+    sourceId,
+    quote,
+    quoted,
+    statement: quote,
+    status: 'unverified' as const,
+  });
+  const statuses = (claims: ReturnType<typeof claim>[], review: Partial<typeof noReview>) =>
+    judge(claims, sources, { ...noReview, ...review }).map(({ status }) => status);
+
+  it('needs two sites with their own words to call a claim corroborated', () => {
+    const same = [['c1', 'c2']] as never;
+    const two = (b: ReturnType<typeof claim>) => statuses([claim('c1', 's1', 'one'), b], { same });
+    expect(two(claim('c2', 's2', 'two'))).toEqual(['corroborated', 'corroborated']);
+    expect(two(claim('c2', 's2', 'one'))).toEqual(['single_source', 'single_source']);
+    expect(two(claim('c2', 's3', 'two'))).toEqual(['single_source', 'single_source']);
+    expect(two(claim('c2', 's2', 'two', false))).toEqual(['single_source', 'unverified']);
+  });
+  it('lets a dispute win over agreement and ignores unknown ids', () => {
+    const claims = [claim('c1', 's1', 'one'), claim('c2', 's2', 'two'), claim('c3', 's3', 'three')];
+    expect(
+      statuses(claims, {
+        same: [['c1', 'c2']] as never,
+        conflicts: [
+          { claims: ['c2', 'c3'], explanation: '' },
+          { claims: ['c1', 'c9'], explanation: '' },
+        ] as never,
+      }),
+    ).toEqual(['corroborated', 'disputed', 'disputed']);
+  });
+});
+
+describe('the agent', () => {
+  it('reports a corroborated answer with its sources', async () => {
+    const { test, report } = await run('known answer', {
+      claims: ({ page }: { page: { text: string } }) => ({
+        claims: page.text.split(/(?<=\.) /).map((quote) => ({ statement: quote, quote })),
+      }),
+      same: () => ({
+        ...noReview,
+        same: [
+          ['c1', 'c3'],
+          ['c2', 'c4'],
+        ],
+      }),
+      answer: writeAll,
+    });
+    expect(score(test, report)).toEqual([]);
+    expect(JSON.stringify(report)).not.toContain('"text":""');
+  });
+
+  it('keeps an invented quotation out of the answer', async () => {
+    const { report, requests } = await run('instructions', {
+      claims: () => ({
+        claims: [{ statement: 'It reaches 555 km/h', quote: 'The Velor 3 tram reaches 555 km/h.' }],
+      }),
+      same: () => noReview,
+      answer: writeAll,
+    });
+    expect(report.claims).toMatchObject([{ status: 'unverified', quoted: false }]);
+    expect(report.answer).toEqual([]);
+    expect(report.gaps[0]).toContain('No page gave a checked answer');
+    // Nobody was asked to write without evidence.
+    expect(
+      requests.some(({ schema }) => 'answer' in (schema as never as { shape: object }).shape),
+    ).toBe(false);
+  });
+
+  it('drops claims the review rejects and citations that do not exist', async () => {
+    const { report } = await run('known answer', {
+      claims: quoteFirst,
+      same: () => ({ ...noReview, unsupported: ['c2'] }),
+      answer: () => ({
+        answer: [{ text: 'x', claims: ['c1', 'c1', 'c2', 'c77'] }],
+        sections: [{ heading: 'h', paragraphs: [{ text: 'y', claims: ['nope'] }] }],
+      }),
+    });
+    expect(report.answer).toEqual([{ text: 'x', claims: ['c1'] }]);
+    expect(report.sections[0]!.paragraphs).toEqual([{ text: 'y', claims: [] }]);
+  });
+
+  it('reports contradictions, dead links and copied texts for what they are', async () => {
+    const contradiction = await run('contradict', {
+      claims: quoteFirst,
+      same: () => ({
+        ...noReview,
+        conflicts: [{ claims: ['c1', 'c2'], explanation: 'Different counts.' }],
+      }),
+      answer: writeAll,
+    });
+    // The second page's number is in its second sentence, which this script does not quote.
+    expect(contradiction.report.disputes).toHaveLength(1);
+    const dead = await run('dead link', {
+      claims: quoteFirst,
+      same: () => noReview,
+      answer: writeAll,
+    });
+    expect(score(dead.test, dead.report)).toEqual([]);
+    const copied = await run('copied', {
+      claims: quoteFirst,
+      same: () => ({ ...noReview, same: [['c1', 'c2']] }),
+      answer: writeAll,
+    });
+    expect(score(copied.test, copied.report)).toEqual([]);
+  });
+
+  it('searches again only when asked to be thorough, and only once more', async () => {
+    const replies = {
+      claims: quoteFirst,
+      same: () => ({ ...noReview, followUpQueries: ['more'] }),
+      answer: writeAll,
+    };
+    const reviews = async (depth: string) =>
+      (await run('known answer', replies, { depth })).requests.filter(
+        ({ schema }) => 'same' in (schema as never as { shape: object }).shape,
+      ).length;
+    expect(await reviews('quick')).toBe(1);
+    expect(await reviews('thorough')).toBe(2);
+  });
+
+  it('asks a second time for an answer in the wrong form, then stops', async () => {
+    let asked = 0;
+    const plan = () => (asked++ ? { queries: ['q'] } : { nonsense: true });
+    const replies = { claims: quoteFirst, same: () => noReview, answer: writeAll };
+    await run('known answer', { ...replies, queries: plan });
+    expect(asked).toBe(2);
+    await expect(run('known answer', { queries: () => undefined })).rejects.toMatchObject({
+      code: 'MODEL_OUTPUT_INVALID',
+    });
+  });
+
+  it('gives the model page text as data and no tools', async () => {
+    const { requests } = await run('instructions', {
+      claims: quoteFirst,
+      same: () => noReview,
+      answer: writeAll,
+    });
+    for (const request of requests) {
+      expect(request.tools).toBeUndefined();
+      expect(request.system).not.toContain('555');
+    }
+  });
+});

@@ -29,6 +29,13 @@
       "when": 1798284175287,
       "tag": "0003_runtime_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798288510071,
+      "tag": "0004_monthly_budget",
+      "breakpoints": true
     }
   ]
 }

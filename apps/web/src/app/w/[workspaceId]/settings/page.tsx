@@ -1,0 +1,91 @@
+'use client';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { Button, controlClass, Failure, Field } from '../../../../components/ui.tsx';
+import { api } from '../../../../lib/api.ts';
+import { useCan, useWorkspace, useWorkspaceId } from '../../../../lib/queries.ts';
+
+export default function Settings() {
+  const id = useWorkspaceId();
+  const cache = useQueryClient();
+  const { data } = useWorkspace();
+  const canUpdate = useCan('workspace:update');
+  const save = useMutation({
+    mutationFn: (patch: object) => api('PATCH', `/workspaces/${id}`, patch),
+    onSuccess: () =>
+      Promise.all([
+        cache.invalidateQueries({ queryKey: ['workspace', id] }),
+        cache.invalidateQueries({ queryKey: ['workspaces'] }),
+      ]),
+  });
+  if (!data) return null;
+  return (
+    <form
+      className="max-w-lg space-y-6"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const form = new FormData(event.currentTarget);
+        save.mutate({
+          name: form.get('name'),
+          allowSelfApproval: form.get('allowSelfApproval') === 'on',
+          monthlyBudgetUsd: Number(form.get('monthlyBudgetUsd')),
+        });
+      }}
+    >
+      <h1>Settings</h1>
+      <fieldset disabled={!canUpdate || save.isPending} className="space-y-6">
+        <Field label="Workspace name">
+          {(ids) => (
+            <input
+              {...ids}
+              name="name"
+              required
+              maxLength={80}
+              defaultValue={data.name}
+              className={controlClass}
+            />
+          )}
+        </Field>
+        <Field
+          label="People may approve their own runs"
+          hint="Turn this off to require a second person for every risky operation."
+        >
+          {(ids) => (
+            <input
+              {...ids}
+              name="allowSelfApproval"
+              type="checkbox"
+              defaultChecked={data.allowSelfApproval}
+              className="block size-5"
+            />
+          )}
+        </Field>
+        <Field
+          label="Model budget per month, US dollars"
+          hint="Runs stop when their estimated cost reaches this. It starts again on the first of the month, UTC."
+        >
+          {(ids) => (
+            <input
+              {...ids}
+              name="monthlyBudgetUsd"
+              type="number"
+              min={0}
+              max={100000}
+              step={1}
+              required
+              defaultValue={data.monthlyBudgetUsd}
+              className={controlClass}
+            />
+          )}
+        </Field>
+        {canUpdate && (
+          <Button type="submit" kind="primary">
+            Save changes
+          </Button>
+        )}
+      </fieldset>
+      {!canUpdate && <p className="text-soft">Only owners and admins can change these.</p>}
+      <Failure error={save.error} />
+      <p role="status">{save.isSuccess && 'Changes saved.'}</p>
+    </form>
+  );
+}

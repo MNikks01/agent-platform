@@ -22,6 +22,7 @@ const present = (row: typeof workspace.$inferSelect, role: Role) => ({
   name: row.name,
   role,
   allowSelfApproval: row.allowSelfApproval,
+  monthlyBudgetUsd: row.monthlyBudgetUsd,
   createdAt: row.createdAt.toISOString(),
 });
 

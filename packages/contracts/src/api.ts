@@ -43,7 +43,11 @@ export const invitationParams = workspaceParams.extend({ invitationId: z.uuid() 
 const name = z.string().trim().min(1).max(80);
 export const workspaceInput = z.object({ name });
 export const workspacePatch = z
-  .object({ name, allowSelfApproval: z.boolean() })
+  .object({
+    name,
+    allowSelfApproval: z.boolean(),
+    monthlyBudgetUsd: z.number().int().min(0).max(100_000),
+  })
   .partial()
   .refine((patch) => Object.keys(patch).length > 0, 'Nothing to change');
 export const workspace = z.object({
@@ -52,6 +56,7 @@ export const workspace = z.object({
   role,
   /** Whether people may approve operations their own runs asked for. */
   allowSelfApproval: z.boolean(),
+  monthlyBudgetUsd: z.number(),
   createdAt: z.iso.datetime(),
 });
 

@@ -1,9 +1,9 @@
 # Agent Platform
 
 A platform for running AI agents on engineering work, with tenant isolation, audit and human
-approval underneath. **Today it contains the foundation (accounts, workspaces, roles, audit) and
-the runtime that executes agents safely. The only agent is a diagnostic one, and there is no web
-interface yet.**
+approval underneath. **Today it contains the foundation (accounts, workspaces, roles, audit), the
+runtime that executes agents safely, a web app, and the first agent, Deep Research. Deep Research has
+not been run against a real model or search service yet.**
 [docs/roadmap.md](docs/roadmap.md) tracks what exists and what is next.
 
 ## Run it
@@ -20,26 +20,26 @@ pnpm dev
 
 | Address                    | What                                             |
 | -------------------------- | ------------------------------------------------ |
+| http://localhost:3100      | The web app                                      |
 | http://localhost:4000/docs | API reference, generated from the route schemas  |
 | http://localhost:8025      | Mailpit: verification, reset and invitation mail |
 | http://localhost:3200      | Grafana, after the step below                    |
 
 For traces and metrics, uncomment `OTEL_EXPORTER_OTLP_ENDPOINT` in `.env` and run
-`docker compose --profile observability up -d`. To run the API and worker from the production image instead of
+`docker compose --profile observability up -d`. To run everything from the production images instead of
 `pnpm dev`, use `docker compose --profile app up -d --build`.
 
 ## Run an agent
 
-`pnpm dev` starts the API and the worker. Sign up and create a workspace through the API, then:
+Open http://localhost:3100, sign up, follow the link in Mailpit, create a workspace and start a run.
 
-```bash
-curl -b cookies.txt -H 'content-type: application/json' \
-  -d '{"agentId":"diagnostic","input":{"scenario":"approval"}}' \
-  http://localhost:4000/api/v1/workspaces/$WORKSPACE/executions
-```
+- **Diagnostic** checks the installation and changes nothing. It needs no key, except for its model
+  check.
+- **Deep Research** answers a question from public web pages. It needs `ANTHROPIC_API_KEY` or
+  `OPENAI_API_KEY`, and `TAVILY_API_KEY` for web search, in `.env`. The question is sent to both
+  services. Without a key a run stops and says which service is missing.
 
-Other scenarios are `ok`, `fail`, `loop` and `model`. The last needs `ANTHROPIC_API_KEY` or
-`OPENAI_API_KEY` in `.env`; nothing else does.
+Each workspace has a monthly model budget, $50 unless changed in its settings.
 
 ## Check it
 
@@ -50,13 +50,31 @@ pnpm check
 That runs formatting, lint, types and all tests. Integration tests start their own Postgres and
 Redis containers, so Docker must be running; they never touch the development database.
 
+```bash
+docker compose --profile app up -d --build --wait
+pnpm --filter @platform/web test:e2e
+```
+
+That drives the web app in a browser, on desktop and phone sizes, with accessibility checks in both
+themes. Screenshots land in `apps/web/test-results/screens`. The first time, run
+`pnpm --filter @platform/web exec playwright install chromium`.
+
+```bash
+pnpm eval:research
+```
+
+That asks a real model the questions in `packages/agents/evals` and grades the reports in code. It
+needs a model key and costs money.
+
 ## Find your way
 
 ```text
 apps/api            HTTP API
   src/common        access control, errors
   src/modules       one file per feature: auth, workspaces, members, executions, approvals...
+apps/web            web app (Next.js); talks to the API from the browser
 apps/worker         runs agents, recovers lost runs, sends mail; model providers
+  src/web           web search, guarded page fetcher
 packages/agent-runtime  lifecycle, step runner, tool executor, approvals
 packages/agents     the agents themselves
 packages/contracts  request and response schemas, roles, permissions
