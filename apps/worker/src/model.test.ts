@@ -98,3 +98,24 @@ it('prices long prompts and unknown models honestly', () => {
   expect(costMicroUsd('anthropic/claude-haiku-5-5', { ...tokens, cacheRead: 1 })).toBe(52_500);
   expect(costMicroUsd('openai/anything', tokens)).toBeNull();
 });
+
+it.each([
+  [400, '{"error":{"message":"Your credit balance is too low"}}', 'MODEL_NO_CREDIT'],
+  [402, '{"error":{"type":"billing_error"}}', 'MODEL_NO_CREDIT'],
+  [429, '{"error":{"code":"insufficient_quota"}}', 'MODEL_NO_CREDIT'],
+  [401, '{"error":{"type":"authentication_error"}}', 'MODEL_KEY_REJECTED'],
+  [429, '{"error":{"type":"rate_limit_error"}}', 'MODEL_FAILED'],
+])('says why the provider refused: %i %s', async (statusCode, responseBody, code) => {
+  const { run } = setup(() =>
+    Promise.reject(
+      new APICallError({
+        message: 'refused',
+        url: 'https://x.test',
+        requestBodyValues: {},
+        statusCode,
+        responseBody,
+      }),
+    ),
+  );
+  await expect(run()).rejects.toMatchObject({ code });
+});
