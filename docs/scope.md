@@ -19,6 +19,13 @@ why each gives equal safety for less work. Any of them can be reversed; the last
 | All integrations designed up front | One real integration per agent first, then others | An adapter interface drawn from one real case plus one planned case is better than one drawn from ten imagined cases | Each agent's milestone |
 | shadcn/ui | Native `<dialog>`, `<select>` and form controls, styled with Tailwind | The browser already handles focus, keyboard and phones for them, and they run under a strict content policy | A screen needs a control the browser lacks, such as a searchable list |
 
+## Decided by the owner
+
+- **Managed sandbox for generated code** (26 December 2026), on a free plan while in development, with a
+  way to upgrade. The choice is E2B: its free plan needs no card and stops when the credit is used,
+  outbound network can be switched off per sandbox, and upgrading changes the plan, not the code. It sits
+  behind an interface owned by the Software Engineering agent, so the provider can be replaced.
+
 ## Recommended, needs your view before it starts
 
 These change what the product does, so they are proposals. None affects Phases 1 or 2.
@@ -31,9 +38,6 @@ These change what the product does, so they are proposals. None affects Phases 1
    Prometheus and CloudWatch. Keep two agents if you want two entry points, but one set of adapters.
 3. **Drop cost intelligence from version 1.** It needs billing access and weeks of history, and
    shares nothing with the rest.
-4. **Use a managed sandbox for generated code** rather than operating one. A container is not a
-   boundary against hostile code, and running microVMs well is a job in itself. This is the single
-   largest security risk in the brief for a solo developer.
 
 ## Kept, although it is a lot for one person
 
