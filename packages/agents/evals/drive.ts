@@ -1,4 +1,9 @@
-import type { Agent, LanguageModel, StepContext } from '@platform/agent-runtime';
+import {
+  ToolError,
+  type Agent,
+  type LanguageModel,
+  type StepContext,
+} from '@platform/agent-runtime';
 
 /**
  * Runs an agent in memory, for unit tests and evaluations. It has none of the runtime's guarantees:
@@ -9,7 +14,10 @@ export async function drive(agent: Agent, rawInput: unknown, model: LanguageMode
   const usage = { tokens: 0, costMicroUsd: 0 };
   const callByName: StepContext<unknown>['callByName'] = async (name, input) => {
     const tool = agent.tools.find((candidate) => candidate.name === name)!;
-    const output = await tool.execute(tool.input.parse(input), {
+    // Tools fail here with the same kind of error as in the runtime.
+    const parsed = tool.input.safeParse(input);
+    if (!parsed.success) throw new ToolError('INVALID_INPUT', parsed.error.message);
+    const output = await tool.execute(parsed.data, {
       workspaceId: 'eval',
       userId: 'eval',
       idempotencyKey: 'eval',

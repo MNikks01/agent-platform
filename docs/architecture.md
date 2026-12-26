@@ -18,7 +18,7 @@ flowchart TB
   worker --> pg
   worker --> gateway["Tool executor"]
   gateway --> ext["Web search and pages"]
-  gateway --> sandbox["Sandbox for generated code"]:::later
+  gateway --> sandbox["Sandbox for repository code"]
   worker --> llm["Model providers"]
   api & worker -->|OTLP| otel["Telemetry"]
   worker --> s3[("Object storage")]:::later
@@ -184,6 +184,28 @@ and pages behind a login are listed as unread.
 The first adapter is Tavily, because one key covers it and it has a free allowance. Another service is
 one function with the same shape as `apps/worker/src/web/search.ts`.
 
+### Software Engineering (*built for public repositories, not yet run with a real model or sandbox*)
+
+`open` copies the repository into a sandbox. `prepare` installs dependencies, cuts the network and runs
+the tests once unchanged. `think` and `act` alternate: the model asks for searches, reads, edits and test
+runs, and code carries them out. `diff` collects the patch. `verify` checks it. `review` has the model
+read the patch again without the conversation that produced it.
+
+Decided in code:
+
+- The model never writes a command. Install and test commands come from the person who starts the run or
+  from the project's lock file.
+- The patch holds only files the agent edited, so whatever the tests leave behind stays out.
+- `verified` means that the patch applied to a **fresh copy in a second sandbox** and the tests exited
+  with zero there. The model's own claim of success counts for nothing.
+- `reproduced` means that the changed tests alone failed there first, and passed with the fix.
+- If the check fails, the model gets one more try. Then the patch is handed over marked as not working.
+
+A run that ends early leaves its sandbox to end by itself, within an hour. In tests and evaluations a
+local container stands in for the service. It runs only the repositories in this codebase.
+
+It cannot push yet. That needs the GitHub App, and approval of the exact change.
+
 ## Integrations
 
 - An adapter implements a small interface owned by the agent that uses it, such as `searchLogs`.
@@ -204,8 +226,8 @@ one function with the same shape as `apps/worker/src/web/search.ts`.
 | Integration | The real API against real Postgres and Redis containers | built |
 | Isolation | Every route tried by a stranger; policies tested with the API's checks bypassed; a catalogue check that fails for any unprotected new table | built |
 | Runtime | Real Postgres, Redis and worker processes: limits, approvals, races, killed and stalled workers | built |
-| Workflow | Each agent against scripted model replies and recorded tool output | built for Deep Research |
-| Evaluation | Golden sets per agent, run when a prompt, model or tool changes. Code graders first, a model as judge only in addition | built for Deep Research; not run yet, needs a key |
+| Workflow | Each agent against scripted model replies; Software Engineering with real git and commands in containers | built for both agents |
+| Evaluation | Golden sets per agent, run when a prompt, model or tool changes. Code graders first, a model as judge only in addition | built for both agents; not run yet, needs a key |
 | End to end | Playwright and axe against the production images, desktop and phone | built |
 | Load and failure | k6 against the brief's targets | Phase 5; no performance figure is claimed before then |
 

@@ -2,8 +2,9 @@
 
 A platform for running AI agents on engineering work, with tenant isolation, audit and human
 approval underneath. **Today it contains the foundation (accounts, workspaces, roles, audit), the
-runtime that executes agents safely, a web app, and the first agent, Deep Research. Deep Research has
-not been run against a real model or search service yet.**
+runtime that executes agents safely, a web app, and the first two agents, Deep
+Research and Software Engineering. Neither has been run against a real model yet, nor against the real
+search and sandbox services.**
 [docs/roadmap.md](docs/roadmap.md) tracks what exists and what is next.
 
 ## Run it
@@ -39,6 +40,10 @@ Open http://localhost:3100, sign up, follow the link in Mailpit, create a worksp
   `OPENAI_API_KEY`, and `TAVILY_API_KEY` for web search, in `.env`. The question is sent to both
   services. Without a key a run stops and says which service is missing.
 
+- **Software Engineering** fixes a bug in a public GitHub repository and returns a tested patch. It
+  pushes nothing. It needs a model key and `E2B_API_KEY`; the free plan of [E2B](https://e2b.dev) needs
+  no card. The task and parts of the code are sent to the model provider, and the code runs at E2B.
+
 Each workspace has a monthly model budget, $50 unless changed in its settings.
 
 ## Check it
@@ -61,10 +66,11 @@ themes. Screenshots land in `apps/web/test-results/screens`. The first time, run
 
 ```bash
 pnpm eval:research
+pnpm eval:engineering
 ```
 
-That asks a real model the questions in `packages/agents/evals` and grades the reports in code. It
-needs a model key and costs money.
+These give a real model the questions and broken repositories in `packages/agents/evals` and grade the
+results in code. They need a model key and cost money.
 
 ## Find your way
 
@@ -75,6 +81,7 @@ apps/api            HTTP API
 apps/web            web app (Next.js); talks to the API from the browser
 apps/worker         runs agents, recovers lost runs, sends mail; model providers
   src/web           web search, guarded page fetcher
+  src/sandbox.ts    the sandbox service
 packages/agent-runtime  lifecycle, step runner, tool executor, approvals
 packages/agents     the agents themselves
 packages/contracts  request and response schemas, roles, permissions

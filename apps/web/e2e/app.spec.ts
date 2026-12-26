@@ -1,6 +1,7 @@
-import type { ResearchReport } from '@platform/contracts';
+import type { EngineeringReport, ResearchReport } from '@platform/contracts';
 import { expect } from '@playwright/test';
 import {
+  showInstead,
   inspect,
   linkFor,
   newWorkspace,
@@ -189,12 +190,7 @@ test('a research report links every statement to its evidence', async ({ page })
     ],
     gaps: ['https://dead.example/ could not be read: the site answered with status 404.'],
   };
-  await page.route(/\/executions\/[^/]+$/, async (route) => {
-    const response = await route.fetch();
-    const { data } = (await response.json()) as { data: object };
-    const json = { data: { ...data, agentId: 'deep-research', output: report } };
-    await route.fulfill({ response, json });
-  });
+  await showInstead(page, 'deep-research', report);
   await page.reload();
   await expect(page.getByText('It may be green. (no source given)')).toBeVisible();
   await page.getByRole('link', { name: 'Evidence 1' }).click();
@@ -206,4 +202,34 @@ test('a research report links every statement to its evidence', async ({ page })
   );
   await expect(page.getByRole('link', { name: 'Hostile' })).toHaveCount(0);
   await inspect(page, 'research');
+});
+
+test('an engineering report shows the patch and what the tests proved', async ({ page }) => {
+  await signIn(page, await signUp(page, 'Eli'));
+  await newWorkspace(page);
+  await startRun(page, 'ok');
+  await expect(page.getByText('Finished').first()).toBeVisible();
+  const report: EngineeringReport = {
+    repository: 'https://github.com/seed/pager',
+    commit: '0f3c1d2e',
+    commands: { install: 'npm ci', test: 'npm test' },
+    outcome: 'verified',
+    summary: 'The page count was rounded down.',
+    patch:
+      'diff --git a/src/pager.js b/src/pager.js\n--- a/src/pager.js\n+++ b/src/pager.js\n@@ -1,3 +1,3 @@\n export function pageCount(total, size) {\n-  return Math.floor(total / size);\n+  return Math.ceil(total / size);\n }\n',
+    before: { exitCode: 0, output: '# pass 2' },
+    after: { exitCode: 0, output: '# pass 3' },
+    reproduced: true,
+    concerns: ['Negative totals are not handled.'],
+  };
+  await showInstead(page, 'software-engineering', report);
+  await page.reload();
+  await expect(page.getByText('The tests fail without the fix and pass with it.')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Patch' })).toContainText('+  return Math.ceil');
+  const downloading = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download patch' }).click();
+  expect((await downloading).suggestedFilename()).toBe('change.patch');
+  await page.getByText('With the patch, in a fresh copy: passed').click();
+  await expect(page.getByText('# pass 3')).toBeVisible();
+  await inspect(page, 'engineering');
 });
