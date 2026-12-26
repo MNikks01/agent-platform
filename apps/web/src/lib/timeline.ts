@@ -40,7 +40,7 @@ export function toTimeline(events: ExecutionEvent[]): Entry[] {
     if (call) {
       if (type === 'tool.started') continue;
       Object.assign(call, { label, state, ms: Date.parse(createdAt) - Date.parse(call.at) });
-      if (error) call.detail += `: ${error.message}`;
+      if (error) call.detail = `${call.detail ?? ''}: ${error.message}`;
       continue;
     }
     if (type === 'approval.decided') {

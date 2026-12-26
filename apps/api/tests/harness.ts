@@ -86,7 +86,7 @@ export async function startApp(env: Record<string, string> = {}) {
     const { response, cookie } = await signIn(email);
     expect(response.statusCode, response.body).toBe(200);
     const id = response.json<{ user: { id: string } }>().user.id;
-    const call = (method: InjectOptions['method'], path: string, payload?: object) =>
+    const call = (method: NonNullable<InjectOptions['method']>, path: string, payload?: object) =>
       app.inject({
         method,
         url: `/api/v1${path}`,

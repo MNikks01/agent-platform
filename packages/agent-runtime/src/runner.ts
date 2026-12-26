@@ -392,31 +392,39 @@ class Run {
     try {
       if (error instanceof RunStopped) {
         switch (error.reason) {
-          case 'lease_lost':
-            return deps.log.warn({ executionId }, 'lease lost, leaving the run to its new owner');
-          case 'cancelled':
-            return await this.finish('CANCELLED', {}, { type: 'execution.cancelled' });
-          case 'timed_out':
-            return await this.finish(
+          case 'lease_lost': {
+            deps.log.warn({ executionId }, 'lease lost, leaving the run to its new owner');
+            return;
+          }
+          case 'cancelled': {
+            await this.finish('CANCELLED', {}, { type: 'execution.cancelled' });
+            return;
+          }
+          case 'timed_out': {
+            await this.finish(
               'TIMED_OUT',
               {
                 error: { code: 'TIME_LIMIT', message: 'The run reached its time limit' },
               },
               { type: 'execution.timed_out' },
             );
-          case 'suspended':
-            return await this.suspend();
-          case 'shutdown':
-            return await this.release();
+            return;
+          }
+          case 'suspended': {
+            await this.suspend();
+            return;
+          }
+          case 'shutdown': {
+            await this.release();
+            return;
+          }
         }
       }
       if (error instanceof InfrastructureError) {
         // Nothing more can be saved with certainty. Recovery picks the run up once the lease runs
         // out, which also gives the database time to come back.
-        return deps.log.error(
-          { err: error, executionId },
-          'infrastructure failed, leaving the run',
-        );
+        deps.log.error({ err: error, executionId }, 'infrastructure failed, leaving the run');
+        return;
       }
       const known = error instanceof RunError || error instanceof ToolError;
       deps.log[known ? 'info' : 'error']({ err: error, executionId }, 'run failed');

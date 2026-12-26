@@ -164,7 +164,9 @@ describe('limits', () => {
 
   it('stops too many tool calls, even if the step hides the error', async () => {
     let calls = 0;
-    const tool = testTool({}, async () => void calls++);
+    const tool = testTool({}, async () => {
+      calls++;
+    });
     const agent = testAgent(
       [tool],
       {
@@ -287,7 +289,7 @@ describe('tools', () => {
           [other.name, { target: 'x' }],
           ['test.tool', { target: 7 }],
         ] as const) {
-          outcomes.push(await callByName(name, input).catch((e: ToolError) => e.code));
+          outcomes.push(await callByName(name, input).catch((e: unknown) => (e as ToolError).code));
         }
         return { done: outcomes };
       },
@@ -331,7 +333,9 @@ describe('tools', () => {
       async first({ callByName }) {
         const outcomes: unknown[] = [];
         for (const name of ['limited', 'limited', 'limited', 'huge']) {
-          outcomes.push(await callByName(name, { target: 'x' }).catch((e: ToolError) => e.code));
+          outcomes.push(
+            await callByName(name, { target: 'x' }).catch((e: unknown) => (e as ToolError).code),
+          );
         }
         return { done: outcomes };
       },

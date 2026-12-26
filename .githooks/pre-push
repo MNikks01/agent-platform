@@ -1,0 +1,13 @@
+#!/bin/sh
+# GitHub's branch protection needs a paid plan for private repositories, so this stands in for it.
+set -eu
+while read -r _ _ remote_ref _; do
+  case "$remote_ref" in
+    refs/heads/main | refs/heads/development)
+      echo "Push a branch and open a pull request instead of pushing to ${remote_ref#refs/heads/}." >&2
+      exit 1
+      ;;
+  esac
+done
+pnpm typecheck
+pnpm test:unit

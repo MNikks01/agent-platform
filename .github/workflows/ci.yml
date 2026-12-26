@@ -1,7 +1,15 @@
 name: CI
 
+# Each stage starts only if the one before it passed.
 on:
+  pull_request:
+    # `edited` reruns the policy check when the title or the base branch changes.
+    types: [opened, synchronize, reopened, edited]
   push:
+    branches: [development]
+  # release.yml runs this for main.
+  workflow_call:
+  workflow_dispatch:
   schedule:
     # Advisories appear without a commit, so scan the unchanged code weekly too.
     - cron: '0 6 * * 1'
@@ -10,13 +18,33 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: ci-${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  verify:
+  policy:
+    name: 1. Branch and commit rules
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - run: sh scripts/check-pull-request.sh
+        env:
+          BASE: ${{ github.base_ref }}
+          HEAD: ${{ github.head_ref }}
+          TITLE: ${{ github.event.pull_request.title }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+
+  quality:
+    name: 1. Format, lint, types, unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -31,43 +59,13 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test:unit
-      - run: pnpm test:integration
-      - run: pnpm test:sandbox
       - name: Migrations match the schema
         run: |
           pnpm db:generate
           test -z "$(git status --porcelain packages/database/migrations)"
-      - name: Dependency advisories
-        run: pnpm audit --audit-level moderate
 
-  image:
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Build, migrate and start from the production image
-        run: docker compose --profile app up --detach --build --wait
-      - run: curl --fail --silent --show-error http://localhost:4000/health/ready
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .nvmrc
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @platform/web exec playwright install --with-deps chromium
-      - name: Browser and accessibility tests
-        run: pnpm --filter @platform/web test:e2e
-      - name: Known vulnerabilities with a fix available
-        run: |
-          for image in agent-platform-api agent-platform-web; do
-            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
-              aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
-              image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 "$image"
-          done
-
-  scan:
+  security:
+    name: 1. Secrets, code and dependency scan
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -86,3 +84,69 @@ jobs:
           semgrep/semgrep@sha256:2408c330d17e5454690bb878ecbe48161ca20dca131c763128f0dc4b01e27d40
           semgrep scan --error --metrics off
           --config p/typescript --config p/nodejs --config p/security-audit --config p/dockerfile
+      - name: Workflow files
+        run: >
+          docker run --rm -v "$PWD:/repo" -w /repo
+          rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - name: Dependency advisories
+        run: pnpm audit --audit-level moderate
+
+  tests:
+    name: 2. Tests (${{ matrix.suite }})
+    needs: [policy, quality, security]
+    # Outside pull requests `policy` is skipped, which would skip this too.
+    if: ${{ !failure() && !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        suite: [coverage, sandbox]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test:${{ matrix.suite }}
+
+  e2e:
+    name: 3. Production images and browser tests
+    needs: tests
+    if: ${{ !failure() && !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build, migrate and start from the production image
+        run: docker compose --profile app up --detach --build --wait
+      - run: curl --fail --silent --show-error http://localhost:4000/health/ready
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @platform/web exec playwright install --with-deps chromium
+      - name: Browser and accessibility tests
+        run: pnpm test:e2e
+      - name: Known vulnerabilities with a fix available
+        run: |
+          for image in agent-platform-api agent-platform-web; do
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+              aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
+              image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 "$image"
+          done
+      - name: Keep what the browser saw
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-tests
+          path: apps/web/test-results
+          retention-days: 7
