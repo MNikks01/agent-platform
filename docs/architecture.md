@@ -42,7 +42,7 @@ Versions are those installed, checked against the registry on 26 December 2026.
 | TypeScript 6.0 | The 7.0 compiler is out, but `typescript-eslint` 8 supports only versions below 6.1 |
 | Fastify 5 | Schemas validate, type and document a route in one place. NestJS adds decorators and a container this size does not need ([ADR 1](adr/0001-modular-monolith-on-fastify.md)) |
 | PostgreSQL 18 with pgvector, Drizzle | Policies live in the schema file and queries stay close to SQL ([ADR 2](adr/0002-tenant-isolation-in-postgres.md)) |
-| Node 24, no build step | Node runs the TypeScript directly ([ADR 3](adr/0003-run-typescript-directly.md)) |
+| Node 26, no build step | Node runs the TypeScript directly ([ADR 3](adr/0003-run-typescript-directly.md)) |
 | Better Auth | Sessions, hashing and recovery are not worth writing ([ADR 4](adr/0004-better-auth.md)) |
 | BullMQ 6 | As the brief asks; it carries ids only, so losing Redis loses no work |
 | Vercel AI SDK 7 | One interface over providers, with tool calls and structured output |

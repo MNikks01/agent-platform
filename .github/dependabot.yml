@@ -8,6 +8,10 @@ updates:
     cooldown: { default-days: 7 }
     commit-message: { prefix: chore, include: scope }
     open-pull-requests-limit: 5
+    ignore:
+      # Remove each line when the package that holds it back supports the new version.
+      - { dependency-name: typescript, update-types: ['version-update:semver-major'] } # typescript-eslint
+      - { dependency-name: openapi-types, update-types: ['version-update:semver-major'] } # fastify-type-provider-zod
     groups:
       minor-and-patch: { update-types: [minor, patch] }
   - package-ecosystem: github-actions

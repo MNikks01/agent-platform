@@ -6,7 +6,7 @@ import type { SandboxAdapter } from '../src/repository.ts';
  * Stands in for the sandbox service in tests and evaluations. It runs only the small repositories
  * written in this folder. A container is not a safe place for other people's code.
  */
-const IMAGE = 'node:24-bookworm';
+const IMAGE = 'node:26-bookworm';
 const run = promisify(execFile);
 
 export type SeedRepositories = Record<string, Record<string, string>>;
