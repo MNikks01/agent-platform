@@ -18,7 +18,7 @@ The checklist for the whole build. A box is ticked only when the code exists and
 - [x] Structured logs, traces and metrics, with tokens redacted
 - [x] Docker Compose, production image, graceful shutdown
 - [x] CI workflow written, its steps run locally
-- [ ] CI workflow run on GitHub (needs a remote repository)
+- [x] CI workflow run on GitHub
 
 **Accepted when** a stranger cannot read or change another workspace through any route, or through the
 database when the API's own checks are bypassed; every role gets exactly its documented permissions;
