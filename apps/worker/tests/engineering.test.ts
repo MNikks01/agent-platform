@@ -17,7 +17,8 @@ function scripted(turns: Call[][]) {
   const requests: ModelRequest[] = [];
   const model: LanguageModel = {
     generate(request) {
-      requests.push(structuredClone({ ...request, tools: undefined, schema: undefined }));
+      const { model, system, messages, maxOutputTokens } = request;
+      requests.push(structuredClone({ model, system, messages, maxOutputTokens }));
       const calls = request.schema ? [] : (turns.shift() ?? []);
       const response: ModelResponse = {
         text: '',

@@ -29,5 +29,5 @@ it('ignores key order and nothing else', () => {
 
 it('removes what Postgres cannot store', () => {
   expect(storable({ a: ['x\0y', '\ud800'], b: undefined })).toEqual({ a: ['xy', '\ufffd'] });
-  expect(storable(undefined)).toBeNull();
+  expect(storable<unknown>(undefined)).toBeNull();
 });

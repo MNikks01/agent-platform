@@ -7,7 +7,7 @@ const MAIL = 'http://localhost:8025/api/v1';
 export const PASSWORD = `test-${randomUUID()}`;
 
 /** Fails any test in which the page logs an error or breaks its own content policy. */
-export const test = base.extend<{ quiet: void }>({
+export const test = base.extend<{ quiet: undefined }>({
   quiet: [
     async ({ page }, use) => {
       const problems: string[] = [];
@@ -17,7 +17,7 @@ export const test = base.extend<{ quiet: void }>({
         const expected = message.text().startsWith('Failed to load resource');
         if (message.type() === 'error' && !expected) problems.push(message.text());
       });
-      await use();
+      await use(undefined);
       expect(problems).toEqual([]);
     },
     { auto: true },

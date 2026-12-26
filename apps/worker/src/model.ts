@@ -15,6 +15,7 @@ import {
   RetryError,
   tool,
   type LanguageModelUsage,
+  type ToolSet,
   type ModelMessage,
   type LanguageModel as SdkModel,
 } from 'ai';
@@ -60,7 +61,7 @@ export function createLanguageModel(providers: ReadonlyMap<string, Provider>): L
           toolCalls: result.toolCalls.map((call) => ({
             id: call.toolCallId,
             name: call.toolName,
-            input: call.input,
+            input: call.input as unknown,
           })),
         });
       } catch (error) {
@@ -107,7 +108,7 @@ function describeFailure(error: unknown): RunError {
   );
 }
 
-const toSdkTools = (tools: NonNullable<ModelRequest['tools']>) =>
+const toSdkTools = (tools: NonNullable<ModelRequest['tools']>): ToolSet =>
   // No `execute`: the library must never run a tool. The runtime does, after its own checks.
   Object.fromEntries(
     tools.map(({ name, description, input }) => [name, tool({ description, inputSchema: input })]),
@@ -116,7 +117,7 @@ const toSdkTools = (tools: NonNullable<ModelRequest['tools']>) =>
 function toSdkMessage(message: Message): ModelMessage {
   if (message.role === 'tool') {
     const { toolCallId, toolName, output } = message;
-    const value = JSON.stringify(output) ?? 'null';
+    const value = JSON.stringify(output ?? null);
     return {
       role: 'tool',
       content: [{ type: 'tool-result', toolCallId, toolName, output: { type: 'text', value } }],

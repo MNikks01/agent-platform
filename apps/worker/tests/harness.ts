@@ -1,3 +1,4 @@
+import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import {
   cancelExecution,
   createExecution,
@@ -88,8 +89,7 @@ export async function startRuntime(redisDb: number) {
 
   const read = async (executionId: string) =>
     withContext(db, owner, async (tx) => {
-      const byRun = <T extends { executionId: typeof approval.executionId }>(table: T) =>
-        eq(table.executionId, executionId);
+      const byRun = (table: { executionId: AnyPgColumn }) => eq(table.executionId, executionId);
       const [run] = await tx
         .select()
         .from(agentExecution)

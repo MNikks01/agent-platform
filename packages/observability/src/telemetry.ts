@@ -31,6 +31,7 @@ export const urlRedactor: SpanProcessor = {
 const defaultName = () => `platform-${basename(dirname(dirname(process.argv[1] ?? '')))}`;
 
 function start() {
+  // eslint-disable-next-line @typescript-eslint/no-deprecated -- OpenTelemetry offers no hook for the replacement yet
   register('@opentelemetry/instrumentation/hook.mjs', import.meta.url);
   return startNodeSdk({
     resourceAttributes: { 'service.name': process.env.OTEL_SERVICE_NAME ?? defaultName() },
