@@ -98,13 +98,23 @@ function respond(
   };
 }
 
-/** The library's errors carry the whole prompt, so only the status leaves this file. */
+/** Anthropic says it in a sentence, or with status 402; OpenAI with a code, on status 429. */
+const NO_CREDIT = /credit balance is too low|"billing_error"|"insufficient_quota"/;
+
+/** The library's errors carry the whole prompt, so only what is written here leaves this file. */
 function describeFailure(error: unknown): RunError {
   const last = RetryError.isInstance(error) ? error.lastError : error;
-  const status = APICallError.isInstance(last) ? last.statusCode : undefined;
+  if (!APICallError.isInstance(last)) return new RunError('MODEL_FAILED', 'The model call failed');
+  const { statusCode, responseBody = '' } = last;
+  if (NO_CREDIT.test(responseBody)) {
+    return new RunError('MODEL_NO_CREDIT', 'The account at the model provider is out of credit');
+  }
+  if (statusCode === 401 || statusCode === 403) {
+    return new RunError('MODEL_KEY_REJECTED', 'The model provider rejected its API key');
+  }
   return new RunError(
     'MODEL_FAILED',
-    status ? `The model provider answered with status ${status}` : 'The model call failed',
+    statusCode ? `The model provider answered with status ${statusCode}` : 'The model call failed',
   );
 }
 
