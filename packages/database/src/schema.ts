@@ -1,8 +1,18 @@
-import { ROLES } from '@platform/contracts';
+import {
+  APPROVAL_STATUSES,
+  EVENT_TYPES,
+  EXECUTION_STATUSES,
+  RISK_LEVELS,
+  ROLES,
+  TOOL_STATUSES,
+  type Permission,
+} from '@platform/contracts';
 import { sql, type SQL } from 'drizzle-orm';
 import {
+  bigint,
   boolean,
   index,
+  integer,
   jsonb,
   pgEnum,
   pgPolicy,
@@ -123,6 +133,9 @@ export const workspace = pgTable(
   {
     id: id(),
     name: text('name').notNull(),
+    allowSelfApproval: boolean('allow_self_approval').notNull().default(true),
+    /** Whole US dollars of estimated model cost per calendar month, UTC. */
+    monthlyBudgetUsd: integer('monthly_budget_usd').notNull().default(50),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -213,5 +226,201 @@ export const auditLog = pgTable(
     index('audit_log_workspace_id_idx').on(t.workspaceId, t.id),
     policy('audit_select', 'select', inWorkspace(sql`workspace_id`)),
     policy('audit_insert', 'insert', inWorkspace(sql`workspace_id`)),
+  ],
+);
+
+// ---- Agent runtime. A trigger (migration 0003) rejects status changes the lifecycle forbids.
+
+export const executionStatus = pgEnum('execution_status', EXECUTION_STATUSES);
+export const toolStatus = pgEnum('tool_status', TOOL_STATUSES);
+export const approvalStatus = pgEnum('approval_status', APPROVAL_STATUSES);
+export const riskLevel = pgEnum('risk_level', RISK_LEVELS);
+
+export interface Failure {
+  code: string;
+  message: string;
+}
+
+export const agentExecution = pgTable(
+  'agent_execution',
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    initiatedBy: uuid('initiated_by')
+      .notNull()
+      .references(() => user.id),
+    agentId: text('agent_id').notNull(),
+    agentVersion: text('agent_version').notNull(),
+    status: executionStatus('status').notNull().default('QUEUED'),
+    input: jsonb('input').$type<unknown>().notNull(),
+    currentStep: text('current_step').notNull(),
+    state: jsonb('state').$type<unknown>().notNull(),
+    output: jsonb('output').$type<unknown>(),
+    error: jsonb('error').$type<Failure>(),
+    stepsUsed: integer('steps_used').notNull().default(0),
+    toolCallsUsed: integer('tool_calls_used').notNull().default(0),
+    tokensUsed: integer('tokens_used').notNull().default(0),
+    /** Time spent running. Waiting for a person or a worker does not count. */
+    activeMs: integer('active_ms').notNull().default(0),
+    lastSequence: integer('last_sequence').notNull().default(0),
+    /** Grows each time the run is queued, so each queueing has its own job id. */
+    queueGeneration: integer('queue_generation').notNull().default(1),
+    /** Workers lost since the last completed step. */
+    crashCount: integer('crash_count').notNull().default(0),
+    leaseOwner: uuid('lease_owner'),
+    leaseExpiresAt: time('lease_expires_at'),
+    cancelRequestedAt: time('cancel_requested_at'),
+    idempotencyKey: text('idempotency_key'),
+    requestHash: text('request_hash').notNull(),
+    createdAt: createdAt(),
+    queuedAt: time('queued_at').notNull().defaultNow(),
+    startedAt: time('started_at'),
+    finishedAt: time('finished_at'),
+  },
+  (t) => [
+    index('agent_execution_workspace_idx').on(t.workspaceId, t.id),
+    index('agent_execution_active_idx')
+      .on(t.status)
+      .where(sql`status in ('QUEUED', 'RUNNING', 'WAITING_FOR_APPROVAL')`),
+    uniqueIndex('agent_execution_idempotency_uq').on(
+      t.workspaceId,
+      t.initiatedBy,
+      t.idempotencyKey,
+    ),
+    policy('execution_all', 'all', inWorkspace(sql`workspace_id`)),
+  ],
+);
+
+const executionId = () =>
+  uuid('execution_id')
+    .notNull()
+    .references(() => agentExecution.id);
+
+export const eventType = pgEnum('execution_event_type', EVENT_TYPES);
+
+export const executionEvent = pgTable(
+  'execution_event',
+  {
+    executionId: executionId(),
+    sequence: integer('sequence').notNull(),
+    workspaceId: workspaceId(),
+    type: eventType('type').notNull(),
+    payload: jsonb('payload').$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.executionId, t.sequence] }),
+    policy('event_select', 'select', inWorkspace(sql`workspace_id`)),
+    policy('event_insert', 'insert', inWorkspace(sql`workspace_id`)),
+  ],
+);
+
+export const toolExecution = pgTable(
+  'tool_execution',
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    executionId: executionId(),
+    /** Position in the run: step number, then call number. Repeating a step finds its calls by it. */
+    callKey: text('call_key').notNull(),
+    tool: text('tool').notNull(),
+    toolVersion: text('tool_version').notNull(),
+    target: text('target').notNull(),
+    status: toolStatus('status').notNull(),
+    operationHash: text('operation_hash').notNull(),
+    input: jsonb('input').$type<unknown>().notNull(),
+    output: jsonb('output').$type<unknown>(),
+    error: jsonb('error').$type<Failure>(),
+    createdAt: createdAt(),
+    startedAt: time('started_at'),
+    finishedAt: time('finished_at'),
+  },
+  (t) => [
+    uniqueIndex('tool_execution_call_uq').on(t.executionId, t.callKey),
+    index('tool_execution_rate_idx').on(t.workspaceId, t.tool, t.startedAt),
+    policy('tool_execution_all', 'all', inWorkspace(sql`workspace_id`)),
+  ],
+);
+
+export const approval = pgTable(
+  'approval',
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    executionId: executionId(),
+    toolExecutionId: uuid('tool_execution_id')
+      .notNull()
+      .unique()
+      .references(() => toolExecution.id),
+    tool: text('tool').notNull(),
+    requiredPermission: text('required_permission').$type<Permission>().notNull(),
+    risk: riskLevel('risk').notNull(),
+    target: text('target').notNull(),
+    parameters: jsonb('parameters').$type<unknown>().notNull(),
+    /** Tool, version and exact parameters. Execution recomputes it and must match. */
+    operationHash: text('operation_hash').notNull(),
+    agentReason: text('agent_reason').notNull(),
+    expectedImpact: text('expected_impact').notNull(),
+    status: approvalStatus('status').notNull().default('PENDING'),
+    requestedBy: uuid('requested_by')
+      .notNull()
+      .references(() => user.id),
+    decidedBy: uuid('decided_by').references(() => user.id),
+    comment: text('comment'),
+    createdAt: createdAt(),
+    expiresAt: time('expires_at').notNull(),
+    decidedAt: time('decided_at'),
+    /** Set once, in the transaction that starts the call. */
+    consumedAt: time('consumed_at'),
+  },
+  (t) => [
+    index('approval_workspace_idx').on(t.workspaceId, t.id),
+    index('approval_execution_idx').on(t.executionId),
+    policy('approval_all', 'all', inWorkspace(sql`workspace_id`)),
+  ],
+);
+
+export const usageRecord = pgTable(
+  'usage_record',
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    executionId: executionId(),
+    model: text('model').notNull(),
+    inputTokens: integer('input_tokens').notNull(),
+    outputTokens: integer('output_tokens').notNull(),
+    /** Millionths of a US dollar. Null when the model's price is not known. */
+    costMicroUsd: bigint('cost_micro_usd', { mode: 'number' }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('usage_record_workspace_idx').on(t.workspaceId, t.createdAt),
+    index('usage_record_execution_idx').on(t.executionId),
+    policy('usage_select', 'select', inWorkspace(sql`workspace_id`)),
+    policy('usage_insert', 'insert', inWorkspace(sql`workspace_id`)),
+  ],
+);
+
+// ---- Mail waiting to be sent. Written in the transaction that causes it; the worker sends it.
+
+export const emailOutbox = pgTable(
+  'email_outbox',
+  {
+    id: id(),
+    recipient: text('recipient').notNull(),
+    subject: text('subject').notNull(),
+    body: text('body').notNull(),
+    attempts: integer('attempts').notNull().default(0),
+    /** Also the lease: a worker moves it forward before it tries. */
+    nextAttemptAt: time('next_attempt_at').notNull().defaultNow(),
+    lastError: text('last_error'),
+    /** Set when the worker gives up. */
+    failedAt: time('failed_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('email_outbox_due_idx')
+      .on(t.nextAttemptAt)
+      .where(sql`failed_at is null`),
   ],
 );

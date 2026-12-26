@@ -1,3 +1,4 @@
+import { parseEnv } from '@platform/contracts';
 import { z } from 'zod';
 
 const secret = z.string().min(32, 'must be at least 32 characters');
@@ -26,11 +27,11 @@ const schema = z
     DATABASE_POOL_SIZE: z.coerce.number().int().min(1).max(100).default(10),
     REDIS_URL: z.url({ protocol: /^rediss?$/ }),
     AUTH_SECRET: secret,
-    SMTP_URL: z.url({ protocol: /^smtps?$/ }),
-    MAIL_FROM: z.string().min(3),
     /** Requests per minute per client IP. */
     RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(1).default(300),
     AUTH_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(1).default(20),
+    /** Unfinished runs a workspace may have at once. */
+    MAX_ACTIVE_RUNS: z.coerce.number().int().min(1).default(20),
   })
   .superRefine((env, ctx) => {
     if (env.NODE_ENV !== 'production') return;
@@ -51,10 +52,5 @@ const schema = z
 
 export type Config = z.output<typeof schema>;
 
-/** Reports which variables are wrong, never their values. */
-export function loadConfig(env: Record<string, string | undefined>): Config {
-  const result = schema.safeParse(env);
-  if (result.success) return result.data;
-  const problems = result.error.issues.map((i) => `  ${i.path.join('.')}: ${i.message}`);
-  throw new Error(`Invalid configuration:\n${problems.join('\n')}`);
-}
+export const loadConfig = (env: Record<string, string | undefined>): Config =>
+  parseEnv(schema, env);

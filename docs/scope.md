@@ -8,7 +8,7 @@ why each gives equal safety for less work. Any of them can be reversed; the last
 | Brief | Instead | Why | Revisit when |
 | --- | --- | --- | --- |
 | Organization above Workspace | Workspace is the only tenant | Two levels double every permission question, and nothing in the brief uses the upper one | One customer needs shared billing or SSO across workspaces |
-| 11 packages from the start | 2 packages and 1 app; a package appears when a second app needs it | Empty boundaries guess wrong. The brief itself forbids empty packages | The worker arrives in Phase 2 |
+| 11 packages from the start | A package appears when a second app needs it | Empty boundaries guess wrong. The brief itself forbids empty packages | — |
 | Turborepo | pnpm workspaces | The full check takes seconds and nothing is compiled, so there is nothing to cache | Checks take minutes |
 | LangGraph.js | An explicit state machine in Postgres | Approval, audit and tenant rules must live in our transactions. A framework's checkpoint store would be a second source of truth ([ADR 5](adr/0005-own-the-workflow.md)) | A workflow needs dynamic branching the state machine cannot express clearly |
 | 12 lifecycle states | 7 statuses plus a step name | PLANNING, EXECUTING and EVALUATING describe where a run is, not what may happen to it. Mixing the two multiplies transitions | — |
@@ -17,6 +17,14 @@ why each gives equal safety for less work. Any of them can be reversed; the last
 | 16 documents | 5, plus ADRs. Runbooks, disaster recovery and cost documents come with the thing they describe | A runbook for a system that is not deployed is fiction | Phase 6 |
 | Terraform directory | None yet | No cloud account or target exists to describe | Phase 6 |
 | All integrations designed up front | One real integration per agent first, then others | An adapter interface drawn from one real case plus one planned case is better than one drawn from ten imagined cases | Each agent's milestone |
+| shadcn/ui | Native `<dialog>`, `<select>` and form controls, styled with Tailwind | The browser already handles focus, keyboard and phones for them, and they run under a strict content policy | A screen needs a control the browser lacks, such as a searchable list |
+
+## Decided by the owner
+
+- **Managed sandbox for generated code** (26 December 2026), on a free plan while in development, with a
+  way to upgrade. The choice is E2B: its free plan needs no card and stops when the credit is used,
+  outbound network can be switched off per sandbox, and upgrading changes the plan, not the code. It sits
+  behind an interface owned by the Software Engineering agent, so the provider can be replaced.
 
 ## Recommended, needs your view before it starts
 
@@ -30,9 +38,6 @@ These change what the product does, so they are proposals. None affects Phases 1
    Prometheus and CloudWatch. Keep two agents if you want two entry points, but one set of adapters.
 3. **Drop cost intelligence from version 1.** It needs billing access and weeks of history, and
    shares nothing with the rest.
-4. **Use a managed sandbox for generated code** rather than operating one. A container is not a
-   boundary against hostile code, and running microVMs well is a job in itself. This is the single
-   largest security risk in the brief for a solo developer.
 
 ## Kept, although it is a lot for one person
 

@@ -8,9 +8,12 @@ allowBuilds:
   cpu-features: false
   protobufjs: false
   esbuild: false
+  msgpackr-extract: false
   ssh2: false
 # drizzle-kit pulls in an old esbuild with a dev-server advisory (GHSA-67mh-4wv8-2f99).
 overrides:
   '@esbuild-kit/core-utils>esbuild': ^0.25.0
   # An optional peer that would otherwise put drizzle-kit and esbuild in the production image.
   better-auth>drizzle-kit: '-'
+  # linkedom's parser pins a version that hostile pages can stall. linkedom does not use it itself.
+  htmlparser2>domutils: ^4.1.0

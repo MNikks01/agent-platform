@@ -1,21 +1,20 @@
 import type { Role } from '@platform/contracts';
-import { createDatabase } from '@platform/database';
+import { createAgents } from '@platform/agents';
+import { createDatabase, schema } from '@platform/database';
+import { createLogger } from '@platform/observability';
+import { and, desc, eq, like } from 'drizzle-orm';
 import type { InjectOptions } from 'fastify';
 import { Redis } from 'ioredis';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { expect, inject } from 'vitest';
+import { expect, inject, vi } from 'vitest';
 import { buildApp } from '../src/app.ts';
 import { loadConfig } from '../src/config.ts';
-import { createLogger } from '../src/infrastructure/logger.ts';
-import type { Mailer } from '../src/infrastructure/mailer.ts';
 
 export const WEB_ORIGIN = 'http://web.test';
 export const PASSWORD = 'correct horse battery';
 
 // One per test file, so sessions survive an API restart within it.
 const AUTH_SECRET = randomBytes(32).toString('hex');
-
-type Mail = Parameters<Mailer['send']>[0];
 
 export async function startApp(env: Record<string, string> = {}) {
   const config = loadConfig({
@@ -26,8 +25,6 @@ export async function startApp(env: Record<string, string> = {}) {
     DATABASE_URL: inject('databaseUrl'),
     REDIS_URL: inject('redisUrl'),
     AUTH_SECRET,
-    SMTP_URL: 'smtp://unused.test',
-    MAIL_FROM: 'test@platform.test',
     RATE_LIMIT_PER_MINUTE: '100000',
     AUTH_RATE_LIMIT_PER_MINUTE: '100000',
     ...env,
@@ -39,23 +36,27 @@ export async function startApp(env: Record<string, string> = {}) {
   });
   const redis = new Redis(config.REDIS_URL, { maxRetriesPerRequest: 1 });
   redis.on('error', () => {});
-  const outbox: Mail[] = [];
-  const mail = { failing: false };
-  const mailer: Mailer = {
-    send(message) {
-      if (mail.failing) return Promise.reject(new Error('SMTP down'));
-      outbox.push(message);
-      return Promise.resolve();
-    },
-  };
-  const log = createLogger(config.LOG_LEVEL);
-  const app = await buildApp({ config, db: database.db, redis, mailer, log });
+  const app = await buildApp({
+    config,
+    db: database.db,
+    redis,
+    agents: createAgents(),
+    log: createLogger(config.LOG_LEVEL),
+  });
 
-  const lastMail = (to: string) => {
-    const message = outbox.findLast((m) => m.to === to);
-    if (!message) throw new Error(`No mail for ${to}`);
-    return message.text;
-  };
+  /** Mail is queued, not sent: the worker's tests cover sending. */
+  const lastMail = (to: string, subject = '') =>
+    vi.waitFor(async () => {
+      const { emailOutbox } = schema;
+      const [mail] = await database.db
+        .select()
+        .from(emailOutbox)
+        .where(and(eq(emailOutbox.recipient, to), like(emailOutbox.subject, `${subject}%`)))
+        .orderBy(desc(emailOutbox.id))
+        .limit(1);
+      if (!mail) throw new Error(`No mail for ${to}`);
+      return mail.body;
+    }, 15_000);
   const linkIn = (text: string) => /https?:\/\/\S+/.exec(text)![0];
 
   async function signIn(email: string, password = PASSWORD) {
@@ -81,11 +82,11 @@ export async function startApp(env: Record<string, string> = {}) {
       payload: { email, password: PASSWORD, name },
     });
     expect(signUp.statusCode, signUp.body).toBe(200);
-    await app.inject({ method: 'GET', url: linkIn(lastMail(email)) });
+    await app.inject({ method: 'GET', url: linkIn(await lastMail(email)) });
     const { response, cookie } = await signIn(email);
     expect(response.statusCode, response.body).toBe(200);
     const id = response.json<{ user: { id: string } }>().user.id;
-    const call = (method: InjectOptions['method'], path: string, payload?: object) =>
+    const call = (method: NonNullable<InjectOptions['method']>, path: string, payload?: object) =>
       app.inject({
         method,
         url: `/api/v1${path}`,
@@ -102,7 +103,8 @@ export async function startApp(env: Record<string, string> = {}) {
     return response.json<{ data: { id: string } }>().data.id;
   }
 
-  const invitationToken = (email: string) => /token=([\w-]+)/.exec(lastMail(email))![1]!;
+  const invitationToken = async (email: string) =>
+    /token=([\w-]+)/.exec(await lastMail(email))![1]!;
 
   async function addMember(owner: User, workspaceId: string, role: Role) {
     const user = await createUser(role.toLowerCase());
@@ -112,7 +114,7 @@ export async function startApp(env: Record<string, string> = {}) {
     });
     expect(invited.statusCode, invited.body).toBe(201);
     const accepted = await user.call('POST', `/workspaces/${workspaceId}/invitations/accept`, {
-      token: invitationToken(user.email),
+      token: await invitationToken(user.email),
     });
     expect(accepted.statusCode, accepted.body).toBe(204);
     return user;
@@ -121,7 +123,6 @@ export async function startApp(env: Record<string, string> = {}) {
   return {
     app,
     db: database.db,
-    mail,
     lastMail,
     linkIn,
     signIn,

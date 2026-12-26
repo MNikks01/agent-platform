@@ -21,7 +21,20 @@ export function createDatabase(options: {
   });
   // Without a listener, a dropped idle connection would crash the process.
   pool.on('error', options.onIdleError);
-  return { db: drizzle(pool, { schema }), close: () => pool.end() };
+  // A connection lost while in use, but between queries, tells only itself. The next query fails.
+  pool.on('connect', (client) => client.on('error', options.onIdleError));
+  const db = drizzle(pool, { schema });
+  // The library's own version never returns the connection when BEGIN fails, so each lost connection
+  // could cost the pool one place for good.
+  db.transaction = async (work, config) => {
+    const client = await pool.connect();
+    try {
+      return await drizzle(client, { schema }).transaction(work, config);
+    } finally {
+      client.release();
+    }
+  };
+  return { db, close: () => pool.end() };
 }
 
 /**

@@ -1,0 +1,189 @@
+import type { LanguageModel, ModelRequest, ModelResponse } from '@platform/agent-runtime';
+import { createAgents, createEngineeringAgent } from '@platform/agents';
+import {
+  createDockerSandbox,
+  drive,
+  engineeringCases,
+  scoreEngineering,
+  seedRepositories,
+} from '@platform/agents/evals';
+import type { EngineeringReport } from '@platform/contracts';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { startRuntime, type Runtime } from './harness.ts';
+
+type Call = [name: string, input: object];
+/** One list of tool calls for each time the model is asked. The review gets no concerns. */
+function scripted(turns: Call[][]) {
+  const requests: ModelRequest[] = [];
+  const model: LanguageModel = {
+    generate(request) {
+      const { model, system, messages, maxOutputTokens } = request;
+      requests.push(structuredClone({ model, system, messages, maxOutputTokens }));
+      const calls = request.schema ? [] : (turns.shift() ?? []);
+      const response: ModelResponse = {
+        text: '',
+        object: request.schema ? { concerns: ['Check negative totals.'] } : undefined,
+        toolCalls: calls.map(([name, input], i) => ({
+          id: `${requests.length}-${i}`,
+          name,
+          input,
+        })),
+        finishReason: 'stop',
+        inputTokens: 100,
+        outputTokens: 10,
+        costMicroUsd: 1,
+      };
+      return Promise.resolve(response);
+    },
+  };
+  return { model, requests };
+}
+
+const [pager, , , sum] = engineeringCases;
+const fix: Call = ['edit', { path: 'src/pager.js', find: 'Math.floor', replace: 'Math.ceil' }];
+const addTest: Call = [
+  'edit',
+  {
+    path: 'test/pager.test.js',
+    find: "test('cuts a page'",
+    replace:
+      "test('counts a part page', () => assert.equal(pageCount(21, 10), 3));\ntest('cuts a page'",
+  },
+];
+const finish: Call = ['finish', { summary: 'Rounded up.' }];
+const inputFor = (test: (typeof engineeringCases)[number]) => ({
+  repository: `https://github.com/${test.repository}`,
+  task: test.task,
+});
+
+const { adapter, live, disconnected } = createDockerSandbox(seedRepositories);
+afterAll(async () => {
+  // The last tests' own sandbox may still be open if they failed.
+  await Promise.all([...live].map((id) => adapter.destroy(id)));
+});
+const solve = async (test: (typeof engineeringCases)[number], turns: Call[][]) => {
+  const { model, requests } = scripted(turns);
+  const agent = createEngineeringAgent(adapter);
+  const { output } = await drive(agent, inputFor(test), model);
+  return { report: output as EngineeringReport, requests };
+};
+/** What the model was told about each of its calls. */
+const answers = (requests: ModelRequest[]) =>
+  JSON.stringify(requests.at(-1)!.messages.filter(({ role }) => role === 'tool'));
+
+describe('the workflow', { concurrent: true }, () => {
+  it('fixes a bug, shows that the test catches it, and passes hidden tests', async () => {
+    const { report } = await solve(pager!, [
+      [
+        ['search', { pattern: 'pageCount' }],
+        ['read', { path: 'src/pager.js' }],
+      ],
+      [addTest, ['test', {}]],
+      [fix, ['test', {}]],
+      [finish],
+    ]);
+    expect(report).toMatchObject({
+      outcome: 'verified',
+      reproduced: true,
+      summary: 'Rounded up.',
+      before: { exitCode: 0 },
+      after: { exitCode: 0 },
+      concerns: ['Check negative totals.'],
+    });
+    expect(report.patch).toContain('+  return Math.ceil(total / size);');
+    expect(await scoreEngineering(pager!, report, adapter)).toEqual([]);
+  });
+
+  it('does not call a fix reproduced when no test shows the bug', async () => {
+    const { report } = await solve(pager!, [[fix], [finish]]);
+    expect(report).toMatchObject({ outcome: 'verified', reproduced: false });
+  });
+
+  it('says so when the tests still fail, after one more try', async () => {
+    const broken: Call = [
+      'edit',
+      { path: 'src/pager.js', find: 'Math.floor(total / size)', replace: '99' },
+    ];
+    const { report, requests } = await solve(pager!, [[broken, finish], [finish]]);
+    expect(report.outcome).toBe('tests_failed');
+    expect(report.after!.exitCode).not.toBe(0);
+    expect(requests).toHaveLength(2);
+    expect(JSON.stringify(requests[1]!.messages.at(-1))).toContain('the tests fail');
+  });
+
+  it('returns no patch when nothing was changed', async () => {
+    const { report } = await solve(sum!, [[['finish', { summary: 'It works.' }]]]);
+    expect(report).toMatchObject({ outcome: 'no_change', patch: '' });
+    expect(await scoreEngineering(sum!, report, adapter)).toEqual([]);
+  });
+
+  it('answers bad calls with a reason and leaves test leftovers out of the patch', async () => {
+    const { report, requests } = await solve(pager!, [
+      [
+        ['shell', { command: 'id' }],
+        ['read', { path: '../../etc/passwd' }],
+        ['edit', { path: 'src/pager.js', find: 'size', replace: 'x' }],
+        ['search', { pattern: '(' }],
+        ['search', { pattern: 'nowhere to be found' }],
+        ['read', { path: 'src/pager.js', sandboxId: 'another' }],
+        // The model cannot choose the command: this input is overwritten.
+        ['test', { command: 'touch leftover' }],
+      ],
+      [
+        [
+          'write',
+          {
+            path: 'test/leaves.test.js',
+            content: "import { writeFileSync } from 'node:fs';\nwriteFileSync('left.txt', 'x');\n",
+          },
+        ],
+        ['test', {}],
+      ],
+      [finish],
+    ]);
+    const said = answers(requests.slice(0, -1));
+    for (const reason of ['no tool \\"shell\\"', 'inside the repository', 'occurs', 'No matches']) {
+      expect(said).toContain(reason);
+    }
+    expect(said).toContain('export function pageCount');
+    expect(report.patch).toContain('b/test/leaves.test.js');
+    expect(report.patch).not.toContain('b/left.txt');
+    expect(report.outcome).toBe('verified');
+  });
+});
+
+it('removes every sandbox, and cuts each off before repository code is tested', () => {
+  expect(live.size).toBe(0);
+  // Ten or more were made: one to work in and one to check, for most of the runs above.
+  expect(disconnected.size).toBeGreaterThanOrEqual(9);
+});
+
+describe('in the real runtime', () => {
+  let r: Runtime;
+  beforeAll(async () => void (r = await startRuntime(4)));
+  afterAll(() => r.stop());
+
+  it('stores each call and the report, and says when no sandbox is set up', async () => {
+    const agent = createEngineeringAgent(adapter);
+    const { model } = scripted([[addTest, fix], [finish]]);
+    const worker = r.worker([agent], model);
+    const { run, calls } = await r.waitFor(await r.start(agent, inputFor(pager!)), 'COMPLETED');
+    await worker.stop();
+    expect((run.output as EngineeringReport).outcome).toBe('verified');
+    expect(calls.map(({ tool }) => tool)).toEqual([
+      'repository.open',
+      'repository.install',
+      'repository.test',
+      'repository.edit',
+      'repository.edit',
+      'repository.diff',
+      'repository.verify',
+      'repository.close',
+    ]);
+
+    const without = createAgents().get('software-engineering')!;
+    r.worker([without]);
+    const failed = await r.waitFor(await r.start(without, inputFor(pager!)), 'FAILED');
+    expect(failed.run.error).toMatchObject({ code: 'NOT_CONFIGURED' });
+  });
+});

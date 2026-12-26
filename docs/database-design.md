@@ -15,6 +15,12 @@ erDiagram
   user ||--o{ workspace_invitation : sends
   workspace ||--o{ audit_log : records
   user ||--o{ audit_log : acts
+  workspace ||--o{ agent_execution : runs
+  user ||--o{ agent_execution : starts
+  agent_execution ||--o{ execution_event : emits
+  agent_execution ||--o{ tool_execution : calls
+  agent_execution ||--o{ usage_record : costs
+  tool_execution ||--o| approval : needs
 
   user {
     uuid id PK
@@ -36,6 +42,8 @@ erDiagram
   workspace {
     uuid id PK
     text name
+    boolean allow_self_approval
+    int monthly_budget_usd
   }
   workspace_member {
     uuid workspace_id PK
@@ -58,26 +66,6 @@ erDiagram
     jsonb metadata
     text request_id
   }
-```
-
-`verification` holds Better Auth's short-lived tokens and relates to nothing.
-
-## Planned
-
-```mermaid
-erDiagram
-  workspace ||--o{ agent_execution : runs
-  agent_execution ||--o{ execution_event : emits
-  agent_execution ||--o{ tool_execution : calls
-  agent_execution ||--o{ usage_record : costs
-  tool_execution ||--o| approval : needs
-  workspace ||--o{ integration : connects
-  integration ||--|| encrypted_credential : uses
-  workspace ||--o{ knowledge_document : owns
-  knowledge_document ||--o{ knowledge_chunk : contains
-  workspace ||--o{ memory : keeps
-  evaluation_run ||--o{ evaluation_result : produces
-
   agent_execution {
     uuid id PK
     uuid workspace_id FK
@@ -87,29 +75,61 @@ erDiagram
     enum status
     text current_step
     jsonb state
+    int queue_generation
+    uuid lease_owner
     timestamptz lease_expires_at
+    text idempotency_key "unique per workspace and user"
   }
   execution_event {
     uuid execution_id PK
     int sequence PK
-    text type
+    enum type
     jsonb payload
   }
   tool_execution {
     uuid id PK
-    text tool
+    uuid execution_id FK
+    text call_key "unique per execution"
     enum status
-    text idempotency_key UK
-    jsonb input "redacted"
+    text operation_hash
+    jsonb input
+    jsonb output
   }
   approval {
     uuid id PK
+    uuid tool_execution_id FK
+    jsonb parameters
     text operation_hash
     enum status
     uuid decided_by FK
     timestamptz expires_at
     timestamptz consumed_at
   }
+  usage_record {
+    uuid id PK
+    uuid execution_id FK
+    text model
+    int input_tokens
+    int output_tokens
+    bigint cost_micro_usd "null when unknown"
+  }
+```
+
+`email_outbox` holds mail waiting to be sent and relates to nothing. A trigger on `agent_execution`
+rejects status changes the lifecycle forbids; a test checks that it agrees with the code for every pair.
+
+`verification` holds Better Auth's short-lived tokens and relates to nothing.
+
+## Planned
+
+```mermaid
+erDiagram
+  workspace ||--o{ integration : connects
+  integration ||--|| encrypted_credential : uses
+  workspace ||--o{ knowledge_document : owns
+  knowledge_document ||--o{ knowledge_chunk : contains
+  workspace ||--o{ memory : keeps
+  evaluation_run ||--o{ evaluation_result : produces
 ```
 
 Differences from the brief's list of models:
@@ -130,6 +150,10 @@ With no context the comparison is with null, so nothing matches.
 Two deliberate openings: users can see their own membership rows, and the workspaces those rows point
 to, without a workspace context. That is how the workspace list and the access check work.
 
+Recovery is the third opening: stuck runs must be found in every workspace. The function
+`due_executions` runs with its owner's rights and returns three identifiers per run, nothing else. The
+worker then handles each run inside that run's own context.
+
 `user`, `session`, `account` and `verification` have no policies, because a person exists outside any
 workspace. Only the auth module and the member list read them.
 
@@ -142,15 +166,18 @@ A test inspects the database catalogue and fails if any table with a `workspace_
 - **Indexes:** one per real query. Tenant tables lead with `workspace_id`.
 - **JSONB:** only for payloads whose shape depends on another column.
 - **Deletion:** no soft deletes. Audit rows cannot be changed or removed by the application.
-- **Size:** tool output and logs over a few kilobytes go to object storage, with a reference in the row.
+- **Size:** each tool caps its output, and a run caps its state. Larger artefacts go to object storage
+  once an agent needs them (Phase 3).
 
 ## Retention
 
-| Data                                     | Kept                                                        |
-| ---------------------------------------- | ----------------------------------------------------------- |
-| Audit log                                | Indefinitely, until a customer requirement says otherwise   |
-| Expired sessions, tokens and invitations | To be purged after 30 days; the job arrives with the worker |
-| Execution events                         | 90 days, then archived to object storage (Phase 2)          |
+| Data                                 | Kept                                                                                   |
+| ------------------------------------ | -------------------------------------------------------------------------------------- |
+| Audit log                            | Indefinitely, until a customer requirement says otherwise                              |
+| Expired sessions and one-time tokens | Removed within the hour                                                                |
+| Expired invitations                  | Kept, as the record of who was invited                                                 |
+| Mail                                 | Deleted once sent. Undeliverable mail loses its text at once and its row after 30 days |
+| Runs, events and tool output         | Indefinitely for now; an archive job belongs to Phase 5                                |
 
 ## Migrations
 

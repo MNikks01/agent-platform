@@ -1,22 +1,20 @@
-import { schema, type Database } from '@platform/database';
+import { queueEmail, schema, type Database } from '@platform/database';
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { fromNodeHeaders } from 'better-auth/node';
 import type { FastifyBaseLogger, FastifyInstance } from 'fastify';
 import type { Config } from '../config.ts';
-import type { Mailer } from '../infrastructure/mailer.ts';
 
 const BASE_PATH = '/api/v1/auth';
 const CLIENT_IP_HEADER = 'x-platform-client-ip';
 
 export type Auth = ReturnType<typeof createAuth>;
 
-export function createAuth(config: Config, db: Database, mailer: Mailer, log: FastifyBaseLogger) {
+export function createAuth(config: Config, db: Database, log: FastifyBaseLogger) {
   // Not awaited: waiting would let a caller time responses to learn which emails have accounts.
-  // shortcut: a crash loses an unsent email and the user must ask again. Queue it in Phase 2.
   const sendLater = (to: string, subject: string, text: string) => {
-    mailer.send({ to, subject, text }).catch((err: unknown) => {
-      log.error({ err, subject }, 'auth email failed');
+    queueEmail(db, { to, subject, text }).catch((err: unknown) => {
+      log.error({ err, subject }, 'auth email could not be queued');
     });
     return Promise.resolve();
   };

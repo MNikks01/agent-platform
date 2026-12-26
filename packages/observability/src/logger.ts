@@ -1,9 +1,12 @@
 import { trace } from '@opentelemetry/api';
 import type { FastifyBaseLogger, FastifyRequest } from 'fastify';
-import { pino, stdSerializers } from 'pino';
-import { redactUrl } from '../common/redact.ts';
+import { pino } from 'pino';
+import { redactUrl } from './redact.ts';
+import { safeError } from './safe-error.ts';
 
-export function createLogger(level: string): FastifyBaseLogger {
+export type Logger = FastifyBaseLogger;
+
+export function createLogger(level: string): Logger {
   return pino({
     level,
     mixin: () => {
@@ -11,7 +14,7 @@ export function createLogger(level: string): FastifyBaseLogger {
       return span ? { trace_id: span.traceId, span_id: span.spanId } : {};
     },
     serializers: {
-      err: stdSerializers.err,
+      err: (error: unknown) => safeError(error),
       req: (request: FastifyRequest) => ({
         method: request.method,
         url: redactUrl(request.url),

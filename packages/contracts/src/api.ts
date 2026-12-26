@@ -9,7 +9,6 @@ export const ERROR_CODES = [
   'NOT_FOUND',
   'CONFLICT',
   'RATE_LIMITED',
-  'EMAIL_DELIVERY_FAILED',
   'UNAVAILABLE',
   'INTERNAL',
 ] as const;
@@ -41,11 +40,23 @@ export const workspaceParams = z.object({ workspaceId: z.uuid() });
 export const memberParams = workspaceParams.extend({ userId: z.uuid() });
 export const invitationParams = workspaceParams.extend({ invitationId: z.uuid() });
 
-export const workspaceInput = z.object({ name: z.string().trim().min(1).max(80) });
+const name = z.string().trim().min(1).max(80);
+export const workspaceInput = z.object({ name });
+export const workspacePatch = z
+  .object({
+    name,
+    allowSelfApproval: z.boolean(),
+    monthlyBudgetUsd: z.number().int().min(0).max(100_000),
+  })
+  .partial()
+  .refine((patch) => Object.keys(patch).length > 0, 'Nothing to change');
 export const workspace = z.object({
   id: z.uuid(),
   name: z.string(),
   role,
+  /** Whether people may approve operations their own runs asked for. */
+  allowSelfApproval: z.boolean(),
+  monthlyBudgetUsd: z.number(),
   createdAt: z.iso.datetime(),
 });
 

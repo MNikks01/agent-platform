@@ -9,9 +9,22 @@ describe('role permissions', () => {
     expect(matrix).toEqual({
       OWNER: [...PERMISSIONS],
       ADMIN: [...PERMISSIONS],
-      ENGINEER: ['workspace:read', 'member:read'],
-      SECURITY_ANALYST: ['workspace:read', 'member:read', 'audit:read'],
-      VIEWER: ['workspace:read', 'member:read'],
+      ENGINEER: [
+        'workspace:read',
+        'member:read',
+        'execution:read',
+        'execution:run',
+        'approval:read',
+      ],
+      SECURITY_ANALYST: [
+        'workspace:read',
+        'member:read',
+        'audit:read',
+        'execution:read',
+        'execution:run',
+        'approval:read',
+      ],
+      VIEWER: ['workspace:read', 'member:read', 'execution:read', 'approval:read'],
     });
   });
 

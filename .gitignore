@@ -6,3 +6,8 @@ coverage/
 !.env.production.example
 .DS_Store
 *.log
+.next/
+next-env.d.ts
+test-results/
+playwright-report/
+*.tsbuildinfo

@@ -16,39 +16,64 @@ treated as input from an unknown person.
 
 ## Built and tested
 
-| Threat                                            | Defence                                                                                                      |
-| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| Reading another tenant's data by id               | Membership check, then row-level security. Each is tested with the other out of the way                      |
-| Learning that a workspace exists                  | Identical 404 for real and invented ids                                                                      |
-| A new route without checks                        | Startup fails                                                                                                |
-| Admin promoting itself to owner                   | Only owners manage owners, checked under a lock inside the transaction                                       |
-| Two owners removing each other at once            | Changes are serialised per workspace; tested with concurrent requests                                        |
-| Acting on a role that was just revoked            | The role is read again in the transaction that makes the change                                              |
-| Stolen or replayed invitation                     | Hashed at rest, single use, 7 days, bound to a verified email, void if the sender loses the right to send it |
-| Password guessing                                 | Per-address limit that fails closed; scrypt hashing                                                          |
-| Mailing strangers through invitations             | The sending route has the tighter auth limit                                                                 |
-| Dodging the limit with a forged `X-Forwarded-For` | Believed only from configured proxies                                                                        |
-| Finding registered emails                         | Same answer for new and existing addresses; mail is not awaited                                              |
-| Cross-site requests                               | SameSite cookies, JSON bodies only, one allowed origin, origin checks on auth routes                         |
-| Redirecting reset links elsewhere                 | Only the configured web origin is accepted                                                                   |
-| Session surviving a password reset                | All sessions are revoked                                                                                     |
-| Tokens leaking through logs or traces             | URLs are cut before logging and before export                                                                |
-| Rewriting history                                 | The application role has no right to update or delete audit rows                                             |
-| Hostile dependencies                              | Lockfile, install scripts off, three-day release delay, pinned images and actions, weekly scans              |
-| Deploying with example secrets                    | The API refuses placeholders and plain http in production                                                    |
+| Threat                                            | Defence                                                                                                       |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Reading another tenant's data by id               | Membership check, then row-level security. Each is tested with the other out of the way                       |
+| Learning that a workspace exists                  | Identical 404 for real and invented ids                                                                       |
+| A new route without checks                        | Startup fails                                                                                                 |
+| Admin promoting itself to owner                   | Only owners manage owners, checked under a lock inside the transaction                                        |
+| Two owners removing each other at once            | Changes are serialised per workspace; tested with concurrent requests                                         |
+| Acting on a role that was just revoked            | The role is read again in the transaction that makes the change                                               |
+| Stolen or replayed invitation                     | Hashed at rest, single use, 7 days, bound to a verified email, void if the sender loses the right to send it  |
+| Password guessing                                 | Per-address limit that fails closed; scrypt hashing                                                           |
+| Mailing strangers through invitations             | The sending route has the tighter auth limit                                                                  |
+| Dodging the limit with a forged `X-Forwarded-For` | Believed only from configured proxies                                                                         |
+| Finding registered emails                         | Same answer for new and existing addresses; mail is not awaited                                               |
+| Cross-site requests                               | SameSite cookies, JSON bodies only, one allowed origin, origin checks on auth routes                          |
+| Redirecting reset links elsewhere                 | Only the configured web origin is accepted                                                                    |
+| Session surviving a password reset                | All sessions are revoked                                                                                      |
+| Tokens leaking through logs or traces             | URLs are cut before logging and before export                                                                 |
+| Rewriting history                                 | The application role has no right to update or delete audit rows                                              |
+| Hostile dependencies                              | Lockfile, install scripts off, three-day release delay, pinned images and actions, weekly scans               |
+| An agent using a tool it was not given            | Only the agent's own list can be reached                                                                      |
+| Acting through an agent after losing a role       | The starter's current role is checked before every tool call                                                  |
+| Changing an operation after approval              | The approval is bound to a hash of the tool, version and exact parameters                                     |
+| Spending one approval twice                       | Consumed in the transaction that starts the call; tested with six racing workers                              |
+| An approver who was demoted meanwhile             | The approver's role is checked again at execution                                                             |
+| A stalled worker acting after losing its run      | Every write and every tool start requires the current lease                                                   |
+| Repeating a dangerous call after a crash          | Marked `UNKNOWN` and stopped for a person                                                                     |
+| Endless or expensive runs                         | Limits in code; a cap on active runs per workspace                                                            |
+| Watching a run after losing access                | Membership is checked on every read of the stream                                                             |
+| Prompts, parameters or mail text in logs          | Library errors are reduced to type, message, code and stack frames; query errors lose their message           |
+| A page address that leads inside the network      | The checked address is the one connected to, again for each redirect; only public addresses, ports 80 and 443 |
+| A page built to stall or crash the worker         | Size and time limits; parsing in a separate thread with its own memory limit                                  |
+| Instructions hidden in a page                     | The model has no tools; pages never choose addresses; statements need a quotation that code finds in the page |
+| Overspending through many runs                    | Monthly budget per workspace, on top of the limits per run                                                    |
+| Script injection in the web app                   | React escaping, a content policy with a nonce, no outside images, and only http links from reports            |
+| A sign-in link that redirects elsewhere           | Only paths within the app are followed                                                                        |
+| Repository code that attacks its surroundings     | It runs only in a sandbox with its own kernel, without secrets, and without a network once tests run          |
+| A model that writes a harmful command             | It cannot write commands, only edit files inside the repository copy                                          |
+| Claiming success that is not there                | Exit codes from a fresh copy decide                                                                           |
+| Deploying with example secrets                    | The API refuses placeholders and plain http in production                                                     |
 
 ## Known gaps
 
-| Gap                                                   | Consequence                                                          | Plan                                                              |
-| ----------------------------------------------------- | -------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| No per-account lockout                                | A guess spread over many addresses is only slowed by password length | Add a per-account limit before public launch                      |
-| Better Auth stores session tokens unhashed            | Read access to the database allows session theft until expiry        | Encrypted storage and backups; reconsider with the Phase 5 review |
-| A database superuser can edit audit rows              | Tampering by an operator is not detectable                           | Ship entries to write-once storage in Phase 6                     |
-| Sign-ins appear in request logs, not in the audit log | A workspace owner cannot review them                                 | With the audit screen                                             |
-| No multi-factor sign-in                               | A stolen password is enough                                          | Better Auth plugin, before any agent may act on production        |
-| No account or workspace deletion                      | Erasure requests need an operator                                    | With the settings screens                                         |
+| Gap                                                    | Consequence                                                                                                                 | Plan                                                                          |
+| ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| No per-account lockout                                 | A guess spread over many addresses is only slowed by password length                                                        | Add a per-account limit before public launch                                  |
+| Better Auth stores session tokens unhashed             | Read access to the database allows session theft until expiry                                                               | Encrypted storage and backups; reconsider with the Phase 5 review             |
+| A database superuser can edit audit rows               | Tampering by an operator is not detectable                                                                                  | Ship entries to write-once storage in Phase 6                                 |
+| Sign-ins appear in request logs, not in the audit log  | A workspace owner cannot review them                                                                                        | With the audit screen                                                         |
+| Unsent mail holds one-time links in the database       | Read access to the database allows account takeover while a link is valid                                                   | Rows are deleted on sending; same storage controls as sessions                |
+| Tool input and output are stored and shown as they are | A tool that returns a secret would reveal it to members                                                                     | Tools must not accept or return secrets; redaction with the first integration |
+| The budget uses estimated prices                       | Runs in progress can pass it by their current calls; a model without a known price is not counted                           | Compare with the provider's invoice; set a limit at the provider too          |
+| Research follows what pages say                        | A false statement on two sites looks corroborated                                                                           | Reports show every quotation and its page; a person judges the source         |
+| Follow-up searches are written after reading pages     | A hostile page could influence what is sent to the search service, which sees only text derived from the question and pages | The research agent holds no private data; keep it so                          |
+| The page fetcher does not read robots.txt              | Some site owners may object                                                                                                 | Decide before public launch                                                   |
+| No multi-factor sign-in                                | A stolen password is enough                                                                                                 | Better Auth plugin, before any agent may act on production                    |
+| No account or workspace deletion                       | Erasure requests need an operator                                                                                           | With the settings screens                                                     |
 
-## Agent threats (design for Phases 2 and 3)
+## Agent threats
 
 **Prompt injection cannot be prevented, so it is contained.** Assume the model will sometimes obey a
 web page, a log line or a code comment. What limits the damage is not the prompt:
@@ -62,19 +87,15 @@ web page, a log line or a code comment. What limits the damage is not the prompt
   repositories, and its fetches carry no workspace data beyond the query.
 - Links and images in reports are not loaded automatically, since a URL can carry data out.
 
-**Generated and repository code.** Tests in a hostile repository are hostile code. The minimum is:
-non-root, no privileges, read-only base, temporary workspace, no network, limits on CPU, memory,
-processes and time, no Docker socket, and no platform secrets. A container shares the host's kernel, so
-one kernel flaw defeats all of that. Options, strongest last:
+**Generated and repository code.** Tests in a hostile repository are hostile code. They run in a managed
+microVM with its own kernel ([scope](scope.md)), never on our machines. The sandbox gets no secrets. While
+dependencies install it can reach only GitHub and the package registries; after that, nothing. What
+remains:
 
-| Option                                    | Boundary                            | Cost                                           |
-| ----------------------------------------- | ----------------------------------- | ---------------------------------------------- |
-| Hardened container                        | Shared kernel                       | Lowest. Only for your own trusted repositories |
-| gVisor                                    | Kernel calls filtered in user space | Some tools break or slow down                  |
-| MicroVM, self-run Firecracker             | Hardware                            | High operating effort                          |
-| **Managed microVM sandbox (recommended)** | Hardware, run by a specialist       | Usage fee, and code leaves your network        |
+- The network limits are the provider's. They are configured but not yet tried on the real service.
+- Code from the repository can tamper with its own sandbox, and so with the test result it reports. The
+  result is evidence for a person who reads the patch, not permission to merge.
+- An install script can send the public copy to a package registry. Before private repositories are
+  supported, installing needs a second look.
 
-**Server-side request forgery** arrives with the first URL tool; the fetcher design is in
-[architecture](architecture.md#integrations).
-
-**Runaway cost.** Limits per run are enforced in code, with a monthly budget per workspace.
+**Runaway cost.** Limits per run and a monthly budget per workspace are enforced in code.

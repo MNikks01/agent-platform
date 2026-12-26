@@ -28,19 +28,23 @@ losing Redis or Postgres gives a clean error; and a fresh clone starts from the 
 
 Each step is usable and tested before the next.
 
-- [ ] 2.1 Worker process, BullMQ, execution table, lease and sweeper. _Killing a worker mid-run loses nothing._
-- [ ] 2.2 State machine and step runner with the deterministic test agent. _Illegal transitions are impossible; a loop hits its limit._
-- [ ] 2.3 Event log and SSE with resume. _A client that drops mid-run ends with the same events as one that did not._
-- [ ] 2.4 Tool registry and executor. _Each refusal reason has a test; an interrupted unsafe call is never repeated._
-- [ ] 2.5 Approvals. _Changing one parameter after approval blocks the call; two workers cannot spend one approval._
-- [ ] 2.6 Model providers through the AI SDK, structured output, usage and cost records.
-- [ ] 2.7 Auth email through the queue; purge of expired rows; idempotency keys on writes.
+- [x] 2.1 Worker process, BullMQ, execution table, lease and sweeper. _Killing a worker mid-run loses nothing._
+- [x] 2.2 State machine and step runner with the deterministic test agent. _Illegal transitions are impossible; a loop hits its limit._
+- [x] 2.3 Event log and SSE with resume. _A client that drops mid-run ends with the same events as one that did not._
+- [x] 2.4 Tool registry and executor. _Each refusal reason has a test; an interrupted unsafe call is never repeated._
+- [x] 2.5 Approvals. _Changing one parameter after approval blocks the call; two workers cannot spend one approval._
+- [x] 2.6 Model providers through the AI SDK, structured output, usage and cost records. _Tested with a stand-in provider._
+- [ ] 2.8 One run of the diagnostic agent's `model` scenario with a real provider key.
+- [x] 2.7 Email through the outbox; purge of expired rows; idempotency keys for starting runs.
 
 ## Phase 3: Agents, in order
 
-- [ ] 3.0 Web app shell: sign-in, workspace switcher, run timeline, approvals
-- [ ] 3.1 Deep Research
-- [ ] 3.2 Software Engineering, starting with the sandbox decision
+- [x] 3.0 Web app: accounts, workspaces, members, settings, run timeline, approvals. _Driven in a browser against the production images._
+- [x] 3.1a Deep Research: workflow, search adapter, guarded fetcher, report view, evaluation set, monthly budget. _Tested with scripted model replies._
+- [ ] 3.1b Deep Research with a real model and search key: `pnpm eval:research` passes, then real questions.
+- [x] 3.2a Software Engineering for public repositories: workflow, sandbox adapter, tested patch, report view, evaluation set. _Tested with scripted model replies, real git and real commands in containers._
+- [ ] 3.2b The same with a real model and E2B key: `pnpm eval:engineering` passes, then a real repository. Check that the network is really off after installing.
+- [ ] 3.2c GitHub App: private repositories, and pull requests after approval
 - [ ] 3.3 Incident Response
 - [ ] 3.4 Security Analyst
 - [ ] 3.5 DevOps
@@ -66,7 +70,7 @@ The web shell moves here from Phase 4, because the brief wants each agent finish
 | ---------------------------------------------------------- | --------------------------------------------------------------------------- |
 | The scope is large for one person                          | Every phase leaves something usable; see the proposals in [scope](scope.md) |
 | Agents look right but are wrong                            | Evaluation sets before interface polish; code checks what code can check    |
-| Sandbox escape                                             | Managed microVMs; decide before 3.2                                         |
+| Sandbox escape                                             | Managed microVMs (E2B), chosen for 3.2                                      |
 | Integrations cannot be validated without real systems      | Each agent's milestone starts with access to one                            |
 | Model behaviour shifts                                     | Versions are recorded per run; evaluations run on every change              |
 | Experimental OpenTelemetry packages (0.x) break on upgrade | Confined to one file; telemetry is optional at runtime                      |

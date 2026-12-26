@@ -2,6 +2,13 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   test: {
+    coverage: {
+      include: ['apps/{api,worker}/src/**', 'packages/*/src/**'],
+      exclude: ['**/*.test.ts'],
+      reporter: ['text-summary', 'html'],
+      // A little under what is measured. Raise them when coverage rises; do not lower them.
+      thresholds: { statements: 78, branches: 69, functions: 78, lines: 79 },
+    },
     projects: [
       {
         test: {
@@ -12,9 +19,20 @@ export default defineConfig({
       {
         test: {
           name: 'integration',
-          include: ['apps/api/tests/**/*.test.ts'],
+          include: ['apps/*/tests/**/*.test.ts'],
+          exclude: ['apps/worker/tests/engineering.test.ts'],
           globalSetup: ['apps/api/tests/containers.ts'],
           testTimeout: 60_000,
+          hookTimeout: 60_000,
+        },
+      },
+      {
+        // On its own, because its containers would starve the tests above that depend on timing.
+        test: {
+          name: 'sandbox',
+          include: ['apps/worker/tests/engineering.test.ts'],
+          globalSetup: ['apps/api/tests/containers.ts'],
+          testTimeout: 120_000,
           hookTimeout: 60_000,
         },
       },

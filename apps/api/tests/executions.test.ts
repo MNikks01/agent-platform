@@ -1,0 +1,250 @@
+import { createAgents, diagnosticAgent } from '@platform/agents';
+import type { ExecutionEvent } from '@platform/contracts';
+import { createDatabase } from '@platform/database';
+import { createLogger } from '@platform/observability';
+import { randomUUID } from 'node:crypto';
+import pg from 'pg';
+import { afterAll, beforeAll, describe, expect, inject, it, vi } from 'vitest';
+import { startWorker } from '../../worker/src/worker.ts';
+import { startApp, type TestApp, type TestUser } from './harness.ts';
+
+let t: TestApp;
+let owner: TestUser;
+let workspaceId: string;
+let origin: string;
+const cleanup: (() => Promise<unknown>)[] = [];
+
+beforeAll(async () => {
+  const name = `runtime_${randomUUID().replaceAll('-', '')}`;
+  const admin = new pg.Client(inject('adminUrl'));
+  await admin.connect();
+  await admin.query(`create database ${name} template runtime_template`);
+  await admin.end();
+  const url = new URL(inject('databaseUrl'));
+  url.pathname = `/${name}`;
+  const redisUrl = `${inject('redisUrl')}/3`;
+  t = await startApp({ DATABASE_URL: url.href, REDIS_URL: redisUrl, MAX_ACTIVE_RUNS: '4' });
+  const database = createDatabase({ url: url.href, maxConnections: 5, onIdleError: () => {} });
+  const worker = startWorker({
+    db: database.db,
+    redisUrl,
+    agents: createAgents(),
+    model: { generate: () => Promise.reject(new Error('This test has no model')) },
+    // Mail stays in the outbox, where the harness reads it.
+    mailer: { send: () => Promise.reject(new Error('not sent in tests')) },
+    log: createLogger('silent'),
+    concurrency: 5,
+    leaseMs: 2_000,
+  });
+  cleanup.push(
+    () => worker.stop(),
+    () => database.close(),
+  );
+  origin = await t.app.listen({ port: 0, host: '127.0.0.1' });
+  owner = await t.createUser('owner');
+  workspaceId = await t.createWorkspace(owner);
+});
+afterAll(async () => {
+  for (const step of cleanup) await step();
+  await t.stop();
+});
+
+interface Run {
+  id: string;
+  status: string;
+  output: unknown;
+  usage: { estimatedCostUsd: number | null };
+}
+const path = (rest = '') => `/workspaces/${workspaceId}/executions${rest}`;
+const start = async (input: object, user = owner, headers = {}) =>
+  t.app.inject({
+    method: 'POST',
+    url: `/api/v1${path()}`,
+    headers: { cookie: user.cookie, ...headers },
+    payload: { agentId: 'diagnostic', input },
+  });
+const startId = async (input: object) => {
+  const response = await start(input);
+  expect(response.statusCode, response.body).toBe(201);
+  return response.json<{ data: Run }>().data.id;
+};
+const waitFor = (id: string, status: string) =>
+  vi.waitFor(
+    async () => {
+      const run = (await owner.call('GET', path(`/${id}`))).json<{ data: Run }>().data;
+      expect(run.status).toBe(status);
+      return run;
+    },
+    { timeout: 15_000 },
+  );
+
+/** Reads a stream over a real connection until it ends or `stopAfter` events have arrived. */
+async function follow(id: string, lastEventId?: number, stopAfter = Infinity) {
+  const response = await fetch(`${origin}/api/v1${path(`/${id}/stream`)}`, {
+    headers: {
+      cookie: owner.cookie,
+      ...(lastEventId !== undefined && { 'last-event-id': String(lastEventId) }),
+    },
+  });
+  expect(response.status).toBe(200);
+  expect(response.headers.get('content-type')).toBe('text/event-stream');
+  const events: ExecutionEvent[] = [];
+  let ended = false;
+  let buffer = '';
+  const decoder = new TextDecoder();
+  for await (const chunk of response.body!) {
+    buffer += decoder.decode(chunk as Uint8Array, { stream: true });
+    const frames = buffer.split('\n\n');
+    buffer = frames.pop()!;
+    for (const frame of frames) {
+      if (frame.startsWith('event: end')) ended = true;
+      const data = /^data: (.*)$/m.exec(frame)?.[1];
+      if (frame.startsWith('id:')) events.push(JSON.parse(data!) as ExecutionEvent);
+    }
+    if (events.length >= stopAfter) break;
+  }
+  return { events: events.slice(0, stopAfter), ended };
+}
+
+describe('agents and runs', () => {
+  it('lists agents with their input schema, tools and limits', async () => {
+    const [agent] = (await owner.call('GET', '/agents')).json<{ data: object[] }>().data;
+    expect(agent).toMatchObject({
+      id: 'diagnostic',
+      inputSchema: { type: 'object', required: ['scenario'] },
+      limits: { maxSteps: diagnosticAgent.limits.maxSteps },
+    });
+    expect(agent).toHaveProperty('tools.1.needsApproval', true);
+  });
+
+  it('runs an agent and reports the result', async () => {
+    const run = await waitFor(await startId({ scenario: 'ok' }), 'COMPLETED');
+    expect(run.output).toEqual({ notes: ['hello 1', 'hello 2', 'hello 3'] });
+    expect(run.usage.estimatedCostUsd).toBe(0);
+    const list = await owner.call('GET', `${path()}?status=COMPLETED&limit=1`);
+    expect(list.json<{ data: Run[] }>().data).toHaveLength(1);
+    const usage = await owner.call('GET', `/workspaces/${workspaceId}/usage`);
+    expect(usage.json()).toMatchObject({ data: { models: [], executions: { TIMED_OUT: 0 } } });
+  });
+
+  it('refuses unknown agents and bad input before creating a run', async () => {
+    const bad = await start({ scenario: 'nope' });
+    expect(bad.statusCode).toBe(400);
+    expect(bad.body).toContain('scenario');
+    const unknown = await owner.call('POST', path(), { agentId: 'nope', input: {} });
+    expect(unknown.statusCode).toBe(404);
+  });
+
+  it('starts one run for one idempotency key', async () => {
+    const headers = { 'idempotency-key': randomUUID() };
+    const all = await Promise.all(
+      Array.from({ length: 5 }, () => start({ scenario: 'ok' }, owner, headers)),
+    );
+    expect(new Set(all.map((r) => r.json<{ data: Run }>().data.id)).size).toBe(1);
+    expect(all.map((r) => r.statusCode).sort()).toEqual([200, 200, 200, 200, 201]);
+    expect((await start({ scenario: 'fail' }, owner, headers)).statusCode).toBe(409);
+  });
+
+  it('caps the active runs of a workspace', async () => {
+    await vi.waitFor(async () => {
+      const queued = await owner.call('GET', `${path()}?status=RUNNING`);
+      expect(queued.json<{ data: Run[] }>().data).toEqual([]);
+    });
+    const all = await Promise.all(
+      Array.from({ length: 7 }, () => start({ scenario: 'ok', delayMs: 2_000 })),
+    );
+    const started = all.filter((r) => r.statusCode === 201);
+    expect(started).toHaveLength(4);
+    expect(all.filter((r) => r.statusCode === 409)).toHaveLength(3);
+    for (const response of started) {
+      const { id } = response.json<{ data: Run }>().data;
+      expect((await owner.call('POST', path(`/${id}/cancel`))).statusCode).toBe(202);
+      await waitFor(id, 'CANCELLED');
+    }
+  });
+});
+
+describe('event stream', () => {
+  it('follows a run live to its end', async () => {
+    const id = await startId({ scenario: 'ok', delayMs: 200 });
+    const { events, ended } = await follow(id);
+    expect(ended).toBe(true);
+    expect(events.map((event) => event.sequence)).toEqual(events.map((_, i) => i + 1));
+    expect(events.at(-1)?.type).toBe('execution.completed');
+  });
+
+  it('continues after a dropped connection with nothing lost or repeated', async () => {
+    const id = await startId({ scenario: 'ok', delayMs: 200, steps: 4 });
+    const before = await follow(id, undefined, 5);
+    const after = await follow(id, before.events.at(-1)!.sequence);
+    const whole = await follow(id);
+    expect([...before.events, ...after.events]).toEqual(whole.events);
+    const listed = await owner.call('GET', path(`/${id}/events?after=3`));
+    expect(listed.json<{ data: unknown[] }>().data).toEqual(whole.events.slice(3));
+  });
+
+  it('ends when the reader loses access', async () => {
+    const viewer = await t.addMember(owner, workspaceId, 'VIEWER');
+    const id = await startId({ scenario: 'approval' });
+    await waitFor(id, 'WAITING_FOR_APPROVAL');
+    const response = await fetch(`${origin}/api/v1${path(`/${id}/stream`)}`, {
+      headers: { cookie: viewer.cookie },
+    });
+    await owner.call('DELETE', `/workspaces/${workspaceId}/members/${viewer.id}`);
+    expect(await response.text()).not.toContain('event: end');
+    await owner.call('POST', path(`/${id}/cancel`));
+  });
+});
+
+describe('approvals', () => {
+  it('shows a person the exact operation and resumes on approval', async () => {
+    const id = await startId({ scenario: 'approval', note: 'careful' });
+    await waitFor(id, 'WAITING_FOR_APPROVAL');
+    const pending = await owner.call(
+      'GET',
+      `/workspaces/${workspaceId}/approvals?status=PENDING&executionId=${id}`,
+    );
+    const [request] = pending.json<{ data: { id: string }[] }>().data;
+    expect(request).toMatchObject({
+      tool: 'diagnostic.guarded',
+      risk: 'high',
+      parameters: { note: 'careful' },
+    });
+    const decision = `/workspaces/${workspaceId}/approvals/${request!.id}/decision`;
+    const engineer = await t.addMember(owner, workspaceId, 'ENGINEER');
+    expect((await engineer.call('POST', decision, { decision: 'approve' })).statusCode).toBe(403);
+    expect((await owner.call('POST', decision, { decision: 'approve' })).statusCode).toBe(200);
+    expect((await waitFor(id, 'COMPLETED')).output).toEqual({ notes: ['careful', 'careful'] });
+    expect((await owner.call('POST', decision, { decision: 'reject' })).statusCode).toBe(409);
+  });
+});
+
+it('keeps runs, events and approvals inside their workspace and roles', async () => {
+  const id = await startId({ scenario: 'approval' });
+  await waitFor(id, 'WAITING_FOR_APPROVAL');
+  const approvals = await owner.call(
+    'GET',
+    `/workspaces/${workspaceId}/approvals?executionId=${id}`,
+  );
+  const approvalId = approvals.json<{ data: { id: string }[] }>().data[0]!.id;
+
+  const stranger = await t.createUser('stranger');
+  const theirs = await t.createWorkspace(stranger, 'Other');
+  for (const workspace of [workspaceId, theirs]) {
+    const base = `/workspaces/${workspace}`;
+    for (const [method, url, body] of [
+      ['GET', `${base}/executions/${id}`],
+      ['GET', `${base}/executions/${id}/events`],
+      ['GET', `${base}/executions/${id}/stream`],
+      ['POST', `${base}/executions/${id}/cancel`],
+      ['POST', `${base}/approvals/${approvalId}/decision`, { decision: 'approve' }],
+    ] as const) {
+      expect((await stranger.call(method, url, body)).statusCode, `${method} ${url}`).toBe(404);
+    }
+  }
+  const viewer = await t.addMember(owner, workspaceId, 'VIEWER');
+  expect((await viewer.call('GET', path(`/${id}`))).statusCode).toBe(200);
+  expect((await start({ scenario: 'ok' }, viewer)).statusCode).toBe(403);
+  expect((await viewer.call('POST', path(`/${id}/cancel`))).statusCode).toBe(403);
+  await owner.call('POST', path(`/${id}/cancel`));
+});

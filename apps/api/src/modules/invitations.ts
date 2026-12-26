@@ -1,4 +1,5 @@
 import {
+  AppError,
   acceptInvitationInput,
   canManageRole,
   dataOf,
@@ -9,15 +10,13 @@ import {
   pageQuery,
   workspaceParams,
 } from '@platform/contracts';
-import { schema, withContext, type Database } from '@platform/database';
+import { queueEmail, schema, withContext, type Database } from '@platform/database';
 import { and, desc, eq, gt, isNull, lt } from 'drizzle-orm';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { actorOf, tenantOf } from '../common/access.ts';
-import { AppError } from '../common/errors.ts';
 import type { Config } from '../config.ts';
-import type { Mailer } from '../infrastructure/mailer.ts';
 import { recordAudit } from './audit.ts';
 import { lockMembership, roleOf } from './members.ts';
 
@@ -36,7 +35,7 @@ const present = (row: typeof invitation.$inferSelect) => ({
 });
 
 export const invitationRoutes =
-  (db: Database, mailer: Mailer, config: Config): FastifyPluginAsyncZod =>
+  (db: Database, config: Config): FastifyPluginAsyncZod =>
   async (app) => {
     app.post(
       '/workspaces/:workspaceId/invitations',
@@ -94,24 +93,16 @@ export const invitationRoutes =
             target: ['invitation', rows[0]!.id],
             metadata: { email, role },
           });
-          return rows[0]!;
-        });
-
-        // The token sits in the fragment, which browsers never send to a server or a referrer.
-        const link = `${config.WEB_ORIGIN}/invitations/accept#workspace=${workspaceId}&token=${token}`;
-        try {
-          await mailer.send({
+          // The token sits in the fragment, which browsers never send to a server or a referrer.
+          const link = `${config.WEB_ORIGIN}/invitations/accept#workspace=${workspaceId}&token=${token}`;
+          await queueEmail(tx, {
             to: email,
             subject: 'You are invited to a workspace',
             text: `Accept the invitation: ${link}\n\nIt expires in 7 days.`,
           });
-        } catch (cause) {
-          throw new AppError(
-            'EMAIL_DELIVERY_FAILED',
-            'The invitation was saved but its email could not be sent. Invite them again to retry.',
-            { cause },
-          );
-        }
+          return rows[0]!;
+        });
+
         return reply.status(201).send({ data: present(row) });
       },
     );

@@ -1,0 +1,141 @@
+import { createAnthropic } from '@ai-sdk/anthropic';
+import { createOpenAI } from '@ai-sdk/openai';
+import {
+  RunError,
+  type LanguageModel,
+  type Message,
+  type ModelRequest,
+  type ModelResponse,
+} from '@platform/agent-runtime';
+import {
+  APICallError,
+  generateText,
+  NoObjectGeneratedError,
+  Output,
+  RetryError,
+  tool,
+  type LanguageModelUsage,
+  type ToolSet,
+  type ModelMessage,
+  type LanguageModel as SdkModel,
+} from 'ai';
+import type { Config } from './config.ts';
+import { costMicroUsd } from './prices.ts';
+
+type Provider = (modelId: string) => SdkModel;
+
+export function configuredProviders(config: Config): Map<string, Provider> {
+  const providers = new Map<string, Provider>();
+  if (config.ANTHROPIC_API_KEY) {
+    providers.set('anthropic', createAnthropic({ apiKey: config.ANTHROPIC_API_KEY }));
+  }
+  if (config.OPENAI_API_KEY) {
+    providers.set('openai', createOpenAI({ apiKey: config.OPENAI_API_KEY }));
+  }
+  return providers;
+}
+
+/** The only file that knows the vendor library. */
+export function createLanguageModel(providers: ReadonlyMap<string, Provider>): LanguageModel {
+  return {
+    async generate(request, { signal, maxRetries }) {
+      const slash = request.model.indexOf('/');
+      const provider = providers.get(request.model.slice(0, slash));
+      if (!provider) {
+        throw new RunError('MODEL_UNAVAILABLE', `No API key is set up for "${request.model}"`);
+      }
+      try {
+        const result = await generateText({
+          model: provider(request.model.slice(slash + 1)),
+          instructions: request.system,
+          messages: request.messages.map(toSdkMessage),
+          maxOutputTokens: request.maxOutputTokens,
+          maxRetries,
+          abortSignal: signal,
+          ...(request.tools && { tools: toSdkTools(request.tools) }),
+          ...(request.schema && { output: Output.object({ schema: request.schema }) }),
+        });
+        return respond(request.model, result, {
+          // A model may call tools instead of answering; reading `output` would then throw.
+          object: request.schema && result.finishReason === 'stop' ? result.output : undefined,
+          toolCalls: result.toolCalls.map((call) => ({
+            id: call.toolCallId,
+            name: call.toolName,
+            input: call.input as unknown,
+          })),
+        });
+      } catch (error) {
+        if (signal.aborted) throw error;
+        // The model answered, and was paid for, but not in the shape asked. The step decides.
+        if (NoObjectGeneratedError.isInstance(error) && error.usage) {
+          const { text = '', finishReason = 'other', usage } = error;
+          return respond(request.model, { text, finishReason, usage }, {});
+        }
+        throw describeFailure(error);
+      }
+    },
+  };
+}
+
+function respond(
+  model: string,
+  result: { text: string; finishReason: string; usage: LanguageModelUsage },
+  rest: Partial<Pick<ModelResponse, 'object' | 'toolCalls'>>,
+): ModelResponse {
+  const { inputTokens = 0, outputTokens = 0, inputTokenDetails } = result.usage;
+  const cacheRead = inputTokenDetails.cacheReadTokens ?? 0;
+  const cacheWrite = inputTokenDetails.cacheWriteTokens ?? 0;
+  const input = inputTokens - cacheRead - cacheWrite;
+  return {
+    text: result.text,
+    object: undefined,
+    toolCalls: [],
+    ...rest,
+    finishReason: result.finishReason,
+    inputTokens,
+    outputTokens,
+    costMicroUsd: costMicroUsd(model, { input, cacheRead, cacheWrite, output: outputTokens }),
+  };
+}
+
+/** The library's errors carry the whole prompt, so only the status leaves this file. */
+function describeFailure(error: unknown): RunError {
+  const last = RetryError.isInstance(error) ? error.lastError : error;
+  const status = APICallError.isInstance(last) ? last.statusCode : undefined;
+  return new RunError(
+    'MODEL_FAILED',
+    status ? `The model provider answered with status ${status}` : 'The model call failed',
+  );
+}
+
+const toSdkTools = (tools: NonNullable<ModelRequest['tools']>): ToolSet =>
+  // No `execute`: the library must never run a tool. The runtime does, after its own checks.
+  Object.fromEntries(
+    tools.map(({ name, description, input }) => [name, tool({ description, inputSchema: input })]),
+  );
+
+function toSdkMessage(message: Message): ModelMessage {
+  if (message.role === 'tool') {
+    const { toolCallId, toolName, output } = message;
+    const value = JSON.stringify(output ?? null);
+    return {
+      role: 'tool',
+      content: [{ type: 'tool-result', toolCallId, toolName, output: { type: 'text', value } }],
+    };
+  }
+  if ('toolCalls' in message) {
+    return {
+      role: 'assistant',
+      content: [
+        ...(message.content ? [{ type: 'text' as const, text: message.content }] : []),
+        ...message.toolCalls.map(({ id, name, input }) => ({
+          type: 'tool-call' as const,
+          toolCallId: id,
+          toolName: name,
+          input,
+        })),
+      ],
+    };
+  }
+  return message;
+}

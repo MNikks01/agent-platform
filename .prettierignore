@@ -2,3 +2,6 @@ pnpm-lock.yaml
 docs/scope.md
 docs/architecture.md
 packages/database/migrations
+.next
+next-env.d.ts
+docs/brief.md

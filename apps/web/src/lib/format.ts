@@ -1,0 +1,41 @@
+import type { ExecutionStatus, Role } from '@platform/contracts';
+
+export const STATUS_LABEL: Record<ExecutionStatus, string> = {
+  QUEUED: 'Queued',
+  RUNNING: 'Running',
+  WAITING_FOR_APPROVAL: 'Waiting for approval',
+  COMPLETED: 'Finished',
+  FAILED: 'Failed',
+  CANCELLED: 'Cancelled',
+  TIMED_OUT: 'Out of time',
+};
+
+export const ROLE_LABEL: Record<Role, string> = {
+  OWNER: 'Owner',
+  ADMIN: 'Admin',
+  ENGINEER: 'Engineer',
+  SECURITY_ANALYST: 'Security analyst',
+  VIEWER: 'Viewer',
+};
+
+export const isActive = (status: ExecutionStatus) =>
+  status === 'QUEUED' || status === 'RUNNING' || status === 'WAITING_FOR_APPROVAL';
+
+export function duration(ms: number): string {
+  if (ms < 1_000) return `${Math.max(0, Math.round(ms))} ms`;
+  const seconds = Math.floor(ms / 1_000);
+  if (seconds < 60) return `${seconds} s`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes} min ${seconds % 60} s`;
+  const hours = Math.floor(minutes / 60);
+  return hours < 48 ? `${hours} h ${minutes % 60} min` : `${Math.floor(hours / 24)} days`;
+}
+
+const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+export const when = (iso: string) => dateTime.format(new Date(iso));
+
+export const dollars = (value: number | null) =>
+  value === null ? 'Cost unknown' : `$${value.toFixed(value !== 0 && value < 0.01 ? 4 : 2)}`;
+
+/** Only paths on this site: a full URL here would let a link send people elsewhere after sign-in. */
+export const safePath = (path: string | null) => (path && /^\/(?![/\\])/.test(path) ? path : '/');

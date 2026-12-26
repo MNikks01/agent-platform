@@ -1,0 +1,100 @@
+import { APICallError } from 'ai';
+import { MockLanguageModelV4 } from 'ai/test';
+import { expect, it } from 'vitest';
+import { z } from 'zod';
+import { createLanguageModel } from './model.ts';
+import { costMicroUsd } from './prices.ts';
+
+// The provider is a test double. No test here talks to a real model.
+
+type Generate = NonNullable<
+  Exclude<ConstructorParameters<typeof MockLanguageModelV4>[0], undefined>['doGenerate']
+>;
+type Result = Awaited<ReturnType<Extract<Generate, (...args: never[]) => unknown>>>;
+
+const answer = (content: Result['content'], reason: 'stop' | 'tool-calls' = 'stop'): Result => ({
+  content,
+  finishReason: { unified: reason, raw: undefined },
+  usage: {
+    inputTokens: { total: 1_000, noCache: 700, cacheRead: 200, cacheWrite: 100 },
+    outputTokens: { total: 50, text: 50, reasoning: undefined },
+  },
+  warnings: [],
+});
+const request = {
+  model: 'anthropic/claude-sonnet-5-6',
+  system: 'be brief',
+  messages: [{ role: 'user' as const, content: 'PRIVATE PROMPT' }],
+  maxOutputTokens: 100,
+};
+const setup = (doGenerate: () => Promise<Result>) => {
+  const mock = new MockLanguageModelV4({ doGenerate });
+  const model = createLanguageModel(new Map([['anthropic', () => mock]]));
+  const run = (extra: object = {}, signal = new AbortController().signal) =>
+    model.generate({ ...request, ...extra }, { signal, maxRetries: 0 });
+  return { mock, run };
+};
+
+it('returns text, usage and cost', async () => {
+  const { mock, run } = setup(async () => answer([{ type: 'text', text: 'hi' }]));
+  // 700 × 2 + 100 × 2.5 + 200 × 0.1 + 50 × 10
+  expect(await run()).toMatchObject({
+    text: 'hi',
+    inputTokens: 1_000,
+    outputTokens: 50,
+    costMicroUsd: 2_170,
+  });
+  expect(mock.doGenerateCalls[0]).toMatchObject({ maxOutputTokens: 100 });
+});
+
+it('hands tool calls back without running them', async () => {
+  const { run } = setup(async () =>
+    answer(
+      [{ type: 'tool-call', toolCallId: 'c1', toolName: 'write', input: '{"path":"/etc"}' }],
+      'tool-calls',
+    ),
+  );
+  const tools = [{ name: 'write', description: 'w', input: z.object({ path: z.string() }) }];
+  const { toolCalls } = await run({ tools });
+  expect(toolCalls).toEqual([{ id: 'c1', name: 'write', input: { path: '/etc' } }]);
+});
+
+it('returns an object of the asked shape, and still counts an answer of another shape', async () => {
+  const schema = z.object({ ok: z.boolean() });
+  const good = setup(async () => answer([{ type: 'text', text: '{"ok":true}' }]));
+  expect((await good.run({ schema })).object).toEqual({ ok: true });
+  const bad = setup(async () => answer([{ type: 'text', text: 'no idea' }]));
+  expect(await bad.run({ schema })).toMatchObject({ object: undefined, inputTokens: 1_000 });
+});
+
+it('explains failures without the prompt or the provider’s answer', async () => {
+  const { run } = setup(() =>
+    Promise.reject(
+      new APICallError({
+        message: 'PRIVATE PROMPT was bad',
+        url: 'https://x.test',
+        requestBodyValues: { prompt: 'PRIVATE PROMPT' },
+        statusCode: 400,
+      }),
+    ),
+  );
+  const error = (await run().catch((e: unknown) => e)) as Error;
+  expect(error).toMatchObject({ code: 'MODEL_FAILED' });
+  expect(error.cause).toBeUndefined();
+  expect(String(error)).toContain('400');
+  expect(String(error)).not.toContain('PRIVATE');
+});
+
+it('says so when a provider has no key', async () => {
+  const { run } = setup(async () => answer([]));
+  await expect(run({ model: 'openai/anything' })).rejects.toMatchObject({
+    code: 'MODEL_UNAVAILABLE',
+  });
+});
+
+it('prices long prompts and unknown models honestly', () => {
+  const tokens = { input: 100_000, cacheRead: 0, cacheWrite: 0, output: 1_000 };
+  expect(costMicroUsd('anthropic/claude-haiku-5-5', tokens)).toBe(10_500);
+  expect(costMicroUsd('anthropic/claude-haiku-5-5', { ...tokens, cacheRead: 1 })).toBe(52_500);
+  expect(costMicroUsd('openai/anything', tokens)).toBeNull();
+});

@@ -1,7 +1,7 @@
 # Development services. Ports avoid the defaults so they do not clash with local installs.
 #   docker compose up -d --wait                      Postgres, Redis, Mailpit
 #   docker compose --profile observability up -d     also Grafana on http://localhost:3200
-#   docker compose --profile app up -d --build       also the API from its production image
+#   docker compose --profile app up -d --build       also the web app, API and worker, from production images
 name: agent-platform
 
 services:
@@ -42,9 +42,7 @@ services:
     mem_limit: 1g
 
   migrate:
-    build: &build
-      context: .
-      dockerfile: apps/api/Dockerfile
+    build: &build { context: . }
     profiles: [app]
     command: ['node', 'packages/database/src/migrate.ts']
     environment:
@@ -64,13 +62,69 @@ services:
       DATABASE_URL: *database
       REDIS_URL: redis://redis:6379
       AUTH_SECRET: development-only-secret-do-not-deploy
-      SMTP_URL: smtp://mailpit:1025
-      MAIL_FROM: Agent Platform <no-reply@platform.localhost>
+      # Browser tests sign up many people from one address.
+      AUTH_RATE_LIMIT_PER_MINUTE: 500
+      RATE_LIMIT_PER_MINUTE: 5000
     ports: ['127.0.0.1:4000:4000']
     depends_on:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
     read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    mem_limit: 512m
+
+  worker:
+    build: *build
+    profiles: [app]
+    command:
+      ['node', '--import', './packages/observability/src/telemetry.ts', 'apps/worker/src/main.ts']
+    environment:
+      WORKER_HOST: 0.0.0.0
+      DATABASE_URL: *database
+      REDIS_URL: redis://redis:6379
+      SMTP_URL: smtp://mailpit:1025
+      MAIL_FROM: Agent Platform <no-reply@platform.localhost>
+      # From .env or the shell. Empty means that provider is not configured.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      TAVILY_API_KEY: ${TAVILY_API_KEY:-}
+      E2B_API_KEY: ${E2B_API_KEY:-}
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:4001/health/ready').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+      interval: 5s
+      start_period: 15s
+    stop_grace_period: 30s
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    mem_limit: 512m
+
+  web:
+    build: { context: ., target: web }
+    profiles: [app]
+    environment:
+      API_ORIGIN: http://localhost:4000
+    ports: ['127.0.0.1:3100:3100']
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3100/sign-in').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+      interval: 5s
+      start_period: 15s
+    depends_on:
+      api: { condition: service_healthy }
+    read_only: true
+    tmpfs: ['/app/apps/web/.next/cache']
     cap_drop: [ALL]
     security_opt: ['no-new-privileges:true']
     mem_limit: 512m

@@ -3,7 +3,9 @@ import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
 import swagger from '@fastify/swagger';
 import swaggerUi from '@fastify/swagger-ui';
+import type { AgentRegistry } from '@platform/agent-runtime';
 import type { Database } from '@platform/database';
+import { createNotifier, createQueue } from '@platform/messaging';
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from 'fastify';
 import {
   jsonSchemaTransform,
@@ -15,19 +17,21 @@ import { randomUUID } from 'node:crypto';
 import { registerAccessControl } from './common/access.ts';
 import { registerErrorHandling } from './common/errors.ts';
 import type { Config } from './config.ts';
-import type { Mailer } from './infrastructure/mailer.ts';
+import { approvalRoutes } from './modules/approvals.ts';
 import { auditRoutes } from './modules/audit.ts';
 import { createAuth, registerAuthRoutes } from './modules/auth.ts';
+import { executionRoutes } from './modules/executions.ts';
 import { registerHealthRoutes } from './modules/health.ts';
 import { invitationRoutes } from './modules/invitations.ts';
 import { memberRoutes } from './modules/members.ts';
+import { streamRoutes } from './modules/stream.ts';
 import { workspaceRoutes } from './modules/workspaces.ts';
 
 export interface Dependencies {
   config: Config;
   db: Database;
   redis: Redis;
-  mailer: Mailer;
+  agents: AgentRegistry;
   log: FastifyBaseLogger;
 }
 
@@ -35,7 +39,7 @@ export async function buildApp({
   config,
   db,
   redis,
-  mailer,
+  agents,
   log,
 }: Dependencies): Promise<FastifyInstance> {
   const app = Fastify({
@@ -77,7 +81,10 @@ export async function buildApp({
     await app.register(swaggerUi, { routePrefix: '/docs' });
   }
 
-  const auth = createAuth(config, db, mailer, log);
+  const queue = createQueue(redis);
+  app.addHook('onClose', () => queue.close());
+  const runtime = { config, db, agents, notifier: createNotifier(queue, redis), log };
+  const auth = createAuth(config, db, log);
   await app.register(async (routes) => {
     // Inside this scope a route that does not declare who may call it stops startup.
     registerAccessControl(routes, auth, db);
@@ -87,8 +94,11 @@ export async function buildApp({
       async (v1) => {
         await v1.register(workspaceRoutes(db));
         await v1.register(memberRoutes(db));
-        await v1.register(invitationRoutes(db, mailer, config));
+        await v1.register(invitationRoutes(db, config));
         await v1.register(auditRoutes(db));
+        await v1.register(executionRoutes(runtime));
+        await v1.register(approvalRoutes(runtime));
+        await v1.register(streamRoutes(db, redis));
       },
       { prefix: '/api/v1' },
     );
