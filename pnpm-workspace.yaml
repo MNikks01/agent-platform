@@ -1,0 +1,16 @@
+packages:
+  - apps/*
+  - packages/*
+# Skip releases younger than three days: most hijacked npm releases are pulled within that window.
+minimumReleaseAge: 4320
+# Install scripts stay off unless a package needs one. These only build optional native speed-ups or re-check a platform binary.
+allowBuilds:
+  cpu-features: false
+  protobufjs: false
+  esbuild: false
+  ssh2: false
+# drizzle-kit pulls in an old esbuild with a dev-server advisory (GHSA-67mh-4wv8-2f99).
+overrides:
+  '@esbuild-kit/core-utils>esbuild': ^0.25.0
+  # An optional peer that would otherwise put drizzle-kit and esbuild in the production image.
+  better-auth>drizzle-kit: '-'

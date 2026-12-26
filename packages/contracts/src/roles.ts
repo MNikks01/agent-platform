@@ -1,0 +1,28 @@
+export const ROLES = ['OWNER', 'ADMIN', 'ENGINEER', 'SECURITY_ANALYST', 'VIEWER'] as const;
+export type Role = (typeof ROLES)[number];
+
+export const PERMISSIONS = [
+  'workspace:read',
+  'workspace:update',
+  'member:read',
+  'member:manage',
+  'audit:read',
+] as const;
+export type Permission = (typeof PERMISSIONS)[number];
+
+const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
+  OWNER: PERMISSIONS,
+  ADMIN: PERMISSIONS,
+  ENGINEER: ['workspace:read', 'member:read'],
+  SECURITY_ANALYST: ['workspace:read', 'member:read', 'audit:read'],
+  VIEWER: ['workspace:read', 'member:read'],
+};
+
+export function roleHasPermission(role: Role, permission: Permission): boolean {
+  return ROLE_PERMISSIONS[role].includes(permission);
+}
+
+/** Only an owner may create, change or remove an owner. */
+export function canManageRole(actor: Role, target: Role): boolean {
+  return roleHasPermission(actor, 'member:manage') && (target !== 'OWNER' || actor === 'OWNER');
+}

@@ -1,0 +1,43 @@
+import { sql } from 'drizzle-orm';
+import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
+import pg from 'pg';
+import * as schema from './schema.ts';
+
+export type Database = NodePgDatabase<typeof schema>;
+export type Transaction = Parameters<Parameters<Database['transaction']>[0]>[0];
+
+export function createDatabase(options: {
+  url: string;
+  maxConnections: number;
+  onIdleError: (error: Error) => void;
+}) {
+  const pool = new pg.Pool({
+    connectionString: options.url,
+    max: options.maxConnections,
+    connectionTimeoutMillis: 5_000,
+    statement_timeout: 15_000,
+    idle_in_transaction_session_timeout: 15_000,
+    application_name: 'platform',
+  });
+  // Without a listener, a dropped idle connection would crash the process.
+  pool.on('error', options.onIdleError);
+  return { db: drizzle(pool, { schema }), close: () => pool.end() };
+}
+
+/**
+ * Runs `work` in a transaction whose row-level security context is the given user and workspace.
+ * This is the only way to reach tenant data: outside it, tenant tables look empty.
+ * Set `workspaceId` only after checking membership, or when creating that workspace.
+ */
+export function withContext<T>(
+  db: Database,
+  context: { userId: string; workspaceId?: string },
+  work: (tx: Transaction) => Promise<T>,
+): Promise<T> {
+  return db.transaction(async (tx) => {
+    await tx.execute(
+      sql`select set_config('app.user_id', ${context.userId}, true), set_config('app.workspace_id', ${context.workspaceId ?? ''}, true)`,
+    );
+    return work(tx);
+  });
+}

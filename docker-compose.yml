@@ -1,0 +1,79 @@
+# Development services. Ports avoid the defaults so they do not clash with local installs.
+#   docker compose up -d --wait                      Postgres, Redis, Mailpit
+#   docker compose --profile observability up -d     also Grafana on http://localhost:3200
+#   docker compose --profile app up -d --build       also the API from its production image
+name: agent-platform
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg18@sha256:63e9cea029fb69c2afb405eadc3e39e40d0619028d7745d203c04fd3352d3f2d
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: platform
+    ports: ['127.0.0.1:5442:5432']
+    volumes: ['postgres:/var/lib/postgresql']
+    healthcheck:
+      # -h avoids the temporary socket-only server that runs during first-time setup.
+      test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'postgres', '-d', 'platform']
+      interval: 2s
+      retries: 30
+    mem_limit: 512m
+
+  redis:
+    image: redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
+    ports: ['127.0.0.1:6390:6379']
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 2s
+      retries: 30
+    mem_limit: 128m
+
+  # Catches all outgoing mail: http://localhost:8025
+  mailpit:
+    image: axllent/mailpit@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+    ports: ['127.0.0.1:1026:1025', '127.0.0.1:8025:8025']
+    mem_limit: 128m
+
+  # Grafana, Prometheus, Tempo, Loki and an OpenTelemetry collector in one development container.
+  observability:
+    image: grafana/otel-lgtm@sha256:9fe7517699e00adb1573b52f5c6217813b1360090629e1f115e2d9f5721a53a2
+    profiles: [observability]
+    ports: ['127.0.0.1:3200:3000', '127.0.0.1:4318:4318']
+    mem_limit: 1g
+
+  migrate:
+    build: &build
+      context: .
+      dockerfile: apps/api/Dockerfile
+    profiles: [app]
+    command: ['node', 'packages/database/src/migrate.ts']
+    environment:
+      DATABASE_ADMIN_URL: postgres://postgres:postgres@postgres:5432/platform
+      DATABASE_URL: &database postgres://platform_app:app@postgres:5432/platform
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  api:
+    build: *build
+    profiles: [app]
+    environment:
+      NODE_ENV: development
+      HOST: 0.0.0.0
+      API_ORIGIN: http://localhost:4000
+      WEB_ORIGIN: http://localhost:3100
+      DATABASE_URL: *database
+      REDIS_URL: redis://redis:6379
+      AUTH_SECRET: development-only-secret-do-not-deploy
+      SMTP_URL: smtp://mailpit:1025
+      MAIL_FROM: Agent Platform <no-reply@platform.localhost>
+    ports: ['127.0.0.1:4000:4000']
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    mem_limit: 512m
+
+volumes:
+  postgres:

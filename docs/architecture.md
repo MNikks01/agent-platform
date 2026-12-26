@@ -1,0 +1,167 @@
+# Architecture
+
+Sections marked *built* describe code in this repository. The rest is the design for later phases.
+
+## Repository assessment
+
+The folder was empty on 26 December 2026: no code, dependencies, database, infrastructure, design
+system, conventions or git history. Nothing constrained the choices below, and nothing was replaced.
+
+## System
+
+```mermaid
+flowchart TB
+  web["Web app (Next.js)"]:::later -->|REST and SSE| api["API (Fastify)"]
+  api --> pg[("PostgreSQL: system of record")]
+  api --> redis[("Redis: rate limits, queue")]
+  redis -->|execution id| worker["Worker"]:::later
+  worker --> pg
+  worker --> gateway["Tool executor"]:::later
+  gateway --> ext["External integrations"]:::later
+  gateway --> sandbox["Sandbox for generated code"]:::later
+  worker --> llm["Model providers"]:::later
+  api & worker -->|OTLP| otel["Telemetry"]
+  worker --> s3[("Object storage")]:::later
+  classDef later stroke-dasharray: 5 5
+```
+
+Dashed parts are not built. It is one codebase with two processes. The API stays responsive because
+agents run in the worker, and both keep all durable state in Postgres, so either can be restarted or
+multiplied. The worker scales with concurrent runs, the API with users.
+
+**Dependency rule:** `apps → agents → agent-runtime → contracts, database`. Agents do not import each
+other. Vendor SDKs appear only inside adapters.
+
+## Stack
+
+Versions are those installed, checked against the registry on 26 December 2026.
+
+| Choice | Why, and what it beat |
+| --- | --- |
+| TypeScript 6.0 | The 7.0 compiler is out, but `typescript-eslint` 8 supports only versions below 6.1 |
+| Fastify 5 | Schemas validate, type and document a route in one place. NestJS adds decorators and a container this size does not need ([ADR 1](adr/0001-modular-monolith-on-fastify.md)) |
+| PostgreSQL 18 with pgvector, Drizzle | Policies live in the schema file and queries stay close to SQL ([ADR 2](adr/0002-tenant-isolation-in-postgres.md)) |
+| Node 24, no build step | Node runs the TypeScript directly ([ADR 3](adr/0003-run-typescript-directly.md)) |
+| Better Auth | Sessions, hashing and recovery are not worth writing ([ADR 4](adr/0004-better-auth.md)) |
+| BullMQ, Phase 2 | As the brief asks; it carries ids only, so losing Redis loses no work |
+| Vercel AI SDK 7, Phase 2 | One interface over providers, with tool calls and structured output |
+| Next.js, Tailwind, shadcn/ui, TanStack Query, from Phase 3 | As the brief asks |
+
+## Request path (*built*)
+
+1. Rate limit by client address, counted in Redis.
+2. Resolve the session, then the caller's membership, then the permission the route declares.
+3. Validate parameters and body against the shared schema.
+4. Run the handler inside `withContext`, which tells Postgres who is asking and for which workspace.
+5. Write the change and its audit entry in one transaction.
+6. Validate the response against its schema, which also stops extra fields leaking.
+
+A route that declares no access rule prevents startup. A stranger gets the same 404 for a real
+workspace as for an invented one.
+
+If Redis fails, ordinary requests continue without limits and sign-in stops, because unlimited
+password guessing is worse than a sign-in outage.
+
+## Agent runtime (Phase 2)
+
+```mermaid
+stateDiagram-v2
+  [*] --> QUEUED
+  QUEUED --> RUNNING
+  RUNNING --> WAITING_FOR_APPROVAL
+  WAITING_FOR_APPROVAL --> QUEUED: decided or expired
+  RUNNING --> QUEUED: worker lost
+  RUNNING --> COMPLETED
+  RUNNING --> FAILED
+  RUNNING --> TIMED_OUT
+  QUEUED --> CANCELLED
+  RUNNING --> CANCELLED
+  WAITING_FOR_APPROVAL --> CANCELLED
+```
+
+Validation happens before the row exists, so a bad request never becomes an execution. Planning,
+executing and evaluating are values of `current_step`.
+
+**Workflow.** An agent is a list of named steps written as ordinary functions. Each receives the saved
+state and returns the new state plus what comes next. The model chooses *within* a step, such as which
+allowed tool to call. It never chooses the workflow.
+
+**Durability.** After every step one transaction saves the state, appends events and checks the
+status. BullMQ delivers only the execution id, at least once. A worker takes a run by setting a lease;
+if it dies, the lease expires and a sweeper queues the run again from its last saved step.
+
+**Tool calls** pass through one executor, in this order: tool is on the agent's list, input matches
+its schema, the initiating user still holds the permission, budget remains, approval exists if the
+risk needs it. Then it runs with a timeout and its output is validated, truncated and redacted.
+
+The executor records `STARTED` before the call. If a run resumes and finds a `STARTED` call that is not
+safe to repeat, the call becomes `UNKNOWN` and a person decides. It is never retried on a guess.
+
+**Approval.** A request stores a SHA-256 of the tool, its version and its exact parameters. Execution
+recomputes the hash, re-checks that requester and approver still have their permissions, and consumes
+the approval in the transaction that starts the call. One approval therefore permits one call.
+Approvals expire. Whether requesters may approve their own requests is a workspace setting.
+
+**Limits** per run, enforced in code rather than in the prompt: duration, steps, tool calls, tokens,
+model retries, parallel tools and output size. Reaching one ends the run with that reason.
+
+**Streaming** uses Server-Sent Events ([ADR 6](adr/0006-server-sent-events.md)). Events carry a
+sequence number per execution; a client reconnects with `Last-Event-ID` and gets what it missed from
+Postgres.
+
+**Memory** is four separate things: run state, workspace notes, indexed documents and explicit user
+preferences. All are tenant tables under the same policies. Retrieved text records its source and is
+always passed to the model as data.
+
+**The deterministic test agent** calls a harmless tool, requests approval, fails on demand and loops on
+demand. It proves the runtime with no model involved.
+
+## The five agents (Phase 3)
+
+Every agent starts read-only. "First integration" is the one to build and validate for real.
+
+| | Deep Research | Software Engineering | Incident Response | Security Analyst | DevOps |
+| --- | --- | --- | --- | --- | --- |
+| **Steps** | scope, plan, search, extract, verify, synthesize | understand, locate, reproduce, plan, edit, test, review | open window, gather signals, correlate, rank causes, report | normalise, correlate, score, build timeline, recommend | discover, collect, diff, diagnose, recommend |
+| **Core record** | Claim, with passage, source and status | Change set, with test results | Finding, with evidence and confidence class | Finding, with severity and confidence kept apart | Finding, with affected resource |
+| **First integration** | One web search API and a guarded fetcher | GitHub App | Prometheus and Loki | CloudTrail and application audit logs | GitHub Actions, then Kubernetes read-only |
+| **Needs approval** | nothing | pushing a branch, opening a pull request | nothing; recommends only | nothing at first; containment later | nothing at first; restart and scale later |
+| **Code, not model, decides** | a quoted passage must occur in the fetched text; a claim without one is unverified | tests pass or fail in the sandbox | time-window alignment; missing sources are shown as unavailable | the severity score | which Terraform plan actions are destructive |
+| **Main danger** | instructions hidden in pages; internal addresses | running hostile repository code | confident but wrong cause | instructions planted in log lines | over-broad credentials |
+| **Evaluation set** | questions with known answers, contradictions, dead links | repositories with seeded bugs and hidden tests | recorded incidents with known causes, and quiet periods | attack sequences and benign look-alikes | broken deployments and plans with known faults |
+
+## Integrations
+
+- An adapter implements a small interface owned by the agent that uses it, such as `searchLogs`.
+- Its status is `connected`, `failing` or `not configured`, and the agent reports gaps in its answer.
+  Nothing is simulated outside tests.
+- Credentials are encrypted per workspace with a key from the environment, KMS in production. They
+  are decrypted inside the adapter and never reach a prompt, a log or the browser.
+- One shared HTTP client handles timeouts, retries of safe calls, circuit breaking and size limits.
+- The fetcher for arbitrary URLs is separate. It resolves the name itself, refuses private and
+  metadata addresses, connects to the address it checked, and repeats this for each redirect.
+
+## Testing
+
+| Layer | What runs | Status |
+| --- | --- | --- |
+| Unit | Permission matrix, configuration, redaction | built |
+| Integration | The real API against real Postgres and Redis containers | built |
+| Isolation | Every route tried by a stranger; policies tested with the API's checks bypassed; a catalogue check that fails for any unprotected new table | built |
+| Workflow | Each agent against scripted model replies and recorded tool output | Phase 2 onward |
+| Evaluation | Golden sets per agent, run when a prompt, model or tool changes. Code graders first, a model as judge only in addition | Phase 3 |
+| End to end | Playwright against the full stack | with the web app |
+| Load and failure | k6 against the brief's targets | Phase 5; no performance figure is claimed before then |
+
+## Frontend direction
+
+- **Evidence first.** The unit of the interface is a finding with its proof one click away, not a chat
+  bubble. A run opens as a timeline on the left and the selected step's evidence on the right.
+- **State is always visible:** running, waiting for you, or finished, in the same place everywhere.
+  Waiting-for-approval is the only state that uses the accent colour.
+- **An approval shows the exact parameters** that will run, not the model's summary of them. The
+  summary is labelled as the agent's explanation.
+- Dark by default with a full light theme, neutral surfaces, one accent, tabular numerals, dense tables.
+- Motion only shows change: a new event arriving, a panel opening. It respects reduced-motion settings.
+- Keyboard reachable throughout, WCAG 2.2 AA contrast, and status never shown by colour alone.
+- Every number links to the records behind it. No data means an empty state, not a zero.
