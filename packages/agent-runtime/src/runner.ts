@@ -1,0 +1,581 @@
+import { metrics, SpanStatusCode, trace, type Span } from '@opentelemetry/api';
+import type { ExecutionStatus } from '@platform/contracts';
+import { schema, withContext, type Database, type Transaction } from '@platform/database';
+import { and, count, eq, gt, sql } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
+import type { Agent, AgentRegistry, StepResult } from './agent.ts';
+import { InfrastructureError, RunError, RunStopped, toFailure, ToolError } from './errors.ts';
+import { storable } from './json.ts';
+import type { LanguageModel, ModelRequest, ModelResponse } from './model.ts';
+import { updateExecution, type Execution, type ExecutionRef, type NewEvent } from './store.ts';
+import { createToolCaller, untilAborted } from './tool-caller.ts';
+
+const { agentExecution, approval, usageRecord } = schema;
+
+const tracer = trace.getTracer('agent-runtime');
+const meter = metrics.getMeter('agent-runtime');
+const duration = meter.createHistogram('agent.execution.active_time', { unit: 'ms' });
+const tokens = meter.createCounter('agent.model.tokens');
+
+export interface Notifier {
+  /** Asks a worker to pick the run up. Best effort: the sweeper finds runs this misses. */
+  enqueue(ref: ExecutionRef, generation: number): Promise<void>;
+  /** Tells open event streams to look again. Best effort: they also look on a timer. */
+  changed(executionId: string): Promise<void>;
+}
+
+export interface RuntimeLogger {
+  info(fields: object, message: string): void;
+  warn(fields: object, message: string): void;
+  error(fields: object, message: string): void;
+}
+
+export interface RuntimeDependencies {
+  db: Database;
+  agents: AgentRegistry;
+  model: LanguageModel;
+  notifier: Notifier;
+  log: RuntimeLogger;
+  leaseMs: number;
+  heartbeatMs: number;
+}
+
+const MAX_CRASHES = 5;
+
+/** Notifications must never fail a run whose state is already saved. */
+async function notify(deps: RuntimeDependencies, work: Promise<void>): Promise<void> {
+  await work.catch((err: unknown) => deps.log.warn({ err }, 'notification failed'));
+}
+
+/** Takes a queued run and works on it until it finishes, pauses or is taken away. */
+export async function runExecution(
+  deps: RuntimeDependencies,
+  ref: ExecutionRef,
+  shutdown: AbortSignal,
+): Promise<void> {
+  const lease = randomUUID();
+  const claimed = await withContext(deps.db, ref, (tx) =>
+    updateExecution(tx, ref, {
+      from: ['QUEUED'],
+      to: 'RUNNING',
+      set: {
+        leaseOwner: lease,
+        leaseExpiresAt: leaseUntil(deps),
+        startedAt: sql`coalesce(started_at, now())`,
+      },
+      events: [{ type: 'execution.started' }],
+    }),
+  );
+  // Delivered twice, cancelled meanwhile, or already taken: all normal.
+  if (!claimed) return;
+  await notify(deps, deps.notifier.changed(ref.executionId));
+  await tracer.startActiveSpan(
+    `agent ${claimed.agentId}`,
+    {
+      attributes: {
+        'gen_ai.operation.name': 'invoke_agent',
+        'gen_ai.agent.id': claimed.agentId,
+        'gen_ai.agent.version': claimed.agentVersion,
+        'platform.execution.id': ref.executionId,
+        'platform.workspace.id': ref.workspaceId,
+      },
+    },
+    async (span) => {
+      try {
+        await new Run(deps, ref, lease, claimed, shutdown, span).work();
+      } finally {
+        span.end();
+      }
+    },
+  );
+}
+
+const leaseUntil = (deps: RuntimeDependencies) =>
+  sql`now() + ${deps.leaseMs} * interval '1 millisecond'`;
+
+class Run {
+  private readonly deps: RuntimeDependencies;
+  private readonly ref: ExecutionRef;
+  private readonly lease: string;
+  private readonly shutdown: AbortSignal;
+  private readonly span: Span;
+  private execution: Execution;
+  private readonly controller = new AbortController();
+  /** Active time is counted from here and saved with each step. */
+  private countedUntil = performance.now();
+
+  constructor(
+    deps: RuntimeDependencies,
+    ref: ExecutionRef,
+    lease: string,
+    execution: Execution,
+    shutdown: AbortSignal,
+    span: Span,
+  ) {
+    this.deps = deps;
+    this.ref = ref;
+    this.lease = lease;
+    this.execution = execution;
+    this.shutdown = shutdown;
+    this.span = span;
+  }
+
+  async work(): Promise<void> {
+    const { deps, ref } = this;
+    const stop = (reason: RunStopped) => this.controller.abort(reason);
+    let timer: NodeJS.Timeout | undefined;
+    const heartbeat = this.startHeartbeat(stop);
+    try {
+      const agent = deps.agents.get(this.execution.agentId);
+      if (agent?.version !== this.execution.agentVersion) {
+        throw new RunError(
+          'AGENT_VERSION_CHANGED',
+          'The agent was updated while this run was in progress. Start it again',
+        );
+      }
+      timer = setTimeout(
+        () => stop(new RunStopped('timed_out')),
+        Math.max(0, agent.limits.maxActiveMs - this.execution.activeMs),
+      );
+      let output: { done: unknown } | undefined;
+      while (!output) {
+        // A step in progress may finish during shutdown; the next one belongs to another worker.
+        if (this.shutdown.aborted) throw new RunStopped('shutdown');
+        output = await this.step(agent);
+      }
+      await this.finish(
+        'COMPLETED',
+        { output: output.done, stepsUsed: sql`steps_used + 1` },
+        { type: 'execution.completed' },
+      );
+    } catch (error) {
+      await this.stop(error);
+    } finally {
+      clearTimeout(timer);
+      clearInterval(heartbeat);
+      await notify(deps, deps.notifier.changed(ref.executionId));
+    }
+  }
+
+  /** Keeps the lease, and learns from the same query whether someone asked to cancel. */
+  private startHeartbeat(stop: (reason: RunStopped) => void) {
+    const { deps } = this;
+    let lastSuccess = performance.now();
+    const beat = async () => {
+      const rows = await withContext(deps.db, this.ref, (tx) =>
+        tx
+          .update(agentExecution)
+          .set({ leaseExpiresAt: leaseUntil(deps) })
+          .where(
+            and(
+              eq(agentExecution.id, this.ref.executionId),
+              eq(agentExecution.leaseOwner, this.lease),
+            ),
+          )
+          .returning({ cancel: agentExecution.cancelRequestedAt }),
+      );
+      lastSuccess = performance.now();
+      if (!rows[0]) stop(new RunStopped('lease_lost'));
+      else if (rows[0].cancel) stop(new RunStopped('cancelled'));
+    };
+    return setInterval(() => {
+      // Another worker may own the run by now, so this one must stop acting.
+      if (performance.now() - lastSuccess > deps.leaseMs) stop(new RunStopped('lease_lost'));
+      beat().catch((err: unknown) => {
+        deps.log.warn({ err, executionId: this.ref.executionId }, 'heartbeat failed');
+      });
+    }, deps.heartbeatMs);
+  }
+
+  private async step(agent: Agent): Promise<{ done: unknown } | undefined> {
+    const { stepsUsed, currentStep } = this.execution;
+    const { limits } = agent;
+    if (stepsUsed >= limits.maxSteps) {
+      throw new RunError('STEP_LIMIT', `Reached the limit of ${limits.maxSteps} steps`);
+    }
+    /** The first reason to stop. A step that catches the error still cannot go on. */
+    let stopped: unknown;
+    const guard = async <T>(work: Promise<T>): Promise<T> => {
+      try {
+        return await work;
+      } catch (error) {
+        if (!(error instanceof ToolError)) stopped ??= error;
+        throw error;
+      }
+    };
+    const { signal } = this.controller;
+    const callTool = createToolCaller({
+      ref: this.ref,
+      lease: this.lease,
+      tools: agent.tools,
+      limits,
+      stepNumber: stepsUsed,
+      signal,
+      transaction: (work) => this.transaction(work),
+    });
+    let usedModel = false;
+    let over = false;
+    const pending: Promise<unknown>[] = [];
+    /** A step may forget to wait for a call. It is still waited for, and its failure still counts. */
+    const track = <T>(start: () => Promise<T>): Promise<T> => {
+      const work = guard(over ? Promise.reject(new Error('The step has ended')) : start());
+      pending.push(work.catch(() => undefined));
+      return work;
+    };
+    const call = (name: string, input: unknown, options?: object) => {
+      const misuse = new Error('A step called a tool after a model. Do that in the next step');
+      return track(() =>
+        usedModel
+          ? Promise.reject(misuse)
+          : callTool(name, input, options).finally(() => this.changed()),
+      );
+    };
+    const result = await tracer.startActiveSpan(`step ${currentStep}`, async (span) => {
+      try {
+        const work = agent.run(currentStep, {
+          state: this.execution.state,
+          signal,
+          call: (tool, input, options) => call(tool.name, input, options) as Promise<never>,
+          callByName: call,
+          generate: (request) => {
+            usedModel = true;
+            return track(() => this.generate(request, limits.maxTokens, limits.maxModelRetries));
+          },
+        });
+        return await untilAborted(work, signal);
+      } catch (error) {
+        throw stopped ?? error;
+      } finally {
+        over = true;
+        await Promise.all(pending);
+        span.end();
+      }
+    });
+    if (stopped) throw stopped as Error;
+    if ('done' in result) {
+      const done = storable(result.done);
+      checkSize(done, limits.maxStateBytes);
+      return { done };
+    }
+    await this.saveStep(result, limits.maxStateBytes);
+    return undefined;
+  }
+
+  private async saveStep(
+    result: Exclude<StepResult<unknown>, { done: unknown }>,
+    maxStateBytes: number,
+  ): Promise<void> {
+    const state = storable(result.state);
+    checkSize(state, maxStateBytes);
+    const activeMs = this.takeActiveMs();
+    const saved = await this.transaction((tx) =>
+      updateExecution(tx, this.ref, {
+        from: ['RUNNING'],
+        lease: this.lease,
+        set: {
+          state,
+          currentStep: result.next,
+          stepsUsed: sql`steps_used + 1`,
+          activeMs: sql`active_ms + ${activeMs}`,
+          crashCount: 0,
+        },
+        events: [
+          {
+            type: 'step.completed',
+            payload: { step: this.execution.currentStep, next: result.next },
+          },
+        ],
+      }),
+    );
+    if (!saved) throw new RunStopped('lease_lost');
+    this.execution = saved;
+    this.changed();
+  }
+
+  private async generate(
+    request: ModelRequest,
+    maxTokens: number,
+    maxRetries: number,
+  ): Promise<ModelResponse> {
+    const { ref, controller } = this;
+    const remaining = maxTokens - this.execution.tokensUsed;
+    if (remaining <= 0)
+      throw new RunError('TOKEN_LIMIT', `Reached the limit of ${maxTokens} tokens`);
+    const maxOutputTokens = Math.min(request.maxOutputTokens ?? 8_192, remaining);
+    return tracer.startActiveSpan(
+      `chat ${request.model}`,
+      { attributes: { 'gen_ai.operation.name': 'chat', 'gen_ai.request.model': request.model } },
+      async (span) => {
+        try {
+          const { signal } = controller;
+          const answer = this.deps.model.generate(
+            { ...request, maxOutputTokens },
+            { signal, maxRetries },
+          );
+          const response = await untilAborted(answer, signal).catch((cause: unknown) => {
+            if (cause instanceof RunError || signal.aborted) throw cause;
+            throw new RunError('MODEL_FAILED', 'The model provider did not answer', { cause });
+          });
+          const { inputTokens, outputTokens, costMicroUsd } = response;
+          span.setAttributes({
+            'gen_ai.usage.input_tokens': inputTokens,
+            'gen_ai.usage.output_tokens': outputTokens,
+            'gen_ai.response.finish_reasons': [response.finishReason],
+          });
+          const labels = { 'gen_ai.request.model': request.model };
+          tokens.add(inputTokens, { ...labels, 'gen_ai.token.type': 'input' });
+          tokens.add(outputTokens, { ...labels, 'gen_ai.token.type': 'output' });
+          const saved = await this.transaction(async (tx) => {
+            await tx.insert(usageRecord).values({
+              workspaceId: ref.workspaceId,
+              executionId: ref.executionId,
+              model: request.model,
+              inputTokens,
+              outputTokens,
+              costMicroUsd,
+            });
+            return updateExecution(tx, ref, {
+              from: ['RUNNING'],
+              lease: this.lease,
+              set: { tokensUsed: sql`tokens_used + ${inputTokens + outputTokens}` },
+              events: [
+                {
+                  type: 'model.responded',
+                  payload: { model: request.model, inputTokens, outputTokens },
+                },
+              ],
+            });
+          });
+          if (!saved) throw new RunStopped('lease_lost');
+          this.execution = { ...this.execution, tokensUsed: saved.tokensUsed };
+          this.changed();
+          return response;
+        } finally {
+          span.end();
+        }
+      },
+    );
+  }
+
+  /** Turns whatever ended the loop into a saved state. */
+  private async stop(error: unknown): Promise<void> {
+    const { deps, ref } = this;
+    const executionId = ref.executionId;
+    try {
+      if (error instanceof RunStopped) {
+        switch (error.reason) {
+          case 'lease_lost':
+            return deps.log.warn({ executionId }, 'lease lost, leaving the run to its new owner');
+          case 'cancelled':
+            return await this.finish('CANCELLED', {}, { type: 'execution.cancelled' });
+          case 'timed_out':
+            return await this.finish(
+              'TIMED_OUT',
+              {
+                error: { code: 'TIME_LIMIT', message: 'The run reached its time limit' },
+              },
+              { type: 'execution.timed_out' },
+            );
+          case 'suspended':
+            return await this.suspend();
+          case 'shutdown':
+            return await this.release();
+        }
+      }
+      if (error instanceof InfrastructureError) {
+        // Nothing more can be saved with certainty. Recovery picks the run up once the lease runs
+        // out, which also gives the database time to come back.
+        return deps.log.error(
+          { err: error, executionId },
+          'infrastructure failed, leaving the run',
+        );
+      }
+      const known = error instanceof RunError || error instanceof ToolError;
+      deps.log[known ? 'info' : 'error']({ err: error, executionId }, 'run failed');
+      const failure = known
+        ? toFailure(error)
+        : { code: 'INTERNAL', message: 'The agent failed unexpectedly' };
+      this.span.setStatus({ code: SpanStatusCode.ERROR, message: failure.code });
+      await this.finish(
+        'FAILED',
+        { error: failure },
+        {
+          type: 'execution.failed',
+          payload: { error: failure },
+        },
+      );
+    } catch (err) {
+      // The state could not be saved. The lease runs out and the sweeper takes over.
+      deps.log.error({ err, executionId }, 'could not save how the run ended');
+    }
+  }
+
+  private async finish(
+    to: ExecutionStatus,
+    set: Partial<Record<keyof Execution, unknown>>,
+    event: NewEvent,
+  ): Promise<void> {
+    const activeMs = this.takeActiveMs();
+    const row = await this.transaction((tx) =>
+      updateExecution(tx, this.ref, {
+        from: ['RUNNING'],
+        to,
+        lease: this.lease,
+        set: { ...set, activeMs: sql`active_ms + ${activeMs}` },
+        events: [event],
+      }),
+    );
+    if (!row) return;
+    this.span.setAttribute('platform.execution.status', to);
+    duration.record(row.activeMs, { agent: row.agentId, status: to });
+  }
+
+  /**
+   * Pauses for a person. If they answered between the request and now, nobody would wake the run
+   * again, so it goes straight back to the queue. The row lock makes the two cases exclusive.
+   */
+  private async suspend(): Promise<void> {
+    const activeMs = this.takeActiveMs();
+    const row = await this.transaction(async (tx) => {
+      await tx.execute(
+        sql`select 1 from agent_execution where id = ${this.ref.executionId} for update`,
+      );
+      const [open] = await tx
+        .select({ total: count() })
+        .from(approval)
+        .where(
+          and(
+            eq(approval.executionId, this.ref.executionId),
+            eq(approval.status, 'PENDING'),
+            gt(approval.expiresAt, sql`now()`),
+          ),
+        );
+      const wait = open!.total > 0;
+      return updateExecution(tx, this.ref, {
+        from: ['RUNNING'],
+        to: wait ? 'WAITING_FOR_APPROVAL' : 'QUEUED',
+        lease: this.lease,
+        set: { activeMs: sql`active_ms + ${activeMs}` },
+        events: [{ type: wait ? 'execution.waiting' : 'execution.queued' }],
+      });
+    });
+    if (row?.status === 'QUEUED') await this.requeue(row);
+  }
+
+  private async release(): Promise<void> {
+    const activeMs = this.takeActiveMs();
+    const row = await this.transaction((tx) =>
+      updateExecution(tx, this.ref, {
+        from: ['RUNNING'],
+        to: 'QUEUED',
+        lease: this.lease,
+        set: { activeMs: sql`active_ms + ${activeMs}` },
+        events: [{ type: 'execution.queued' }],
+      }),
+    );
+    if (row) await this.requeue(row);
+  }
+
+  private requeue(row: Execution) {
+    return notify(this.deps, this.deps.notifier.enqueue(this.ref, row.queueGeneration));
+  }
+
+  private changed(): void {
+    void notify(this.deps, this.deps.notifier.changed(this.ref.executionId));
+  }
+
+  private takeActiveMs(): number {
+    const now = performance.now();
+    const elapsed = Math.round(now - this.countedUntil);
+    this.countedUntil = now;
+    return elapsed;
+  }
+
+  private async transaction<T>(work: (tx: Transaction) => Promise<T>): Promise<T> {
+    try {
+      return await withContext(this.deps.db, this.ref, work);
+    } catch (cause) {
+      if (cause instanceof RunStopped) throw cause;
+      throw new InfrastructureError('Database call failed', { cause });
+    }
+  }
+}
+
+function checkSize(value: unknown, maxBytes: number): void {
+  if (Buffer.byteLength(JSON.stringify(value)) > maxBytes) {
+    throw new RunError('STATE_LIMIT', `The run produced more than ${maxBytes} bytes of state`);
+  }
+}
+
+/** Finds runs whose worker died, whose job was lost or whose approval expired, and requeues them. */
+export async function recoverExecutions(
+  deps: RuntimeDependencies,
+  queuedGraceMs: number,
+): Promise<number> {
+  const due = await deps.db.execute<{
+    execution_id: string;
+    workspace_id: string;
+    user_id: string;
+  }>(sql`select * from due_executions(${queuedGraceMs} * interval '1 millisecond', 100)`);
+  for (const row of due.rows) {
+    const ref = {
+      executionId: row.execution_id,
+      workspaceId: row.workspace_id,
+      userId: row.user_id,
+    };
+    const recovered = await withContext(deps.db, ref, (tx) => recover(tx, ref));
+    if (recovered?.status === 'QUEUED') {
+      await notify(deps, deps.notifier.enqueue(ref, recovered.queueGeneration));
+    }
+    await notify(deps, deps.notifier.changed(ref.executionId));
+  }
+  return due.rows.length;
+}
+
+async function recover(tx: Transaction, ref: ExecutionRef): Promise<Execution | undefined> {
+  // Read again under a lock: the run may have moved since it was found.
+  const [run] = await tx
+    .select()
+    .from(agentExecution)
+    .where(eq(agentExecution.id, ref.executionId))
+    .for('update');
+  if (!run) return undefined;
+  if (run.status === 'QUEUED') return run;
+  if (run.status === 'WAITING_FOR_APPROVAL') {
+    // The step runs again, finds the approval expired and records that.
+    return updateExecution(tx, ref, {
+      from: ['WAITING_FOR_APPROVAL'],
+      to: 'QUEUED',
+      events: [{ type: 'execution.queued' }],
+    });
+  }
+  if (run.status !== 'RUNNING' || !run.leaseExpiresAt || run.leaseExpiresAt > new Date()) {
+    return undefined;
+  }
+  if (run.cancelRequestedAt) {
+    return updateExecution(tx, ref, {
+      from: ['RUNNING'],
+      to: 'CANCELLED',
+      events: [{ type: 'execution.cancelled' }],
+    });
+  }
+  const crashCount = run.crashCount + 1;
+  if (crashCount >= MAX_CRASHES) {
+    const error = {
+      code: 'WORKER_LOST',
+      message: `One step was interrupted ${crashCount} times`,
+    };
+    return updateExecution(tx, ref, {
+      from: ['RUNNING'],
+      to: 'FAILED',
+      set: { error, crashCount },
+      events: [{ type: 'execution.failed', payload: { error } }],
+    });
+  }
+  return updateExecution(tx, ref, {
+    from: ['RUNNING'],
+    to: 'QUEUED',
+    set: { crashCount },
+    events: [{ type: 'execution.recovered' }],
+  });
+}

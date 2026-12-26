@@ -1,40 +1,24 @@
 import { auditEntry, pageOf, pageQuery, workspaceParams } from '@platform/contracts';
-import { schema, withContext, type Database, type Transaction } from '@platform/database';
+import {
+  schema,
+  withContext,
+  writeAudit,
+  type AuditEntry,
+  type Database,
+  type Transaction,
+} from '@platform/database';
 import { desc, lt } from 'drizzle-orm';
 import type { FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { actorOf, tenantOf } from '../common/access.ts';
 
-type AuditAction =
-  | 'workspace.created'
-  | 'workspace.renamed'
-  | 'member.role_changed'
-  | 'member.removed'
-  | 'invitation.created'
-  | 'invitation.revoked'
-  | 'invitation.accepted';
-
-/** Writes in the caller's transaction: a change and its audit entry commit together or not at all. */
-export async function recordAudit(
+/** Writes in the caller's transaction, as the signed-in user. */
+export const recordAudit = (
   tx: Transaction,
   request: FastifyRequest,
-  entry: {
-    workspaceId: string;
-    action: AuditAction;
-    target: [type: 'workspace' | 'user' | 'invitation', id: string];
-    metadata?: Record<string, unknown>;
-  },
-): Promise<void> {
-  await tx.insert(schema.auditLog).values({
-    workspaceId: entry.workspaceId,
-    actorUserId: actorOf(request).userId,
-    action: entry.action,
-    targetType: entry.target[0],
-    targetId: entry.target[1],
-    metadata: entry.metadata ?? {},
-    requestId: request.id,
-  });
-}
+  entry: Omit<AuditEntry, 'actorUserId' | 'requestId'>,
+): Promise<void> =>
+  writeAudit(tx, { ...entry, actorUserId: actorOf(request).userId, requestId: request.id });
 
 export const auditRoutes =
   (db: Database): FastifyPluginAsyncZod =>

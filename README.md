@@ -1,8 +1,9 @@
 # Agent Platform
 
 A platform for running AI agents on engineering work, with tenant isolation, audit and human
-approval underneath. **Today it contains the foundation only: accounts, workspaces, roles,
-invitations, audit log and telemetry. There are no agents and no web interface yet.**
+approval underneath. **Today it contains the foundation (accounts, workspaces, roles, audit) and
+the runtime that executes agents safely. The only agent is a diagnostic one, and there is no web
+interface yet.**
 [docs/roadmap.md](docs/roadmap.md) tracks what exists and what is next.
 
 ## Run it
@@ -24,8 +25,21 @@ pnpm dev
 | http://localhost:3200      | Grafana, after the step below                    |
 
 For traces and metrics, uncomment `OTEL_EXPORTER_OTLP_ENDPOINT` in `.env` and run
-`docker compose --profile observability up -d`. To run the API from its production image instead of
+`docker compose --profile observability up -d`. To run the API and worker from the production image instead of
 `pnpm dev`, use `docker compose --profile app up -d --build`.
+
+## Run an agent
+
+`pnpm dev` starts the API and the worker. Sign up and create a workspace through the API, then:
+
+```bash
+curl -b cookies.txt -H 'content-type: application/json' \
+  -d '{"agentId":"diagnostic","input":{"scenario":"approval"}}' \
+  http://localhost:4000/api/v1/workspaces/$WORKSPACE/executions
+```
+
+Other scenarios are `ok`, `fail`, `loop` and `model`. The last needs `ANTHROPIC_API_KEY` or
+`OPENAI_API_KEY` in `.env`; nothing else does.
 
 ## Check it
 
@@ -40,11 +54,15 @@ Redis containers, so Docker must be running; they never touch the development da
 
 ```text
 apps/api            HTTP API
-  src/common        access control, errors, redaction
-  src/modules       one file per feature: auth, workspaces, members, invitations, audit, health
-  tests             integration tests
+  src/common        access control, errors
+  src/modules       one file per feature: auth, workspaces, members, executions, approvals...
+apps/worker         runs agents, recovers lost runs, sends mail; model providers
+packages/agent-runtime  lifecycle, step runner, tool executor, approvals
+packages/agents     the agents themselves
 packages/contracts  request and response schemas, roles, permissions
 packages/database   schema, migrations, tenant context
+packages/messaging  the queue and change notifications
+packages/observability  logging and telemetry
 docs                design, threat model, roadmap, decisions
 ```
 

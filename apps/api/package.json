@@ -4,25 +4,15 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "node --env-file=../../.env --watch --import ./src/infrastructure/telemetry.ts src/main.ts",
-    "start": "node --import ./src/infrastructure/telemetry.ts src/main.ts"
+    "dev": "node --env-file=../../.env --watch --import ../../packages/observability/src/telemetry.ts src/main.ts",
+    "start": "node --import ../../packages/observability/src/telemetry.ts src/main.ts"
   },
   "dependencies": {
     "@fastify/cors": "^11.4.3",
     "@fastify/helmet": "^13.2.1",
-    "@fastify/otel": "^1.0.3",
     "@fastify/rate-limit": "^11.3.1",
     "@fastify/swagger": "^9.10.0",
     "@fastify/swagger-ui": "^6.1.5",
-    "@opentelemetry/api": "^1.10.0",
-    "@opentelemetry/exporter-trace-otlp-http": "^0.303.0",
-    "@opentelemetry/instrumentation": "^0.303.0",
-    "@opentelemetry/instrumentation-http": "^0.303.0",
-    "@opentelemetry/instrumentation-ioredis": "^0.75.0",
-    "@opentelemetry/instrumentation-pg": "^0.80.0",
-    "@opentelemetry/instrumentation-runtime-node": "^0.40.0",
-    "@opentelemetry/sdk-node": "^0.303.0",
-    "@opentelemetry/sdk-trace": "^3.2.0",
     "@platform/contracts": "workspace:*",
     "@platform/database": "workspace:*",
     "better-auth": "^1.7.31",
@@ -31,14 +21,15 @@
     "fastify-plugin": "^6.0.1",
     "fastify-type-provider-zod": "^7.0.0",
     "ioredis": "^6.2.0",
-    "nodemailer": "^11.1.0",
     "openapi-types": "^12.1.3",
-    "pino": "^10.4.0",
-    "zod": "^4.6.7"
+    "zod": "^4.6.7",
+    "@platform/observability": "workspace:*",
+    "@platform/agent-runtime": "workspace:*",
+    "@platform/agents": "workspace:*",
+    "@platform/messaging": "workspace:*"
   },
   "devDependencies": {
     "@testcontainers/postgresql": "^12.2.3",
-    "@types/nodemailer": "^8.0.2",
     "@types/pg": "^8.23.1",
     "pg": "^8.23.1",
     "testcontainers": "^12.2.3"

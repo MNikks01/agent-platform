@@ -28,13 +28,14 @@ losing Redis or Postgres gives a clean error; and a fresh clone starts from the 
 
 Each step is usable and tested before the next.
 
-- [ ] 2.1 Worker process, BullMQ, execution table, lease and sweeper. _Killing a worker mid-run loses nothing._
-- [ ] 2.2 State machine and step runner with the deterministic test agent. _Illegal transitions are impossible; a loop hits its limit._
-- [ ] 2.3 Event log and SSE with resume. _A client that drops mid-run ends with the same events as one that did not._
-- [ ] 2.4 Tool registry and executor. _Each refusal reason has a test; an interrupted unsafe call is never repeated._
-- [ ] 2.5 Approvals. _Changing one parameter after approval blocks the call; two workers cannot spend one approval._
-- [ ] 2.6 Model providers through the AI SDK, structured output, usage and cost records.
-- [ ] 2.7 Auth email through the queue; purge of expired rows; idempotency keys on writes.
+- [x] 2.1 Worker process, BullMQ, execution table, lease and sweeper. _Killing a worker mid-run loses nothing._
+- [x] 2.2 State machine and step runner with the deterministic test agent. _Illegal transitions are impossible; a loop hits its limit._
+- [x] 2.3 Event log and SSE with resume. _A client that drops mid-run ends with the same events as one that did not._
+- [x] 2.4 Tool registry and executor. _Each refusal reason has a test; an interrupted unsafe call is never repeated._
+- [x] 2.5 Approvals. _Changing one parameter after approval blocks the call; two workers cannot spend one approval._
+- [x] 2.6 Model providers through the AI SDK, structured output, usage and cost records. _Tested with a stand-in provider._
+- [ ] 2.8 One run of the diagnostic agent's `model` scenario with a real provider key.
+- [x] 2.7 Email through the outbox; purge of expired rows; idempotency keys for starting runs.
 
 ## Phase 3: Agents, in order
 

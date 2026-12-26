@@ -1,0 +1,24 @@
+{
+  "name": "@platform/observability",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./telemetry": "./src/telemetry.ts"
+  },
+  "dependencies": {
+    "@fastify/otel": "^1.0.3",
+    "@opentelemetry/exporter-trace-otlp-http": "^0.303.0",
+    "@opentelemetry/instrumentation": "^0.303.0",
+    "@opentelemetry/instrumentation-http": "^0.303.0",
+    "@opentelemetry/instrumentation-ioredis": "^0.75.0",
+    "@opentelemetry/instrumentation-pg": "^0.80.0",
+    "@opentelemetry/instrumentation-runtime-node": "^0.40.0",
+    "@opentelemetry/sdk-node": "^0.303.0",
+    "@opentelemetry/sdk-trace": "^3.2.0",
+    "pino": "^10.4.0",
+    "@opentelemetry/api": "^1.10.0",
+    "fastify": "^5.12.10"
+  }
+}

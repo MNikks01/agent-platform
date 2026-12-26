@@ -1,4 +1,5 @@
 import {
+  AppError,
   canManageRole,
   dataOf,
   member as memberSchema,
@@ -14,7 +15,6 @@ import { and, asc, count, eq, gt } from 'drizzle-orm';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { tenantOf } from '../common/access.ts';
-import { AppError } from '../common/errors.ts';
 import { recordAudit } from './audit.ts';
 
 const { user, workspace, workspaceMember } = schema;
