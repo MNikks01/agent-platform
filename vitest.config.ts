@@ -2,6 +2,13 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   test: {
+    coverage: {
+      include: ['apps/{api,worker}/src/**', 'packages/*/src/**'],
+      exclude: ['**/*.test.ts'],
+      reporter: ['text-summary', 'html'],
+      // A little under what is measured. Raise them when coverage rises; do not lower them.
+      thresholds: { statements: 78, branches: 69, functions: 78, lines: 79 },
+    },
     projects: [
       {
         test: {

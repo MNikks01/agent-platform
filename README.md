@@ -64,6 +64,8 @@ That drives the web app in a browser, on desktop and phone sizes, with accessibi
 themes. Screenshots land in `apps/web/test-results/screens`. The first time, run
 `pnpm --filter @platform/web exec playwright install chromium`.
 
+How to branch, commit, release and fix released code: [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ```bash
 pnpm eval:research
 pnpm eval:engineering
