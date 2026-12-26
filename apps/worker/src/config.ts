@@ -25,6 +25,8 @@ const schema = z.object({
   OPENAI_API_KEY: optionalKey,
   /** Without it, Deep Research stops at its first search with NOT_CONFIGURED. */
   TAVILY_API_KEY: optionalKey,
+  /** Without it, Software Engineering stops at its first step with NOT_CONFIGURED. */
+  E2B_API_KEY: optionalKey,
 });
 
 export type Config = z.output<typeof schema>;

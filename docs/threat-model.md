@@ -51,6 +51,9 @@ treated as input from an unknown person.
 | Overspending through many runs                    | Monthly budget per workspace, on top of the limits per run                                                    |
 | Script injection in the web app                   | React escaping, a content policy with a nonce, no outside images, and only http links from reports            |
 | A sign-in link that redirects elsewhere           | Only paths within the app are followed                                                                        |
+| Repository code that attacks its surroundings     | It runs only in a sandbox with its own kernel, without secrets, and without a network once tests run          |
+| A model that writes a harmful command             | It cannot write commands, only edit files inside the repository copy                                          |
+| Claiming success that is not there                | Exit codes from a fresh copy decide                                                                           |
 | Deploying with example secrets                    | The API refuses placeholders and plain http in production                                                     |
 
 ## Known gaps
@@ -84,16 +87,15 @@ web page, a log line or a code comment. What limits the damage is not the prompt
   repositories, and its fetches carry no workspace data beyond the query.
 - Links and images in reports are not loaded automatically, since a URL can carry data out.
 
-**Generated and repository code.** Tests in a hostile repository are hostile code. The minimum is:
-non-root, no privileges, read-only base, temporary workspace, no network, limits on CPU, memory,
-processes and time, no Docker socket, and no platform secrets. A container shares the host's kernel, so
-one kernel flaw defeats all of that. Options, strongest last:
+**Generated and repository code.** Tests in a hostile repository are hostile code. They run in a managed
+microVM with its own kernel ([scope](scope.md)), never on our machines. The sandbox gets no secrets. While
+dependencies install it can reach only GitHub and the package registries; after that, nothing. What
+remains:
 
-| Option                                    | Boundary                            | Cost                                           |
-| ----------------------------------------- | ----------------------------------- | ---------------------------------------------- |
-| Hardened container                        | Shared kernel                       | Lowest. Only for your own trusted repositories |
-| gVisor                                    | Kernel calls filtered in user space | Some tools break or slow down                  |
-| MicroVM, self-run Firecracker             | Hardware                            | High operating effort                          |
-| **Managed microVM sandbox (recommended)** | Hardware, run by a specialist       | Usage fee, and code leaves your network        |
+- The network limits are the provider's. They are configured but not yet tried on the real service.
+- Code from the repository can tamper with its own sandbox, and so with the test result it reports. The
+  result is evidence for a person who reads the patch, not permission to merge.
+- An install script can send the public copy to a package registry. Before private repositories are
+  supported, installing needs a second look.
 
 **Runaway cost.** Limits per run and a monthly budget per workspace are enforced in code.

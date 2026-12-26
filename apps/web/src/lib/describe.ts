@@ -5,7 +5,7 @@ export function describeInput(input: unknown): string {
   if (typeof input !== 'object' || !input) return 'Run';
   const values = input as Record<string, unknown>;
   if (isText(values.scenario)) return `Check: ${values.scenario}`;
-  const text = values.question ?? Object.values(values).find(isText);
+  const text = values.question ?? values.task ?? Object.values(values).find(isText);
   return isText(text) ? text : 'Run';
 }
 const isText = (value: unknown): value is string => typeof value === 'string' && value !== '';

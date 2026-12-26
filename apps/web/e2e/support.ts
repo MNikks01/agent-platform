@@ -94,3 +94,12 @@ export async function startRun(page: Page, scenario: string, fields: Record<stri
   await page.getByRole('button', { name: 'Start run' }).click();
   await expect(page.getByRole('heading', { name: 'What happened' })).toBeVisible();
 }
+
+/** No model key is available here, so a finished run is given another agent's result to show. */
+export async function showInstead(page: Page, agentId: string, output: object) {
+  await page.route(/\/executions\/[^/]+$/, async (route) => {
+    const response = await route.fetch();
+    const { data } = (await response.json()) as { data: object };
+    await route.fulfill({ response, json: { data: { ...data, agentId, output } } });
+  });
+}

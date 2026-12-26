@@ -14,11 +14,13 @@
     "format:check": "prettier --check .",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit && tsc --noEmit --project apps/web",
-    "test": "vitest run",
+    "test": "pnpm test:unit && pnpm test:integration && pnpm test:sandbox",
     "test:unit": "vitest run --project unit",
     "test:integration": "vitest run --project integration",
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test",
-    "eval:research": "node --env-file-if-exists=.env apps/worker/evals/research.ts"
+    "eval:research": "node --env-file-if-exists=.env apps/worker/evals/research.ts",
+    "eval:engineering": "node --env-file-if-exists=.env apps/worker/evals/engineering.ts",
+    "test:sandbox": "vitest run --project sandbox"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

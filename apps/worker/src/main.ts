@@ -10,6 +10,7 @@ import { createSmtpMailer } from './mailer.ts';
 import { configuredProviders, createLanguageModel } from './model.ts';
 import { createPageReader } from './web/read-page.ts';
 import { createTavilySearch } from './web/search.ts';
+import { createE2bSandbox } from './sandbox.ts';
 import { startWorker } from './worker.ts';
 
 // Longer than the API's: a step gets this long to finish. A run cut off is recovered elsewhere.
@@ -27,6 +28,7 @@ const providers = configuredProviders(config);
 const agents = createAgents({
   readPage: createPageReader(),
   ...(config.TAVILY_API_KEY && { search: createTavilySearch(config.TAVILY_API_KEY) }),
+  ...(config.E2B_API_KEY && { sandbox: createE2bSandbox(config.E2B_API_KEY) }),
 });
 const worker = startWorker({
   db: database.db,
@@ -83,6 +85,7 @@ log.info(
     agents: [...agents.keys()],
     modelProviders: [...providers.keys()],
     webSearch: config.TAVILY_API_KEY ? 'tavily' : 'not configured',
+    sandbox: config.E2B_API_KEY ? 'e2b' : 'not configured',
   },
   'worker started',
 );

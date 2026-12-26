@@ -1,0 +1,77 @@
+import type { Message } from '@platform/agent-runtime';
+import { describe, expect, it } from 'vitest';
+import { detectCommands, trimConversation } from './engineering.ts';
+import { isTestFile, quote, repositoryTools } from './repository.ts';
+
+describe('commands', () => {
+  const withTests = JSON.stringify({ scripts: { test: 'vitest' } });
+  it.each([
+    [['package.json', 'pnpm-lock.yaml'], 'npx --yes pnpm install --frozen-lockfile'],
+    [['package.json', 'package-lock.json'], 'npm ci'],
+    [['package.json'], 'npm install'],
+  ])('installs %j with %s', (files, install) => {
+    expect(detectCommands(files, withTests)).toEqual({ install, test: 'npm test' });
+  });
+  it('does not invent a test command', () => {
+    expect(detectCommands(['package.json'], '{}').test).toBeUndefined();
+    expect(detectCommands(['package.json'], 'not json').test).toBeUndefined();
+    expect(detectCommands(['main.go'], '').test).toBeUndefined();
+    expect(detectCommands(['pyproject.toml'], '').test).toContain('pytest');
+  });
+  it('quotes text so the shell reads it as one word', () => {
+    expect(quote(`a'; rm x; $(id) \`id\``)).toBe(`'a'\\''; rm x; $(id) \`id\`'`);
+  });
+});
+
+it('tells tests from code', () => {
+  const tests = ['test/a.js', 'src/__tests__/a.ts', 'a.spec.ts', 'pkg/test_a.py', 'a_test.go'];
+  expect(tests.filter(isTestFile)).toEqual(tests);
+  expect(['src/contest.js', 'src/latest.ts', 'testing.md'].filter(isTestFile)).toEqual([]);
+});
+
+it('refuses paths outside the repository and other hosts', () => {
+  const nothing = () => Promise.reject(new Error('unused'));
+  const { read, open } = repositoryTools({
+    create: nothing,
+    disconnect: nothing,
+    exec: nothing,
+    write: nothing,
+    destroy: nothing,
+  });
+  const allowed = (path: string) => read.input.safeParse({ sandboxId: 's', path }).success;
+  expect(['src/a.ts', '-rf', 'a..b', '.github/x.yml'].every(allowed)).toBe(true);
+  expect(['/etc/passwd', '../x', 'a/../../x', '.git/config', 'a/.GIT/x', ''].some(allowed)).toBe(
+    false,
+  );
+  const opens = (repository: string) => open.input.safeParse({ repository, ref: 'x' }).success;
+  expect(opens('https://github.com/a/b')).toBe(true);
+  for (const bad of [
+    'http://github.com/a/b',
+    'https://github.com.evil.test/a/b',
+    'https://user@github.com/a/b',
+    "https://github.com/a/b';id;'",
+    'file:///etc',
+  ]) {
+    expect(opens(bad), bad).toBe(false);
+  }
+});
+
+it('drops the oldest tool results when a conversation grows too long', () => {
+  const result = (toolCallId: string): Message => ({
+    role: 'tool',
+    toolCallId,
+    toolName: 'read',
+    output: 'x'.repeat(1_000),
+  });
+  const messages: Message[] = [
+    { role: 'user', content: 'task' },
+    result('a'),
+    result('b'),
+    result('c'),
+  ];
+  const trimmed = trimConversation(messages, 2_500);
+  expect(JSON.stringify(trimmed).length).toBeLessThanOrEqual(2_500);
+  expect(trimmed[0]).toEqual(messages[0]);
+  expect(trimmed[3]).toEqual(messages[3]);
+  expect(trimConversation(messages, 10_000)).toEqual(messages);
+});
