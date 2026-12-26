@@ -9,7 +9,7 @@ search and sandbox services.**
 
 ## Run it
 
-Needs Node 24.12+, pnpm 12 and Docker.
+Needs Node 26 (24.12 or later also works), pnpm 12 and Docker.
 
 ```bash
 pnpm install

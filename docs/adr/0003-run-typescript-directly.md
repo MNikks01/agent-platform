@@ -2,7 +2,7 @@
 
 Status: accepted, 26 December 2026
 
-**Decision.** Node 24 runs the `.ts` files in development, tests and production. `tsc` only checks types.
+**Decision.** Node runs the `.ts` files in development, tests and production. `tsc` only checks types.
 
 **Alternatives.** Compiling each package, or bundling, adds a build graph, source maps and a second
 module layout that can differ from development.
