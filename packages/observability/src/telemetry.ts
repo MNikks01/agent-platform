@@ -7,7 +7,8 @@ import { RuntimeNodeInstrumentation } from '@opentelemetry/instrumentation-runti
 import { startNodeSdk } from '@opentelemetry/sdk-node';
 import { BatchSpanProcessor, type SpanProcessor } from '@opentelemetry/sdk-trace';
 import { register } from 'node:module';
-import { redactUrl } from '../common/redact.ts';
+import { basename, dirname } from 'node:path';
+import { redactUrl } from './redact.ts';
 
 // Loaded with `node --import`, before application code, so libraries are patched as they load.
 // Telemetry is off unless OTEL_EXPORTER_OTLP_ENDPOINT is set; the other OTEL_* variables apply.
@@ -26,10 +27,13 @@ export const urlRedactor: SpanProcessor = {
   forceFlush: () => Promise.resolve(),
 };
 
+/** apps/worker/src/main.ts reports as platform-worker. */
+const defaultName = () => `platform-${basename(dirname(dirname(process.argv[1] ?? '')))}`;
+
 function start() {
   register('@opentelemetry/instrumentation/hook.mjs', import.meta.url);
   return startNodeSdk({
-    resourceAttributes: { 'service.name': process.env.OTEL_SERVICE_NAME ?? 'platform-api' },
+    resourceAttributes: { 'service.name': process.env.OTEL_SERVICE_NAME ?? defaultName() },
     spanProcessors: [urlRedactor, new BatchSpanProcessor({ exporter: new OTLPTraceExporter() })],
     instrumentations: [
       new HttpInstrumentation({

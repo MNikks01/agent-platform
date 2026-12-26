@@ -1,4 +1,4 @@
-import type { ErrorCode, ErrorResponse } from '@platform/contracts';
+import { AppError, type ErrorCode, type ErrorResponse } from '@platform/contracts';
 import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { hasZodFastifySchemaValidationErrors } from 'fastify-type-provider-zod';
 
@@ -11,18 +11,8 @@ const STATUS = {
   CONFLICT: 409,
   RATE_LIMITED: 429,
   INTERNAL: 500,
-  EMAIL_DELIVERY_FAILED: 502,
   UNAVAILABLE: 503,
 } as const satisfies Record<ErrorCode, number>;
-
-/** An expected failure whose message is safe to show to the caller. */
-export class AppError extends Error {
-  readonly code: ErrorCode;
-  constructor(code: ErrorCode, message: string, options?: ErrorOptions) {
-    super(message, options);
-    this.code = code;
-  }
-}
 
 function send(
   request: FastifyRequest,

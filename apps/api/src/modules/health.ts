@@ -1,9 +1,9 @@
+import { AppError } from '@platform/contracts';
 import type { Database } from '@platform/database';
 import { sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import type { Redis } from 'ioredis';
 import { setTimeout as delay } from 'node:timers/promises';
-import { AppError } from '../common/errors.ts';
 
 const PROBE_TIMEOUT_MS = 2_000;
 

@@ -54,7 +54,7 @@ describe('authentication', () => {
       email: user.email,
       redirectTo: `${WEB_ORIGIN}/reset`,
     });
-    const redirect = await t.app.inject({ url: t.linkIn(t.lastMail(user.email)) });
+    const redirect = await t.app.inject({ url: t.linkIn(await t.lastMail(user.email, 'Reset')) });
     const token = new URL(redirect.headers.location as string).searchParams.get('token');
     const reset = await post('/reset-password', { token, newPassword: 'a brand new password' });
     expect(reset.statusCode, reset.body).toBe(200);

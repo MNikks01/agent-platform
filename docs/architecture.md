@@ -14,12 +14,12 @@ flowchart TB
   web["Web app (Next.js)"]:::later -->|REST and SSE| api["API (Fastify)"]
   api --> pg[("PostgreSQL: system of record")]
   api --> redis[("Redis: rate limits, queue")]
-  redis -->|execution id| worker["Worker"]:::later
+  redis -->|execution id| worker["Worker"]
   worker --> pg
-  worker --> gateway["Tool executor"]:::later
+  worker --> gateway["Tool executor"]
   gateway --> ext["External integrations"]:::later
   gateway --> sandbox["Sandbox for generated code"]:::later
-  worker --> llm["Model providers"]:::later
+  worker --> llm["Model providers"]
   api & worker -->|OTLP| otel["Telemetry"]
   worker --> s3[("Object storage")]:::later
   classDef later stroke-dasharray: 5 5
@@ -30,7 +30,8 @@ agents run in the worker, and both keep all durable state in Postgres, so either
 multiplied. The worker scales with concurrent runs, the API with users.
 
 **Dependency rule:** `apps → agents → agent-runtime → contracts, database`. Agents do not import each
-other. Vendor SDKs appear only inside adapters.
+other. Vendor SDKs appear only inside adapters: BullMQ in `packages/messaging`, model clients in
+`apps/worker/src/model.ts`.
 
 ## Stack
 
@@ -43,8 +44,8 @@ Versions are those installed, checked against the registry on 26 December 2026.
 | PostgreSQL 18 with pgvector, Drizzle | Policies live in the schema file and queries stay close to SQL ([ADR 2](adr/0002-tenant-isolation-in-postgres.md)) |
 | Node 24, no build step | Node runs the TypeScript directly ([ADR 3](adr/0003-run-typescript-directly.md)) |
 | Better Auth | Sessions, hashing and recovery are not worth writing ([ADR 4](adr/0004-better-auth.md)) |
-| BullMQ, Phase 2 | As the brief asks; it carries ids only, so losing Redis loses no work |
-| Vercel AI SDK 7, Phase 2 | One interface over providers, with tool calls and structured output |
+| BullMQ 6 | As the brief asks; it carries ids only, so losing Redis loses no work |
+| Vercel AI SDK 7 | One interface over providers, with tool calls and structured output |
 | Next.js, Tailwind, shadcn/ui, TanStack Query, from Phase 3 | As the brief asks |
 
 ## Request path (*built*)
@@ -62,7 +63,7 @@ workspace as for an invented one.
 If Redis fails, ordinary requests continue without limits and sign-in stops, because unlimited
 password guessing is worse than a sign-in outage.
 
-## Agent runtime (Phase 2)
+## Agent runtime (*built*)
 
 ```mermaid
 stateDiagram-v2
@@ -86,35 +87,63 @@ executing and evaluating are values of `current_step`.
 state and returns the new state plus what comes next. The model chooses *within* a step, such as which
 allowed tool to call. It never chooses the workflow.
 
-**Durability.** After every step one transaction saves the state, appends events and checks the
-status. BullMQ delivers only the execution id, at least once. A worker takes a run by setting a lease;
-if it dies, the lease expires and a sweeper queues the run again from its last saved step.
+**Durability.** Postgres is the truth; Redis only wakes workers ([ADR 8](adr/0008-steps-repeat-calls-do-not.md)).
 
-**Tool calls** pass through one executor, in this order: tool is on the agent's list, input matches
-its schema, the initiating user still holds the permission, budget remains, approval exists if the
-risk needs it. Then it runs with a timeout and its output is validated, truncated and redacted.
+- A worker takes a run by writing a lease and renews it every two seconds. Every later write requires
+  that lease, so a worker that stalls and wakes up late can change nothing.
+- After each step one transaction saves the state, the counters and the events.
+- Every worker looks regularly for runs whose lease ran out, whose job never reached Redis, or whose
+  approval expired, and queues them again. After five interruptions in one step the run fails with
+  `WORKER_LOST`.
+- On shutdown a worker finishes its current step and hands the run back.
 
-The executor records `STARTED` before the call. If a run resumes and finds a `STARTED` call that is not
-safe to repeat, the call becomes `UNKNOWN` and a person decides. It is never retried on a guess.
+**Tool calls** pass through one executor. It checks, in this order: the tool is on the agent's list, the
+input matches its schema, the run still belongs to this worker and is not cancelled, budget and rate
+allow it, the person who started the run may do this *now*, and a person approved it if the risk is high.
+Then it runs with a timeout, and its output is validated and measured.
+
+`STARTED` is saved before the call. If a run resumes and finds a `STARTED` call that is not safe to
+repeat, the call becomes `UNKNOWN` and the run fails with `TOOL_OUTCOME_UNKNOWN` for a person to check.
+The same happens when such a call times out. It is never retried on a guess. This is not exactly-once
+execution, which no database can provide for an outside system: it is at most once for unsafe tools and
+at least once, with a stable idempotency key, for the rest.
 
 **Approval.** A request stores a SHA-256 of the tool, its version and its exact parameters. Execution
 recomputes the hash, re-checks that requester and approver still have their permissions, and consumes
-the approval in the transaction that starts the call. One approval therefore permits one call.
-Approvals expire. Whether requesters may approve their own requests is a workspace setting.
+the approval in the transaction that starts the call. One approval therefore permits one call. It
+expires after 24 hours. Whether people may approve their own runs' requests is a workspace setting,
+on by default because a workspace often has one member; each approval is audited either way.
 
-**Limits** per run, enforced in code rather than in the prompt: duration, steps, tool calls, tokens,
-model retries, parallel tools and output size. Reaching one ends the run with that reason.
+**Limits** per run, enforced in code rather than in the prompt: running time, steps, tool calls, tokens,
+model retries, parallel tools and state size, plus output size and calls per minute for each tool.
+Reaching one ends the run with that reason, even if the step catches the error. The token limit is
+checked before each model call and caps that call's output, so a run can pass it only by the size of its
+last prompt.
+
+**Models.** The runtime knows one small interface. The adapter supports Anthropic and OpenAI; a provider
+without a key is unavailable and says so. Usage is recorded per call. Cost is an estimate from the price
+table in `apps/worker/src/prices.ts`; a model missing there shows an unknown cost, not zero. **No call to
+a real provider has been made yet**, because no key was available.
 
 **Streaming** uses Server-Sent Events ([ADR 6](adr/0006-server-sent-events.md)). Events carry a
 sequence number per execution; a client reconnects with `Last-Event-ID` and gets what it missed from
-Postgres.
+Postgres. Redis announces changes, and a read every five seconds covers for Redis being down. Each read
+checks the reader's membership again.
+
+**Email** is written to an outbox table in the transaction that causes it. The worker sends it and
+retries for about two hours. A crash between sending and deleting can send one email twice.
+
+**Adding an agent.** Define its tools with `defineTool` and its steps with `defineAgent`, then add it to
+the list in `packages/agents/src/index.ts`. Change `version` whenever steps or state change: a run only
+continues on the version it began with. A step may run again from its start, so it must make the same
+calls in the same order, and it may not call a tool after a model. The runtime enforces both.
 
 **Memory** is four separate things: run state, workspace notes, indexed documents and explicit user
 preferences. All are tenant tables under the same policies. Retrieved text records its source and is
 always passed to the model as data.
 
-**The deterministic test agent** calls a harmless tool, requests approval, fails on demand and loops on
-demand. It proves the runtime with no model involved.
+**The diagnostic agent** calls a harmless tool, asks for approval, fails or loops on demand. It proves the
+runtime with no model involved. Its `model` scenario makes one small real call, to check a provider key.
 
 ## The five agents (Phase 3)
 
@@ -145,10 +174,11 @@ Every agent starts read-only. "First integration" is the one to build and valida
 
 | Layer | What runs | Status |
 | --- | --- | --- |
-| Unit | Permission matrix, configuration, redaction | built |
+| Unit | Permission matrix, configuration, redaction, prices, model adapter with a stand-in provider | built |
 | Integration | The real API against real Postgres and Redis containers | built |
 | Isolation | Every route tried by a stranger; policies tested with the API's checks bypassed; a catalogue check that fails for any unprotected new table | built |
-| Workflow | Each agent against scripted model replies and recorded tool output | Phase 2 onward |
+| Runtime | Real Postgres, Redis and worker processes: limits, approvals, races, killed and stalled workers | built |
+| Workflow | Each agent against scripted model replies and recorded tool output | Phase 3 |
 | Evaluation | Golden sets per agent, run when a prompt, model or tool changes. Code graders first, a model as judge only in addition | Phase 3 |
 | End to end | Playwright against the full stack | with the web app |
 | Load and failure | k6 against the brief's targets | Phase 5; no performance figure is claimed before then |

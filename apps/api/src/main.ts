@@ -1,10 +1,10 @@
+import { agents } from '@platform/agents';
 import { createDatabase } from '@platform/database';
+import { createLogger } from '@platform/observability';
+import { stopTelemetry } from '@platform/observability/telemetry';
 import { Redis } from 'ioredis';
 import { buildApp } from './app.ts';
 import { loadConfig } from './config.ts';
-import { createLogger } from './infrastructure/logger.ts';
-import { createSmtpMailer } from './infrastructure/mailer.ts';
-import { stopTelemetry } from './infrastructure/telemetry.ts';
 
 const SHUTDOWN_TIMEOUT_MS = 20_000;
 
@@ -26,7 +26,7 @@ const app = await buildApp({
   db: database.db,
   redis,
   log,
-  mailer: createSmtpMailer(config.SMTP_URL, config.MAIL_FROM),
+  agents,
 });
 
 /** Stops accepting requests, lets running ones finish, then releases connections. */

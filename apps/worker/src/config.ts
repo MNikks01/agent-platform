@@ -1,0 +1,30 @@
+import { parseEnv } from '@platform/contracts';
+import { z } from 'zod';
+
+const optionalKey = z
+  .string()
+  .optional()
+  .transform((value) => value || undefined);
+
+const schema = z.object({
+  LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error', 'silent']).default('info'),
+  /** Health checks only. */
+  WORKER_HOST: z.string().default('127.0.0.1'),
+  WORKER_PORT: z.coerce.number().int().min(0).max(65_535).default(4001),
+  DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
+  DATABASE_POOL_SIZE: z.coerce.number().int().min(1).max(100).default(10),
+  REDIS_URL: z.url({ protocol: /^rediss?$/ }),
+  SMTP_URL: z.url({ protocol: /^smtps?$/ }),
+  MAIL_FROM: z.string().min(3),
+  /** Runs this process works on at once. */
+  WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(100).default(5),
+  /** How long a dead worker keeps its runs before another takes them. */
+  WORKER_LEASE_MS: z.coerce.number().int().min(1_000).default(30_000),
+  /** Without a provider's key, runs that ask for its models fail with MODEL_UNAVAILABLE. */
+  ANTHROPIC_API_KEY: optionalKey,
+  OPENAI_API_KEY: optionalKey,
+});
+
+export type Config = z.output<typeof schema>;
+export const loadConfig = (env: Record<string, string | undefined>): Config =>
+  parseEnv(schema, env);

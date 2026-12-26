@@ -35,20 +35,33 @@ treated as input from an unknown person.
 | Tokens leaking through logs or traces             | URLs are cut before logging and before export                                                                |
 | Rewriting history                                 | The application role has no right to update or delete audit rows                                             |
 | Hostile dependencies                              | Lockfile, install scripts off, three-day release delay, pinned images and actions, weekly scans              |
+| An agent using a tool it was not given            | Only the agent's own list can be reached                                                                     |
+| Acting through an agent after losing a role       | The starter's current role is checked before every tool call                                                 |
+| Changing an operation after approval              | The approval is bound to a hash of the tool, version and exact parameters                                    |
+| Spending one approval twice                       | Consumed in the transaction that starts the call; tested with six racing workers                             |
+| An approver who was demoted meanwhile             | The approver's role is checked again at execution                                                            |
+| A stalled worker acting after losing its run      | Every write and every tool start requires the current lease                                                  |
+| Repeating a dangerous call after a crash          | Marked `UNKNOWN` and stopped for a person                                                                    |
+| Endless or expensive runs                         | Limits in code; a cap on active runs per workspace                                                           |
+| Watching a run after losing access                | Membership is checked on every read of the stream                                                            |
+| Prompts, parameters or mail text in logs          | Library errors are reduced to type, message, code and stack frames; query errors lose their message          |
 | Deploying with example secrets                    | The API refuses placeholders and plain http in production                                                    |
 
 ## Known gaps
 
-| Gap                                                   | Consequence                                                          | Plan                                                              |
-| ----------------------------------------------------- | -------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| No per-account lockout                                | A guess spread over many addresses is only slowed by password length | Add a per-account limit before public launch                      |
-| Better Auth stores session tokens unhashed            | Read access to the database allows session theft until expiry        | Encrypted storage and backups; reconsider with the Phase 5 review |
-| A database superuser can edit audit rows              | Tampering by an operator is not detectable                           | Ship entries to write-once storage in Phase 6                     |
-| Sign-ins appear in request logs, not in the audit log | A workspace owner cannot review them                                 | With the audit screen                                             |
-| No multi-factor sign-in                               | A stolen password is enough                                          | Better Auth plugin, before any agent may act on production        |
-| No account or workspace deletion                      | Erasure requests need an operator                                    | With the settings screens                                         |
+| Gap                                                    | Consequence                                                               | Plan                                                                          |
+| ------------------------------------------------------ | ------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| No per-account lockout                                 | A guess spread over many addresses is only slowed by password length      | Add a per-account limit before public launch                                  |
+| Better Auth stores session tokens unhashed             | Read access to the database allows session theft until expiry             | Encrypted storage and backups; reconsider with the Phase 5 review             |
+| A database superuser can edit audit rows               | Tampering by an operator is not detectable                                | Ship entries to write-once storage in Phase 6                                 |
+| Sign-ins appear in request logs, not in the audit log  | A workspace owner cannot review them                                      | With the audit screen                                                         |
+| Unsent mail holds one-time links in the database       | Read access to the database allows account takeover while a link is valid | Rows are deleted on sending; same storage controls as sessions                |
+| Tool input and output are stored and shown as they are | A tool that returns a secret would reveal it to members                   | Tools must not accept or return secrets; redaction with the first integration |
+| No monthly budget per workspace                        | Many small runs can add up                                                | Before the first agent that uses a model by default                           |
+| No multi-factor sign-in                                | A stolen password is enough                                               | Better Auth plugin, before any agent may act on production                    |
+| No account or workspace deletion                       | Erasure requests need an operator                                         | With the settings screens                                                     |
 
-## Agent threats (design for Phases 2 and 3)
+## Agent threats (design for Phase 3)
 
 **Prompt injection cannot be prevented, so it is contained.** Assume the model will sometimes obey a
 web page, a log line or a code comment. What limits the damage is not the prompt:
@@ -77,4 +90,4 @@ one kernel flaw defeats all of that. Options, strongest last:
 **Server-side request forgery** arrives with the first URL tool; the fetcher design is in
 [architecture](architecture.md#integrations).
 
-**Runaway cost.** Limits per run are enforced in code, with a monthly budget per workspace.
+**Runaway cost.** Limits per run are enforced in code. A monthly budget per workspace is still to come.

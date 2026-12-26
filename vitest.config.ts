@@ -12,7 +12,7 @@ export default defineConfig({
       {
         test: {
           name: 'integration',
-          include: ['apps/api/tests/**/*.test.ts'],
+          include: ['apps/*/tests/**/*.test.ts'],
           globalSetup: ['apps/api/tests/containers.ts'],
           testTimeout: 60_000,
           hookTimeout: 60_000,

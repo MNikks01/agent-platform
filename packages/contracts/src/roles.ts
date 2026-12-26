@@ -7,15 +7,26 @@ export const PERMISSIONS = [
   'member:read',
   'member:manage',
   'audit:read',
+  'execution:read',
+  'execution:run',
+  'approval:read',
+  'approval:decide',
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
 const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   OWNER: PERMISSIONS,
   ADMIN: PERMISSIONS,
-  ENGINEER: ['workspace:read', 'member:read'],
-  SECURITY_ANALYST: ['workspace:read', 'member:read', 'audit:read'],
-  VIEWER: ['workspace:read', 'member:read'],
+  ENGINEER: ['workspace:read', 'member:read', 'execution:read', 'execution:run', 'approval:read'],
+  SECURITY_ANALYST: [
+    'workspace:read',
+    'member:read',
+    'audit:read',
+    'execution:read',
+    'execution:run',
+    'approval:read',
+  ],
+  VIEWER: ['workspace:read', 'member:read', 'execution:read', 'approval:read'],
 };
 
 export function roleHasPermission(role: Role, permission: Permission): boolean {

@@ -5,6 +5,7 @@ import {
   workspace as workspaceSchema,
   workspaceInput,
   workspaceParams,
+  workspacePatch,
   type Role,
 } from '@platform/contracts';
 import { schema, withContext, type Database } from '@platform/database';
@@ -20,6 +21,7 @@ const present = (row: typeof workspace.$inferSelect, role: Role) => ({
   id: row.id,
   name: row.name,
   role,
+  allowSelfApproval: row.allowSelfApproval,
   createdAt: row.createdAt.toISOString(),
 });
 
@@ -118,7 +120,7 @@ export const workspaceRoutes =
         schema: {
           tags: ['Workspaces'],
           params: workspaceParams,
-          body: workspaceInput,
+          body: workspacePatch,
           response: { 200: dataOf(workspaceSchema) },
         },
       },
@@ -128,14 +130,14 @@ export const workspaceRoutes =
         const row = await withContext(db, tenant, async (tx) => {
           const rows = await tx
             .update(workspace)
-            .set({ name: request.body.name })
+            .set(request.body)
             .where(eq(workspace.id, workspaceId))
             .returning();
           await recordAudit(tx, request, {
             workspaceId,
-            action: 'workspace.renamed',
+            action: 'workspace.updated',
             target: ['workspace', workspaceId],
-            metadata: { name: request.body.name },
+            metadata: request.body,
           });
           return rows[0]!;
         });
