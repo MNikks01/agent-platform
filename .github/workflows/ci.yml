@@ -41,7 +41,7 @@ jobs:
 
   image:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -49,11 +49,22 @@ jobs:
       - name: Build, migrate and start from the production image
         run: docker compose --profile app up --detach --build --wait
       - run: curl --fail --silent --show-error http://localhost:4000/health/ready
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @platform/web exec playwright install --with-deps chromium
+      - name: Browser and accessibility tests
+        run: pnpm --filter @platform/web test:e2e
       - name: Known vulnerabilities with a fix available
-        run: >
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock
-          aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
-          image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 agent-platform-api
+        run: |
+          for image in agent-platform-api agent-platform-web; do
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+              aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
+              image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 "$image"
+          done
 
   scan:
     runs-on: ubuntu-latest

@@ -1,0 +1,41 @@
+import type { Agent, LanguageModel, StepContext } from '@platform/agent-runtime';
+
+/**
+ * Runs an agent in memory, for unit tests and evaluations. It has none of the runtime's guarantees:
+ * those are tested in apps/worker/tests.
+ */
+export async function drive(agent: Agent, rawInput: unknown, model: LanguageModel) {
+  const signal = AbortSignal.timeout(15 * 60_000);
+  const usage = { tokens: 0, costMicroUsd: 0 };
+  const callByName: StepContext<unknown>['callByName'] = async (name, input) => {
+    const tool = agent.tools.find((candidate) => candidate.name === name)!;
+    const output = await tool.execute(tool.input.parse(input), {
+      workspaceId: 'eval',
+      userId: 'eval',
+      idempotencyKey: 'eval',
+      signal,
+    });
+    return tool.output.parse(output);
+  };
+  let { next, state } = agent.start(agent.input.parse(rawInput));
+  for (let step = 0; step < agent.limits.maxSteps; step++) {
+    const result = await agent.run(next, {
+      state,
+      signal,
+      call: (tool, input) => callByName(tool.name, input) as Promise<never>,
+      callByName,
+      async generate(request) {
+        const answer = await model.generate(
+          { ...request, maxOutputTokens: request.maxOutputTokens ?? 8_192 },
+          { signal, maxRetries: 2 },
+        );
+        usage.tokens += answer.inputTokens + answer.outputTokens;
+        usage.costMicroUsd += answer.costMicroUsd ?? 0;
+        return answer;
+      },
+    });
+    if ('done' in result) return { output: result.done, usage };
+    ({ next, state } = result);
+  }
+  throw new Error('The agent did not finish');
+}

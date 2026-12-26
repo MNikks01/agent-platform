@@ -1,4 +1,4 @@
-import { agents } from '@platform/agents';
+import { createAgents } from '@platform/agents';
 import { createDatabase } from '@platform/database';
 import { createLogger } from '@platform/observability';
 import { stopTelemetry } from '@platform/observability/telemetry';
@@ -8,6 +8,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { loadConfig } from './config.ts';
 import { createSmtpMailer } from './mailer.ts';
 import { configuredProviders, createLanguageModel } from './model.ts';
+import { createPageReader } from './web/read-page.ts';
+import { createTavilySearch } from './web/search.ts';
 import { startWorker } from './worker.ts';
 
 // Longer than the API's: a step gets this long to finish. A run cut off is recovered elsewhere.
@@ -22,6 +24,10 @@ const database = createDatabase({
   onIdleError: (err) => log.error({ err }, 'idle database connection failed'),
 });
 const providers = configuredProviders(config);
+const agents = createAgents({
+  readPage: createPageReader(),
+  ...(config.TAVILY_API_KEY && { search: createTavilySearch(config.TAVILY_API_KEY) }),
+});
 const worker = startWorker({
   db: database.db,
   redisUrl: config.REDIS_URL,
@@ -72,4 +78,11 @@ process.once('uncaughtException', (err) => {
   void shutdown('uncaughtException', 1);
 });
 
-log.info({ agents: [...agents.keys()], modelProviders: [...providers.keys()] }, 'worker started');
+log.info(
+  {
+    agents: [...agents.keys()],
+    modelProviders: [...providers.keys()],
+    webSearch: config.TAVILY_API_KEY ? 'tavily' : 'not configured',
+  },
+  'worker started',
+);

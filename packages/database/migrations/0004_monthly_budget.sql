@@ -1,0 +1,1 @@
+ALTER TABLE "workspace" ADD COLUMN "monthly_budget_usd" integer DEFAULT 50 NOT NULL;

@@ -11,13 +11,13 @@ system, conventions or git history. Nothing constrained the choices below, and n
 
 ```mermaid
 flowchart TB
-  web["Web app (Next.js)"]:::later -->|REST and SSE| api["API (Fastify)"]
+  web["Web app (Next.js)"] -->|REST and SSE| api["API (Fastify)"]
   api --> pg[("PostgreSQL: system of record")]
   api --> redis[("Redis: rate limits, queue")]
   redis -->|execution id| worker["Worker"]
   worker --> pg
   worker --> gateway["Tool executor"]
-  gateway --> ext["External integrations"]:::later
+  gateway --> ext["Web search and pages"]
   gateway --> sandbox["Sandbox for generated code"]:::later
   worker --> llm["Model providers"]
   api & worker -->|OTLP| otel["Telemetry"]
@@ -25,13 +25,13 @@ flowchart TB
   classDef later stroke-dasharray: 5 5
 ```
 
-Dashed parts are not built. It is one codebase with two processes. The API stays responsive because
+Dashed parts are not built. It is one codebase with three processes. The API stays responsive because
 agents run in the worker, and both keep all durable state in Postgres, so either can be restarted or
-multiplied. The worker scales with concurrent runs, the API with users.
+multiplied. The web app keeps no state: the browser calls the API directly. The worker scales with concurrent runs, the API with users.
 
 **Dependency rule:** `apps → agents → agent-runtime → contracts, database`. Agents do not import each
 other. Vendor SDKs appear only inside adapters: BullMQ in `packages/messaging`, model clients in
-`apps/worker/src/model.ts`.
+`apps/worker/src/model.ts`, web search in `apps/worker/src/web/search.ts`.
 
 ## Stack
 
@@ -46,7 +46,7 @@ Versions are those installed, checked against the registry on 26 December 2026.
 | Better Auth | Sessions, hashing and recovery are not worth writing ([ADR 4](adr/0004-better-auth.md)) |
 | BullMQ 6 | As the brief asks; it carries ids only, so losing Redis loses no work |
 | Vercel AI SDK 7 | One interface over providers, with tool calls and structured output |
-| Next.js, Tailwind, shadcn/ui, TanStack Query, from Phase 3 | As the brief asks |
+| Next.js 16, Tailwind 4, TanStack Query | As the brief asks, without shadcn/ui ([scope](scope.md)) |
 
 ## Request path (*built*)
 
@@ -118,7 +118,8 @@ on by default because a workspace often has one member; each approval is audited
 model retries, parallel tools and state size, plus output size and calls per minute for each tool.
 Reaching one ends the run with that reason, even if the step catches the error. The token limit is
 checked before each model call and caps that call's output, so a run can pass it only by the size of its
-last prompt.
+last prompt. Each workspace also has a monthly budget in US dollars, checked before each model call against
+the recorded cost estimates. Models without a known price do not count towards it.
 
 **Models.** The runtime knows one small interface. The adapter supports Anthropic and OpenAI; a provider
 without a key is unavailable and says so. Usage is recorded per call. Cost is an estimate from the price
@@ -159,6 +160,30 @@ Every agent starts read-only. "First integration" is the one to build and valida
 | **Main danger** | instructions hidden in pages; internal addresses | running hostile repository code | confident but wrong cause | instructions planted in log lines | over-broad credentials |
 | **Evaluation set** | questions with known answers, contradictions, dead links | repositories with seeded bugs and hidden tests | recorded incidents with known causes, and quiet periods | attack sequences and benign look-alikes | broken deployments and plans with known faults |
 
+### Deep Research (*built, not yet run with a real model*)
+
+`scope` searches for the question itself, first, so a missing search service stops the run before it
+costs anything. `plan` asks the model for queries. `search` and `read` pick and open pages. `extract`
+asks for statements with a word-for-word quotation, one page at a time. `review` asks which statements are
+unsupported, equal or in conflict, and what is still open; a thorough run then does one more round.
+`write` sees only claims that passed.
+
+Decided in code:
+
+- A quotation must occur in the text that was fetched, apart from spacing, quotation marks and dashes.
+  Otherwise the claim is `unverified` and never reaches the report's text.
+- `corroborated` needs two different sites with different words, so a copied article counts once.
+- Citations to claims that do not exist are removed, and a paragraph left without one says so.
+- With no checked claim, the model is not asked to write at all.
+- Only addresses from the search service are opened, never one found in a page, and the model gets no
+  tools.
+
+Whether a quotation *supports* its statement is the model's judgement. PDFs, pages that need scripts,
+and pages behind a login are listed as unread.
+
+The first adapter is Tavily, because one key covers it and it has a free allowance. Another service is
+one function with the same shape as `apps/worker/src/web/search.ts`.
+
 ## Integrations
 
 - An adapter implements a small interface owned by the agent that uses it, such as `searchLogs`.
@@ -167,8 +192,9 @@ Every agent starts read-only. "First integration" is the one to build and valida
 - Credentials are encrypted per workspace with a key from the environment, KMS in production. They
   are decrypted inside the adapter and never reach a prompt, a log or the browser.
 - One shared HTTP client handles timeouts, retries of safe calls, circuit breaking and size limits.
-- The fetcher for arbitrary URLs is separate. It resolves the name itself, refuses private and
-  metadata addresses, connects to the address it checked, and repeats this for each redirect.
+- The fetcher for arbitrary URLs is separate (*built*). It resolves the name itself, refuses private
+  and metadata addresses and unusual ports, connects to the address it checked, and repeats this for
+  each redirect. Text is extracted in a thread with its own memory and time limits.
 
 ## Testing
 
@@ -178,17 +204,26 @@ Every agent starts read-only. "First integration" is the one to build and valida
 | Integration | The real API against real Postgres and Redis containers | built |
 | Isolation | Every route tried by a stranger; policies tested with the API's checks bypassed; a catalogue check that fails for any unprotected new table | built |
 | Runtime | Real Postgres, Redis and worker processes: limits, approvals, races, killed and stalled workers | built |
-| Workflow | Each agent against scripted model replies and recorded tool output | Phase 3 |
-| Evaluation | Golden sets per agent, run when a prompt, model or tool changes. Code graders first, a model as judge only in addition | Phase 3 |
-| End to end | Playwright against the full stack | with the web app |
+| Workflow | Each agent against scripted model replies and recorded tool output | built for Deep Research |
+| Evaluation | Golden sets per agent, run when a prompt, model or tool changes. Code graders first, a model as judge only in addition | built for Deep Research; not run yet, needs a key |
+| End to end | Playwright and axe against the production images, desktop and phone | built |
 | Load and failure | k6 against the brief's targets | Phase 5; no performance figure is claimed before then |
+
+## Web app (*built*)
+
+- The browser calls the API directly with its session cookie. The Next.js server only renders pages, holds
+  no secrets, and learns the API's address when it starts, so one image fits every environment.
+- Each page has a content policy with a fresh nonce: own scripts only, connections only to the API, no
+  outside images.
+- Live updates use `EventSource`, which continues after a lost connection by itself.
+- Forms for starting a run are drawn from the agent's input schema, so a new agent needs no new form.
 
 ## Frontend direction
 
 - **Evidence first.** The unit of the interface is a finding with its proof one click away, not a chat
   bubble. A run opens as a timeline on the left and the selected step's evidence on the right.
 - **State is always visible:** running, waiting for you, or finished, in the same place everywhere.
-  Waiting-for-approval is the only state that uses the accent colour.
+  Amber is reserved for "a person has to act" and appears nowhere else.
 - **An approval shows the exact parameters** that will run, not the model's summary of them. The
   summary is labelled as the agent's explanation.
 - Dark by default with a full light theme, neutral surfaces, one accent, tabular numerals, dense tables.

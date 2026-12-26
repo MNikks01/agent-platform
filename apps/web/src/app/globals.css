@@ -1,0 +1,126 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/atkinson-hyperlegible-next/wght.css';
+@import '@fontsource-variable/atkinson-hyperlegible-mono/wght.css';
+
+/*
+ * One colour is reserved: amber means "a person has to act". Nothing else may use it, so it can be
+ * found at a glance on any screen.
+ */
+:root {
+  color-scheme: dark;
+  --ground: #18222c;
+  --panel: #212e3a;
+  --line: #3a4b5a;
+  --control: #7f95a6;
+  --ink: #e8eef2;
+  --soft: #a9bac7;
+  --good: #79cfae;
+  --bad: #f79a92;
+  --wait: #f5b841;
+  --wait-ground: #3b3120;
+}
+:root[data-theme='light'] {
+  color-scheme: light;
+  --ground: #eef2f5;
+  --panel: #ffffff;
+  --line: #c6d1da;
+  --control: #637888;
+  --ink: #18222c;
+  --soft: #4c6070;
+  --good: #14694a;
+  --bad: #a92a20;
+  --wait: #8a5600;
+  --wait-ground: #fff1d1;
+}
+
+@theme inline {
+  --color-*: initial;
+  --color-ground: var(--ground);
+  --color-panel: var(--panel);
+  --color-line: var(--line);
+  --color-control: var(--control);
+  --color-ink: var(--ink);
+  --color-soft: var(--soft);
+  --color-good: var(--good);
+  --color-bad: var(--bad);
+  --color-wait: var(--wait);
+  --color-wait-ground: var(--wait-ground);
+  --font-sans: 'Atkinson Hyperlegible Next Variable', system-ui, sans-serif;
+  --font-mono: 'Atkinson Hyperlegible Mono Variable', ui-monospace, monospace;
+}
+
+@layer base {
+  body {
+    background: var(--ground);
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+  }
+  :focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
+  }
+  a:not([class]) {
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+  dialog::backdrop {
+    background: rgb(0 0 0 / 0.55);
+  }
+  h1 {
+    font-size: 1.75rem;
+    line-height: 1.2;
+    font-weight: 650;
+    text-wrap: balance;
+  }
+  h2 {
+    font-size: 1.125rem;
+    font-weight: 650;
+  }
+  h3 {
+    font-weight: 650;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation: none !important;
+      transition: none !important;
+    }
+  }
+}
+
+/* The run's tape: a solid line while the machine works, a gap while it waits for a person. */
+@layer components {
+  .tape > li {
+    position: relative;
+    padding-left: 1.75rem;
+  }
+  .tape > li::before {
+    content: '';
+    position: absolute;
+    left: 0.4rem;
+    top: 0;
+    bottom: 0;
+    width: 3px;
+    background: var(--line);
+  }
+  .tape > li:last-child:not([data-waiting])::before {
+    bottom: auto;
+    height: 1.1rem;
+  }
+  .tape > li[data-waiting]::before {
+    background: repeating-linear-gradient(var(--wait) 0 3px, transparent 3px 11px);
+  }
+  .tape > li[data-live]::before {
+    background: var(--ink);
+    animation: live 1.6s ease-in-out infinite;
+  }
+  @keyframes live {
+    50% {
+      opacity: 0.3;
+    }
+  }
+}

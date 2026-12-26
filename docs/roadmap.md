@@ -39,8 +39,9 @@ Each step is usable and tested before the next.
 
 ## Phase 3: Agents, in order
 
-- [ ] 3.0 Web app shell: sign-in, workspace switcher, run timeline, approvals
-- [ ] 3.1 Deep Research
+- [x] 3.0 Web app: accounts, workspaces, members, settings, run timeline, approvals. _Driven in a browser against the production images._
+- [x] 3.1a Deep Research: workflow, search adapter, guarded fetcher, report view, evaluation set, monthly budget. _Tested with scripted model replies._
+- [ ] 3.1b Deep Research with a real model and search key: `pnpm eval:research` passes, then real questions.
 - [ ] 3.2 Software Engineering, starting with the sandbox decision
 - [ ] 3.3 Incident Response
 - [ ] 3.4 Security Analyst

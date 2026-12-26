@@ -43,6 +43,7 @@ erDiagram
     uuid id PK
     text name
     boolean allow_self_approval
+    int monthly_budget_usd
   }
   workspace_member {
     uuid workspace_id PK

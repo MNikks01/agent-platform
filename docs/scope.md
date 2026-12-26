@@ -8,7 +8,7 @@ why each gives equal safety for less work. Any of them can be reversed; the last
 | Brief | Instead | Why | Revisit when |
 | --- | --- | --- | --- |
 | Organization above Workspace | Workspace is the only tenant | Two levels double every permission question, and nothing in the brief uses the upper one | One customer needs shared billing or SSO across workspaces |
-| 11 packages from the start | 2 packages and 1 app; a package appears when a second app needs it | Empty boundaries guess wrong. The brief itself forbids empty packages | The worker arrives in Phase 2 |
+| 11 packages from the start | A package appears when a second app needs it | Empty boundaries guess wrong. The brief itself forbids empty packages | — |
 | Turborepo | pnpm workspaces | The full check takes seconds and nothing is compiled, so there is nothing to cache | Checks take minutes |
 | LangGraph.js | An explicit state machine in Postgres | Approval, audit and tenant rules must live in our transactions. A framework's checkpoint store would be a second source of truth ([ADR 5](adr/0005-own-the-workflow.md)) | A workflow needs dynamic branching the state machine cannot express clearly |
 | 12 lifecycle states | 7 statuses plus a step name | PLANNING, EXECUTING and EVALUATING describe where a run is, not what may happen to it. Mixing the two multiplies transitions | — |
@@ -17,6 +17,7 @@ why each gives equal safety for less work. Any of them can be reversed; the last
 | 16 documents | 5, plus ADRs. Runbooks, disaster recovery and cost documents come with the thing they describe | A runbook for a system that is not deployed is fiction | Phase 6 |
 | Terraform directory | None yet | No cloud account or target exists to describe | Phase 6 |
 | All integrations designed up front | One real integration per agent first, then others | An adapter interface drawn from one real case plus one planned case is better than one drawn from ten imagined cases | Each agent's milestone |
+| shadcn/ui | Native `<dialog>`, `<select>` and form controls, styled with Tailwind | The browser already handles focus, keyboard and phones for them, and they run under a strict content policy | A screen needs a control the browser lacks, such as a searchable list |
 
 ## Recommended, needs your view before it starts
 

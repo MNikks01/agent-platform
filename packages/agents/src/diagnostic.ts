@@ -66,13 +66,15 @@ const failing = defineTool({
 });
 
 const input = z.object({
-  scenario: z.enum(['ok', 'approval', 'fail', 'loop', 'model']),
-  note: note.default('hello'),
+  scenario: z
+    .enum(['ok', 'approval', 'fail', 'loop', 'model'])
+    .meta({ title: 'What to check', description: 'The model check makes one small paid call.' }),
+  note: note.default('hello').meta({ title: 'Note' }),
   /** For `ok`: how many echo steps to take, and how long each one lasts. */
-  steps: z.number().int().min(1).max(10).default(3),
-  delayMs: z.number().int().min(0).max(5_000).default(0),
+  steps: z.number().int().min(1).max(10).default(3).meta({ title: 'Steps' }),
+  delayMs: z.number().int().min(0).max(5_000).default(0).meta({ title: 'Pause in each step, ms' }),
   /** For `model`. */
-  model: z.string().max(100).default('anthropic/claude-haiku-5-5'),
+  model: z.string().max(100).default('anthropic/claude-haiku-5-5').meta({ title: 'Model' }),
 });
 
 export const diagnosticAgent = defineAgent({

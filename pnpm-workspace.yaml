@@ -15,3 +15,5 @@ overrides:
   '@esbuild-kit/core-utils>esbuild': ^0.25.0
   # An optional peer that would otherwise put drizzle-kit and esbuild in the production image.
   better-auth>drizzle-kit: '-'
+  # linkedom's parser pins a version that hostile pages can stall. linkedom does not use it itself.
+  htmlparser2>domutils: ^4.1.0

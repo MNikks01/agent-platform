@@ -134,6 +134,8 @@ export const workspace = pgTable(
     id: id(),
     name: text('name').notNull(),
     allowSelfApproval: boolean('allow_self_approval').notNull().default(true),
+    /** Whole US dollars of estimated model cost per calendar month, UTC. */
+    monthlyBudgetUsd: integer('monthly_budget_usd').notNull().default(50),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
