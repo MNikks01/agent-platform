@@ -56,6 +56,7 @@ const worker = startWorker({
   log,
   concurrency: config.WORKER_CONCURRENCY,
   leaseMs: config.WORKER_LEASE_MS,
+  release: config.RELEASE,
 });
 
 /** `/health/live`: the process runs. Anything else: its dependencies answer too. */

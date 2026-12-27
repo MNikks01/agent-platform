@@ -74,6 +74,7 @@ services:
     command:
       ['node', '--import', './packages/observability/src/telemetry.ts', 'apps/worker/src/main.ts']
     environment:
+      RELEASE: ${VERSION}
       DATABASE_URL: *database
       REDIS_URL: *redis
       ENCRYPTION_KEYS: *keys

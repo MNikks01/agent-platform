@@ -215,6 +215,15 @@ describe('deleting a workspace', () => {
     expect((await remove(owner, 'Old project')).statusCode).toBe(409);
     const run = started.json<{ data: { id: string } }>().data.id;
     await owner.call('POST', `/workspaces/${id}/executions/${run}/cancel`);
+    const set = await owner.call('PUT', `/workspaces/${id}/agent-settings/devops`, {
+      version: 0,
+      enabled: false,
+      model: null,
+      maxTokens: null,
+      maxMinutes: null,
+      maxCostUsd: null,
+    });
+    expect(set.statusCode, set.body).toBe(200);
 
     const before = await rowsOf(neighbour);
     expect(Object.keys(await rowsOf(id))).toContain('audit_log');

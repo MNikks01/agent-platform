@@ -2,6 +2,7 @@
 import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
+import { AgentSettings } from '../../../../../components/agent-settings.tsx';
 import { RunsTable } from '../../../../../components/runs-table.tsx';
 import { Abilities, StartRun } from '../../../../../components/start-run.tsx';
 import { Bullets, Failure, Loading } from '../../../../../components/ui.tsx';
@@ -62,6 +63,9 @@ export default function AgentPage() {
           </>
         )}
       </section>
+      <div className="mt-14">
+        <AgentSettings agent={agent} />
+      </div>
     </>
   );
 }

@@ -8,6 +8,8 @@ import {
   type Limits,
   type Step,
   type ToolDefinition,
+  type Agent,
+  type LanguageModel,
 } from '@platform/agent-runtime';
 import { diagnosticAgent } from '@platform/agents';
 import { EXECUTION_STATUSES } from '@platform/contracts';
@@ -274,9 +276,84 @@ describe('limits', () => {
     const { run } = await r.waitFor(await r.start(agent, {}), 'FAILED');
     expect(run.error?.code).toBe('BUDGET_REACHED');
     expect(asked).toBe(3);
+    // Told once, before the limit was reached, and not again by the call that was refused.
+    const mails = () => r.sent.filter(({ subject }) => subject.includes('budget'));
+    await vi.waitFor(() => expect(mails()).toHaveLength(1), { timeout: 10_000 });
+    expect(mails()[0]!.text).toContain('about $0.80 of its $1');
     await admin.query(`update usage_record set created_at = now() - interval '32 days'`);
     await admin.end();
     await setBudget(50);
+  });
+});
+
+describe('settings of a workspace', () => {
+  const asking = () =>
+    testAgent([], {
+      async first({ generate, state }) {
+        await generate({ model: String(state.model), system: '', messages: [] });
+        return { next: 'first', state };
+      },
+    });
+  const set = (agent: Agent, version: number, settings: object = {}) =>
+    withContext(r.db, r.owner, (tx) =>
+      tx.insert(schema.agentSettings).values({
+        workspaceId: r.owner.workspaceId,
+        agentId: agent.id,
+        version,
+        enabled: true,
+        changedBy: r.owner.userId,
+        ...settings,
+      }),
+    );
+  const costing = (costMicroUsd: number | null, asked: string[] = []): LanguageModel => ({
+    generate: ({ model }) => {
+      asked.push(model);
+      return Promise.resolve({
+        text: '',
+        object: undefined,
+        toolCalls: [],
+        finishReason: 'stop',
+        inputTokens: 400,
+        outputTokens: 100,
+        costMicroUsd,
+      });
+    },
+  });
+
+  it('stops a run at its own limit in dollars, and uses the model that was set', async () => {
+    const agent = asking();
+    const asked: string[] = [];
+    await set(agent, 1, { model: 'test/set', maxCostUsd: 0.02 });
+    work([agent], costing(10_000, asked));
+    const id = await r.start(agent, { model: 'test/chosen' });
+    const { run } = await r.waitFor(id, 'FAILED');
+    expect(run.error).toMatchObject({ code: 'COST_LIMIT' });
+    expect(asked).toEqual(['test/set', 'test/set']);
+    expect(run).toMatchObject({ settingsVersion: 1, input: { model: 'test/set' } });
+  });
+
+  it('keeps the settings a run started with, and records which build ran it', async () => {
+    const agent = asking();
+    await set(agent, 1, { maxTokens: 1_000 });
+    const id = await r.start(agent, { model: 'test/one' });
+    await set(agent, 2, { enabled: false });
+    await expect(r.start(agent, { model: 'test/one' })).rejects.toThrow('turned off');
+    work([agent], costing(null));
+    const { run } = await r.waitFor(id, 'FAILED');
+    expect(run.error?.code).toBe('TOKEN_LIMIT');
+    expect(run).toMatchObject({ settingsVersion: 1, tokensUsed: 1_000 });
+    const [started] = await withContext(r.db, r.owner, (tx) =>
+      tx
+        .select()
+        .from(schema.executionEvent)
+        .where(
+          and(
+            eq(schema.executionEvent.executionId, id),
+            eq(schema.executionEvent.type, 'execution.started'),
+          ),
+        ),
+    );
+    expect(started!.payload).toEqual({ release: 'test' });
   });
 });
 
@@ -564,6 +641,7 @@ describe('approval', () => {
       notifier: r.notifier,
       log: { info() {}, warn() {}, error() {} },
       leaseMs: LEASE_MS,
+      release: 'test',
       heartbeatMs: 500,
     };
     const ref = { executionId: id, workspaceId: r.owner.workspaceId, userId: r.owner.userId };
@@ -640,6 +718,7 @@ describe('crash recovery', () => {
       notifier: r.notifier,
       log: { info() {}, warn() {}, error() {} },
       leaseMs: 200,
+      release: 'test',
       heartbeatMs: 1_000_000,
     };
     const ref = { executionId: id, workspaceId: r.owner.workspaceId, userId: r.owner.userId };
@@ -689,6 +768,7 @@ describe('crash recovery', () => {
       notifier: r.notifier,
       log: { info() {}, warn() {}, error() {} },
       leaseMs: 200,
+      release: 'test',
       heartbeatMs: 50,
     };
     const ref = { executionId: id, workspaceId: r.owner.workspaceId, userId: r.owner.userId };
@@ -735,6 +815,7 @@ describe('crash recovery', () => {
       notifier: r.notifier,
       log: { info() {}, warn() {}, error() {} },
       leaseMs: 200,
+      release: 'test',
       heartbeatMs: 1_000_000,
     };
     const ref = { executionId: id, workspaceId: r.owner.workspaceId, userId: r.owner.userId };
@@ -790,6 +871,7 @@ describe('crash recovery', () => {
       notifier: r.notifier,
       log: { info() {}, warn() {}, error() {} },
       leaseMs: LEASE_MS,
+      release: 'test',
       heartbeatMs: 500,
     };
     await Promise.all(Array.from({ length: 4 }, () => recoverExecutions(deps, 60_000)));

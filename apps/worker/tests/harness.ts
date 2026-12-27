@@ -135,6 +135,7 @@ export async function startRuntime(redisDb: number) {
         log,
         concurrency: 5,
         leaseMs: LEASE_MS,
+        release: 'test',
       });
       workers.push(worker);
       return worker;

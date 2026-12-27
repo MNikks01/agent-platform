@@ -121,6 +121,12 @@ checked before each model call and caps that call's output, so a run can pass it
 last prompt. Each workspace also has a monthly budget in US dollars, checked before each model call against
 the recorded cost estimates. Models without a known price do not count towards it.
 
+Owners and admins can set each agent for their workspace: on or off, one model for every run, and lower
+limits for tokens, minutes and dollars. Settings never widen what an agent may do. Each change is a new row
+in `agent_settings`, which the application can neither update nor delete, and an entry in the audit log. A
+run stores the version it started with and keeps it. Its start event names the release that ran it. Owners
+get one mail a month when 80% of the budget is used.
+
 **Models.** The runtime knows one small interface. The adapter supports Anthropic and OpenAI; a provider
 without a key is unavailable and says so. Usage is recorded per call. Cost is an estimate from the price
 table in `apps/worker/src/prices.ts`; a model missing there shows an unknown cost, not zero. **No call to

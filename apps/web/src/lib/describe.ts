@@ -15,6 +15,7 @@ const AUDIT_LABEL: Record<string, string> = {
   'tool.executed': 'An approved operation ran',
   'integration.connected': 'Connected a system',
   'integration.removed': 'Removed a system',
+  'agent.settings_changed': 'Changed an agent’s settings',
 };
 export const describeAudit = (action: string) => AUDIT_LABEL[action] ?? action;
 

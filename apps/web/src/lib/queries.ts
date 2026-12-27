@@ -1,4 +1,4 @@
-import { roleHasPermission, type Permission } from '@platform/contracts';
+import { roleHasPermission, type AgentSettings, type Permission } from '@platform/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { useParams } from 'next/navigation';
 import {
@@ -72,6 +72,17 @@ export function useUsage(days: number) {
     select: ({ data }) => data,
     staleTime: 0,
     refetchInterval: 30_000,
+  });
+}
+
+/** Read again on every visit, because an admin may have turned the agent off since. */
+export function useAgentSettings(agentId: string) {
+  const id = useWorkspaceId();
+  return useQuery({
+    queryKey: ['agent-settings', id],
+    queryFn: () => api<{ data: AgentSettings[] }>('GET', `/workspaces/${id}/agent-settings`),
+    select: ({ data }) => data.find((settings) => settings.agentId === agentId),
+    staleTime: 0,
   });
 }
 

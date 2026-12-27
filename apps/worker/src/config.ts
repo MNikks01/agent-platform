@@ -18,6 +18,8 @@ const schema = z.object({
   SMTP_URL: z.url({ protocol: /^smtps?$/ }),
   MAIL_FROM: z.string().min(3),
   ...integrationSettings,
+  /** Which build this is, recorded with each run. The deployment sets it. */
+  RELEASE: z.string().min(1).max(100).default('development'),
   /** Runs this process works on at once. */
   WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(100).default(5),
   /** How long a dead worker keeps its runs before another takes them. */

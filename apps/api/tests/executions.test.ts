@@ -1,5 +1,5 @@
 import { createAgents, diagnosticAgent, evaluationResults } from '@platform/agents';
-import type { AgentEvaluations, ExecutionEvent } from '@platform/contracts';
+import type { AgentEvaluations, AgentSettings, ExecutionEvent } from '@platform/contracts';
 import { createDatabase, schema, withContext } from '@platform/database';
 import { createLogger } from '@platform/observability';
 import { randomUUID } from 'node:crypto';
@@ -36,6 +36,7 @@ beforeAll(async () => {
     log: createLogger('silent'),
     concurrency: 5,
     leaseMs: 2_000,
+    release: 'test',
   });
   cleanup.push(
     () => worker.stop(),
@@ -121,6 +122,46 @@ describe('agents and runs', () => {
       expect(isFor.length, id).toBeGreaterThan(0);
       expect(isNotFor.length, id).toBeGreaterThan(0);
     }
+  });
+
+  it('lets admins set an agent, one version after the other', async () => {
+    const url = `/workspaces/${workspaceId}/agent-settings`;
+    const change = {
+      version: 0,
+      enabled: false,
+      model: null,
+      maxTokens: 5_000,
+      maxMinutes: null,
+      maxCostUsd: 0.5,
+    };
+    const engineer = await t.addMember(owner, workspaceId, 'ENGINEER');
+    expect((await engineer.call('PUT', `${url}/devops`, change)).statusCode).toBe(403);
+    const stranger = await t.createUser('stranger');
+    expect((await stranger.call('GET', url)).statusCode).toBe(404);
+    expect((await owner.call('PUT', `${url}/nobody`, change)).statusCode).toBe(404);
+    const bad = await owner.call('PUT', `${url}/devops`, { ...change, model: 'no provider' });
+    expect(bad.statusCode).toBe(400);
+
+    // Two people save at once: one wins, the other learns of it.
+    const both = await Promise.all([1, 2].map(() => owner.call('PUT', `${url}/devops`, change)));
+    expect(both.map(({ statusCode }) => statusCode).sort()).toEqual([200, 409]);
+    const read = await engineer.call('GET', url);
+    const { data } = read.json<{ data: AgentSettings[] }>();
+    expect(data).toHaveLength(createAgents().size);
+    expect(data.find(({ agentId }) => agentId === 'devops')).toMatchObject({
+      version: 1,
+      enabled: false,
+      maxTokens: 5_000,
+      maxCostUsd: 0.5,
+    });
+
+    const refused = await owner.call('POST', path(), { agentId: 'devops', input: {} });
+    expect(refused.statusCode).toBe(409);
+    expect(refused.body).toContain('turned off');
+    const log = await owner.call('GET', `/workspaces/${workspaceId}/audit-logs`);
+    expect(log.body).toContain('agent.settings_changed');
+    const again = { ...change, version: 1, enabled: true };
+    expect((await owner.call('PUT', `${url}/devops`, again)).statusCode).toBe(200);
   });
 
   it('shows how the agents did in their evaluations, to people who are signed in', async () => {
