@@ -47,13 +47,13 @@ export function measured({ kind, state, before, during }: IncidentEvidence): str
 }
 
 /** Log lines and metric names come from elsewhere, and must not become links or pictures. */
-const plain = (text: string) =>
+export const plain = (text: string) =>
   text
     .replace(/[\\`*_{}[\]<>#|!~]/g, '\\$&')
     .replace(/https?:/g, (match) => `${match.slice(0, -1)}\\:`)
     .replace(/\s*\n\s*/g, ' ');
 
-const list = (items: string[]) => items.map((item) => `- ${item}`).join('\n');
+export const list = (items: string[]) => items.map((item) => `- ${item}`).join('\n');
 
 /** A first draft of a postmortem, for people to complete. */
 export function postmortem(report: IncidentReport): string {

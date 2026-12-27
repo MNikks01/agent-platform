@@ -210,7 +210,13 @@ test('a research report links every statement to its evidence', async ({ page })
     ],
     disputes: [{ claims: ['c3'], explanation: 'One page gives another length.' }],
     sources: [
-      { id: 's1', url: 'https://telmark.example/harrow', title: 'Telmark Roads', status: 'read' },
+      {
+        id: 's1',
+        url: 'https://telmark.example/harrow',
+        title: 'Telmark Roads',
+        status: 'read',
+        published: ['2024-05-14'],
+      },
       { id: 's2', url: 'javascript:alert(1)', title: 'Hostile', status: 'read' },
     ],
     gaps: ['https://dead.example/ could not be read: the site answered with status 404.'],
@@ -226,6 +232,9 @@ test('a research report links every statement to its evidence', async ({ page })
     /noreferrer/,
   );
   await expect(page.getByRole('link', { name: 'Hostile' })).toHaveCount(0);
+  const downloading = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download report' }).click();
+  expect((await downloading).suggestedFilename()).toBe('research.md');
   await inspect(page, 'research');
 });
 

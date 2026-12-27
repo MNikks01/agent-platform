@@ -8,6 +8,7 @@ import { api, type Execution } from '../lib/api.ts';
 import { measured, postmortem, sortEvidence } from '../lib/evidence.ts';
 import { timeOf, when } from '../lib/format.ts';
 import { useCan } from '../lib/queries.ts';
+import { saveFile } from '../lib/save-file.ts';
 import { Bullets, Button, Failure, Json } from './ui.tsx';
 
 const OUTCOME: Record<Report['outcome'], string> = {
@@ -68,7 +69,9 @@ function Investigation({ report }: { report: Report }) {
           before.
         </p>
         <div className="flex flex-wrap gap-3">
-          <Button onClick={() => download(report)}>Download postmortem draft</Button>
+          <Button onClick={() => saveFile('postmortem.md', postmortem(report))}>
+            Download postmortem draft
+          </Button>
           <CheckAgain report={report} />
         </div>
       </div>
@@ -321,13 +324,4 @@ function Chart({ item, period }: { item: IncidentEvidence; period: Period }) {
       )}
     </div>
   );
-}
-
-function download(report: Report) {
-  const url = URL.createObjectURL(new Blob([postmortem(report)], { type: 'text/markdown' }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = 'postmortem.md';
-  link.click();
-  URL.revokeObjectURL(url);
 }

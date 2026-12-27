@@ -25,7 +25,7 @@ const isTime = ({ format }: Property) => format === 'date-time';
 
 /**
  * A form for an agent's own input schema, so a new agent needs no new screen. It covers text,
- * numbers, choices, switches and times. The server validates the result against the full schema.
+ * numbers, choices, switches, days and times. The server validates the result against the full schema.
  */
 export function InputFields({ schema }: { schema: Schema }) {
   return Object.entries(schema.properties ?? {}).map(([name, property]) => (
@@ -88,6 +88,7 @@ function Control({
       />
     );
   }
+  if (property.format === 'date') return <input {...common} type="date" />;
   if (isTime(property)) return <input {...common} type="datetime-local" />;
   const { minLength, maxLength } = property;
   if ((maxLength ?? 0) <= 500) {

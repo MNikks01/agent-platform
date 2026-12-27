@@ -128,6 +128,29 @@ describe('reading a page', () => {
     expect(page.text).not.toMatch(/evil|p\{\}/);
   });
 
+  it('reads when a page was published, and notices when it contradicts itself', async () => {
+    const article = (head: string) =>
+      html(`<html><head>${head}</head><body><p>Text.</p></body></html>`);
+    routes['/dated'] = article(`
+      <meta property="article:published_time" content="2025-03-01T23:30:00-05:00">
+      <script type="application/ld+json">{broken</script>
+      <script type="application/ld+json">{"@graph": [{"@type": "Article",
+        "datePublished": "2025-03-02", "dateModified": "2025-06-09",
+        "comment": {"datePublished": "2025-04-04"}}]}</script>`);
+    routes['/torn'] = article(`<meta name="citation_publication_date" content="2019/7/4">
+      <script type="application/ld+json">[{"datePublished": "2024-01-31"}, null]</script>`);
+    routes['/odd'] = article(`<meta property="article:published_time" content="2025-06-31">
+      <meta property="article:published_time" content="2999-01-01">
+      <meta property="article:published_time" content="yesterday">`);
+    expect(await read('/dated')).toMatchObject({
+      // A day apart is one date, seen from two time zones.
+      published: ['2025-03-01'],
+      modified: '2025-06-09',
+    });
+    expect(await read('/torn')).toMatchObject({ published: ['2019-07-04', '2024-01-31'] });
+    expect(await read('/odd')).toMatchObject({ published: [] });
+  });
+
   it('reads short pages, plain text and old encodings', async () => {
     routes['/short'] = html('<p>Only this line.</p>');
     routes['/plain'] = (_, response) =>
@@ -238,7 +261,8 @@ describe('reading a page', () => {
 });
 
 describe('the search service', () => {
-  const search = (query = 'q') => createTavilySearch('test-key', origin)(query, { signal });
+  const search = (query = 'q', period = {}) =>
+    createTavilySearch('test-key', origin)(query, { signal, ...period });
 
   it('sends the key in a header and returns results', async () => {
     let seen: unknown;
@@ -258,6 +282,12 @@ describe('the search service', () => {
       'Bearer test-key',
       { query: 'bridges', search_depth: 'basic', max_results: 10 },
     ]);
+    await search('bridges', { publishedAfter: '2025-01-01', publishedBefore: '2025-12-31' });
+    // One day wider on both sides, because the service leaves the days themselves out.
+    expect((seen as unknown[])[1]).toMatchObject({
+      start_date: '2024-12-31',
+      end_date: '2026-01-01',
+    });
   });
 
   it.each([
