@@ -112,7 +112,7 @@ const show = (value: number) => Number(value.toPrecision(3)).toLocaleString('en-
 
 /** Decides for one change whether it is over. Missing measurements never count as good news. */
 export function judge(
-  { kind, state, before }: Pick<IncidentEvidence, 'kind' | 'state' | 'before'>,
+  { kind, state, before, during }: Pick<IncidentEvidence, 'kind' | 'state' | 'before' | 'during'>,
   { points }: { points: Point[] },
   fresh: Span,
   incidentSeconds: number,
@@ -144,6 +144,14 @@ export function judge(
     return recent.every(([, value]) => value === 0)
       ? { verdict: 'back', text: 'It is at zero.' }
       : { verdict: 'still', text: `It is still there, around ${now}.` };
+  }
+  if (state === 'climbing' && before !== null && during !== null) {
+    const values = recent.map(([, value]) => value);
+    const isLow = median(values) < (before + during) / 2;
+    if (!isLow) return { verdict: 'still', text: `Around ${now} now. It has not come down.` };
+    return compare(recent, { ...fresh, from: fresh.from + length / 2 }).state === 'normal'
+      ? { verdict: 'back', text: `Around ${now} now, and no longer climbing.` }
+      : { verdict: 'still', text: `Around ${now} now. It came down, but is climbing again.` };
   }
   if (points.length - recent.length < 3) {
     return { verdict: 'unknown', text: `Now around ${now}. The time before is no longer stored.` };

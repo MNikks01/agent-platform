@@ -307,6 +307,47 @@ describe('how strong a cause is', () => {
   });
 });
 
+describe('what monitoring can hide', () => {
+  const climbs = ({ from, to, step }: { from: number; to: number; step: number }): Point[] =>
+    Array.from({ length: Math.floor((to - from) / step) }, (_, i) => [from + i * step, 100 + i]);
+  /** The same values, but nothing after `share` of the time. */
+  const until = (share: number, series: typeof climbs) => (span: Parameters<typeof climbs>[0]) =>
+    series(span).filter(([time]) => time < span.from + (span.to - span.from) * share);
+  const ask = (...names: string[]) => ({
+    queries: [() => ({ metrics: names.map((name) => metric(name)), logs: [] })],
+    conclusion: conclusion({}),
+  });
+
+  it('reports memory that climbs slowly, but not a counter, which always rises', async () => {
+    const { monitoring } = fake({ memory: climbs, requests_total: climbs });
+    const { report } = await investigate(monitoring, ask('memory', 'requests_total'));
+    expect(report.evidence.map(({ title, state }) => `${title} ${state}`)).toEqual([
+      'memory climbing',
+      'requests_total normal',
+    ]);
+    expect(report.timeline[0]!.text).toContain('climbed steadily');
+  });
+
+  it('says that monitoring stopped, and does not call its silence an outage', async () => {
+    const steady = until(0.8, jumpAt(1));
+    const { monitoring } = fake({ errors: steady, queue: steady });
+    const { report, requests } = await investigate(monitoring, ask('errors', 'queue'));
+    expect(report.outcome).toBe('nothing_unusual');
+    expect(report.summary).toContain('Measurements stop before the end');
+    expect(report.unknowns.join()).toMatch(/newest measurement is from .* 2[45] minutes before/);
+    expect(report.evidence).toEqual([]);
+    // Nothing was found, so the model was only asked what to look at.
+    expect(requests.length).toBeLessThanOrEqual(3);
+  });
+
+  it('still reports one series that stops while others go on', async () => {
+    const { monitoring } = fake({ errors: until(0.8, jumpAt(1)), queue: jumpAt(1) });
+    const { report } = await investigate(monitoring, ask('errors', 'queue'));
+    expect(report.evidence.map(({ title, state }) => `${title} ${state}`)).toContain('errors gone');
+    expect(report.unknowns.join()).not.toContain('newest measurement');
+  });
+});
+
 describe('checking whether it is over', () => {
   const earlierRun = '019b0000-0000-7000-8000-000000000001';
   const now = () => Math.floor(Date.now() / 1000);
@@ -361,6 +402,22 @@ describe('checking whether it is over', () => {
     });
   });
 
+  it('takes a slow climb as over only when it came down and stays down', () => {
+    const fresh = { from: 1_000, to: 1_900, step: 15 };
+    const points = (value: (index: number) => number): Point[] =>
+      Array.from({ length: 61 }, (_, i) => [1_000 + i * 15, value(i)]);
+    const verdict = (value: (index: number) => number) =>
+      judge(
+        { kind: 'metric', state: 'climbing', before: 100, during: 400 },
+        { points: points(value) },
+        fresh,
+        3_600,
+      ).verdict;
+    expect(verdict(() => 110)).toBe('back');
+    expect(verdict(() => 420)).toBe('still');
+    expect(verdict((i) => 100 + 2 * i)).toBe('still');
+  });
+
   it('says so when a report cannot be checked again', async () => {
     const report = await first();
     const old = {
@@ -375,7 +432,12 @@ describe('checking whether it is over', () => {
   it('judges alerts and log lines, and wants a metric before it says recovered', () => {
     const fresh = { from: 1_000, to: 1_900, step: 15 };
     const verdict = (item: object, points: Point[]) =>
-      judge({ kind: 'log', state: 'up', before: 40, ...item }, { points }, fresh, 3_600).verdict;
+      judge(
+        { kind: 'log', state: 'up', before: 40, during: 400, ...item },
+        { points },
+        fresh,
+        3_600,
+      ).verdict;
     expect(verdict({ kind: 'alert' }, [[1_890, 1]])).toBe('still');
     expect(verdict({ kind: 'alert' }, [])).toBe('back');
     // 40 lines in the hour before are 10 in a quarter of an hour.

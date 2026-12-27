@@ -17,7 +17,15 @@ import {
   type Span,
 } from './monitoring.ts';
 import { judge, recheckTools, SIGNALS, summarise, type Reports } from './recheck.ts';
-import { compare, logPatterns, restarts, thin, type Change, type Point } from './signals.ts';
+import {
+  compare,
+  logPatterns,
+  restarts,
+  SUSTAINED,
+  thin,
+  type Change,
+  type Point,
+} from './signals.ts';
 
 /**
  * Investigates an incident from metrics and logs. The model chooses what to look at and proposes
@@ -46,13 +54,16 @@ const common = {
   maxPerMinute: 120,
 } as const;
 const change = z.object({
-  state: z.enum(['up', 'down', 'new', 'gone', 'normal']),
+  state: z.enum(['up', 'down', 'new', 'gone', 'climbing', 'normal']),
   at: z.number().nullable(),
   until: z.number().nullable(),
   before: z.number().nullable(),
   during: z.number().nullable(),
 });
 const point = z.tuple([z.number(), z.number()]);
+/** Counters only ever rise. Read as they are, that says nothing. */
+const risesByNature = ({ metric, measure }: MetricQuery) =>
+  measure === 'value' && /_(total|count|sum|bucket)$/.test(metric);
 const baselineOf = ({ from, to, step }: Span): Span => ({ from: from - (to - from), to, step });
 
 const incidentTools = (monitoring: Monitoring) => ({
@@ -105,6 +116,8 @@ const incidentTools = (monitoring: Monitoring) => ({
     output: z.object({
       query: z.string(),
       total: z.number(),
+      /** Time of the latest measurement in any series, in seconds. */
+      newest: z.number().nullable(),
       series: z.array(
         z.object({
           labels: z.record(z.string(), z.string()),
@@ -119,18 +132,28 @@ const incidentTools = (monitoring: Monitoring) => ({
     target: ({ metric }) => metric,
     async execute({ window, ...query }, context) {
       const { query: text, series } = await monitoring.series(query, baselineOf(window), context);
-      const measured = series.map(({ labels, points }) => ({
-        labels,
-        change: compare(points, window),
-        restarts:
-          query.metric === 'process_start_time_seconds' ? restarts(points, window.from) : [],
-        points: thin(points, 120),
-      }));
+      const measured = series.map(({ labels, points }) => {
+        const change = compare(points, window);
+        return {
+          labels,
+          change:
+            change.state === 'climbing' && risesByNature(query)
+              ? { ...change, state: 'normal' as const, at: null }
+              : change,
+          restarts:
+            query.metric === 'process_start_time_seconds' ? restarts(points, window.from) : [],
+          points: thin(points, 120),
+        };
+      });
       const weight = ({ change, restarts }: (typeof measured)[number]) =>
         change.state === 'normal' && !restarts.length ? 0 : 1 + size(change);
       return {
         query: text,
         total: series.length,
+        newest: series.reduce<number | null>((latest, { points }) => {
+          const last = points.at(-1)?.[0] ?? null;
+          return latest === null || (last !== null && last > latest) ? last : latest;
+        }, null),
         series: measured.sort((a, b) => weight(b) - weight(a)).slice(0, MAX_SERIES),
       };
     },
@@ -230,6 +253,9 @@ const state = z.object({
   logQueries: z.array(logQuery),
   asked: z.array(z.string()),
   evidence: z.array(incidentEvidence),
+  /** Time of the latest measurement read, and how many series were read. */
+  newest: z.number().nullable(),
+  seriesRead: z.number(),
   gaps: z.array(z.string()),
 });
 type State = z.output<typeof state>;
@@ -463,6 +489,8 @@ export function describeEvidence(item: IncidentEvidence): string {
       return `${title} rose from ${from} to ${to}`;
     case 'down':
       return `${title} fell from ${from} to ${to}`;
+    case 'climbing':
+      return `${title} climbed steadily from ${from} to ${to}, since before the time examined`;
     case 'new':
       return `${title} appeared, up to ${to}`;
     case 'gone':
@@ -547,6 +575,17 @@ async function ask<T extends z.ZodType>(
   throw new RunError('MODEL_OUTPUT_INVALID', 'The model did not answer in the form asked for');
 }
 
+/**
+ * How long before the end of the window all measurements stop, in seconds, or null if they do not.
+ * One series that stops is a finding. When every one stops, it is monitoring that went blind.
+ */
+const blindFor = ({ newest, seriesRead, window }: State) =>
+  newest !== null && seriesRead > 1 && window.to - newest > SUSTAINED * window.step
+    ? window.to - newest
+    : null;
+const blindText = (newest: number, seconds: number) =>
+  `The newest measurement is from ${iso(newest)}, ${Math.ceil(seconds / 60)} minutes before the end of the time examined. Monitoring itself may have stopped, so what happened after that is not known.`;
+
 const windowText = ({ from, to }: Span) => ({ from: iso(from), to: iso(to) });
 const shown = (evidence: IncidentEvidence[]) =>
   evidence.map((item) => ({
@@ -563,7 +602,7 @@ export function createIncidentAgent(monitoring: Monitoring, reports: Reports) {
 
   return defineAgent({
     id: 'incident-response',
-    version: '2',
+    version: '3',
     name: 'Incident Response',
     description:
       'Investigates an incident from your metrics and logs: what changed, when, and the likely cause. It only reads, and recommends what to do.',
@@ -607,6 +646,8 @@ export function createIncidentAgent(monitoring: Monitoring, reports: Reports) {
           logQueries: [],
           asked: [],
           evidence: [],
+          newest: null,
+          seriesRead: 0,
           gaps: [],
         },
       };
@@ -728,9 +769,12 @@ memory, connections and queues, failing dependencies). ${QUERY_HELP}`,
           gaps.push(`${what} could not be read: ${messageOf(error)}.`);
           return [];
         };
+        let { newest, seriesRead } = state;
         const found = await Promise.all([
           ...state.metricQueries.map((query) =>
             call(tools.metric, { ...query, window }).then((result) => {
+              seriesRead += result.total;
+              if (result.newest !== null) newest = Math.max(newest ?? 0, result.newest);
               if (result.total === 0 && query.metric !== 'ALERTS') {
                 gaps.push(`${result.query} returned no data.`);
               }
@@ -747,7 +791,16 @@ memory, connections and queues, failing dependencies). ${QUERY_HELP}`,
           ),
         ]);
         const known = new Set(state.evidence.map((item) => `${item.title} ${item.at}`));
+        const wasBlind = blindFor(state) !== null;
+        const blind = blindFor({ ...state, newest, seriesRead });
+        if (blind !== null && !wasBlind) gaps.push(blindText(newest!, blind));
         const fresh = found.flat().filter((item) => {
+          // It ended together with everything else, so it says nothing about the system.
+          const endedWithAll =
+            blind !== null &&
+            item.state === 'gone' &&
+            Date.parse(item.at!) / 1000 > newest! - SUSTAINED * window.step;
+          if (endedWithAll) return false;
           const key = `${item.title} ${item.at}`;
           if (known.has(key)) return false;
           known.add(key);
@@ -760,6 +813,8 @@ memory, connections and queues, failing dependencies). ${QUERY_HELP}`,
         const next: State = {
           ...state,
           evidence,
+          newest,
+          seriesRead,
           gaps: [...state.gaps, ...gaps],
           metricQueries: [],
           logQueries: [],
@@ -816,7 +871,9 @@ ${QUERY_HELP}`,
               ...base,
               outcome: 'nothing_unusual',
               summary:
-                'Nothing that was looked at changed compared with the time before. The trouble may lie outside this window, or in something that is not measured.',
+                blindFor(state) === null
+                  ? 'Nothing that was looked at changed compared with the time before. The trouble may lie outside this window, or in something that is not measured.'
+                  : 'Measurements stop before the end of the time examined. Nothing changed until then, and what came after was not seen.',
               impact: '',
               causes: [],
               unknowns: state.gaps,

@@ -5,6 +5,7 @@ import {
   CLUSTER_KINDS,
   clusterObjects,
   diagnose,
+  staleness,
   type ClusterKind,
   type Problem,
   type Snapshot,
@@ -98,6 +99,7 @@ const inspectTool = (cluster: Cluster) =>
         unknowns.some((note) => note.includes(LABELS[kind] ?? kind));
       // Without endpoint slices every service would seem to lead nowhere.
       if (isBlind('endpointslices') || isBlind('pods')) snapshot.services = [];
+      unknowns.push(...staleness(snapshot, now));
       const all = diagnose(snapshot, now);
       if (all.length > MAX_PROBLEMS) {
         unknowns.push(`${all.length - MAX_PROBLEMS} less urgent problems are not listed.`);
@@ -238,7 +240,7 @@ export function createDevopsAgent(cluster: Cluster) {
 
   return defineAgent({
     id: 'devops',
-    version: '1',
+    version: '2',
     name: 'DevOps',
     description:
       'Finds out why workloads in your Kubernetes cluster fail, and points out what is dangerous in a Terraform plan. It only reads.',

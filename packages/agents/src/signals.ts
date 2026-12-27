@@ -1,7 +1,7 @@
 /** Arithmetic over metrics and logs. Nothing here knows a vendor or a model. */
 
 export type Point = [seconds: number, value: number];
-export type SeriesState = 'up' | 'down' | 'new' | 'gone' | 'normal';
+export type SeriesState = 'up' | 'down' | 'new' | 'gone' | 'climbing' | 'normal';
 export interface Change {
   state: SeriesState;
   /** When it began to differ, and when it stopped, in seconds. */
@@ -12,7 +12,9 @@ export interface Change {
 }
 
 /** Fewer points in a row than this are noise. */
-const SUSTAINED = 3;
+export const SUSTAINED = 3;
+/** A climb has to go on through this many equal parts of the whole time, before and during. */
+const PARTS = 8;
 
 export function median(values: number[]): number {
   const sorted = [...values].sort((a, b) => a - b);
@@ -80,7 +82,26 @@ export function compare(
   if (to - last[0] > SUSTAINED * step) {
     return { state: 'gone', at: last[0] + step, until: null, before, during: null };
   }
-  return normal;
+  return climb(points) ?? normal;
+}
+
+/**
+ * A slow climb, such as a memory leak, stretches the range that `compare` measures and so hides
+ * itself. What gives it away is that every part of the time lies above the part before.
+ */
+function climb(points: Point[]): Change | null {
+  if (points.length < PARTS * SUSTAINED) return null;
+  const levels = Array.from({ length: PARTS }, (_, index) => {
+    const part = points.slice(
+      Math.floor((index * points.length) / PARTS),
+      Math.floor(((index + 1) * points.length) / PARTS),
+    );
+    return median(part.map(([, value]) => value));
+  });
+  const [first, last] = [levels[0]!, levels.at(-1)!];
+  const isRising = levels.every((level, index) => index === 0 || level > levels[index - 1]!);
+  if (!isRising || last - first <= Math.max(0.2 * Math.abs(first), 1e-9)) return null;
+  return { state: 'climbing', at: points[0]![0], until: null, before: first, during: last };
 }
 
 /** Times at which a start time jumped forward: the process was restarted. */

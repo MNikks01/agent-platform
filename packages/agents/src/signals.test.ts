@@ -52,6 +52,21 @@ describe('comparing a series with its past', () => {
     });
   });
 
+  it('notices a slow climb that began before, but not one that only goes up and down', () => {
+    const leak = series((t) => 100 + t / 4 + 5 * Math.sin(t));
+    expect(compare(leak, window)).toMatchObject({ state: 'climbing', at: 0 });
+    expect(compare(leak, window).during).toBeGreaterThan(350);
+    const wave = series((t) => 100 + 50 * Math.sin(t / 100));
+    expect(compare(wave, window).state).toBe('normal');
+    // Two percent in all this time is not worth a word.
+    expect(
+      compare(
+        series((t) => 1_000 + t / 60),
+        window,
+      ).state,
+    ).toBe('normal');
+  });
+
   it('is not misled by an old spike in the time before', () => {
     const points = series((t) => (t === 300 ? 100_000 : t >= 700 ? 300 : noisy(t)));
     expect(compare(points, window)).toMatchObject({ state: 'up', at: 700 });
