@@ -74,7 +74,7 @@ describe('HTTP foundation', () => {
   it('documents every versioned route', async () => {
     t = await startApp();
     const spec = (await t.app.inject({ url: '/docs/json' })).json<{ paths: object }>();
-    expect(Object.keys(spec.paths)).toHaveLength(23);
+    expect(Object.keys(spec.paths)).toHaveLength(24);
   });
 });
 
