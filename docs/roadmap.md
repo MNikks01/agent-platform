@@ -52,10 +52,13 @@ Each step is usable and tested before the next.
 - [ ] 3.4b The same with a real model: `pnpm eval:security` passes.
 - [ ] 3.4c CloudTrail and GitHub security alerts. Needs an AWS account to be validated.
 - [ ] 3.4d Containment after approval, such as ending a session
-- [ ] 3.5 DevOps
+- [x] 3.5a DevOps for Kubernetes and Terraform plans: read-only adapter, diagnosis, plan review, report view, evaluation set. _Tested with scripted model replies, a real cluster (k3s) and the real Terraform in containers._
+- [ ] 3.5b The same with a real model: `pnpm eval:devops` passes.
+- [ ] 3.5c GitHub Actions: failed workflows and deployments. Shares the GitHub App of 3.2c.
+- [ ] 3.5d Changes after approval, such as restarting a workload
 
 The owner decided on 27 December 2026 to test all agents with real keys together, after everything is
-built. So 2.8, 3.1b, 3.2b, 3.3b and 3.4b stay open until then.
+built. So 2.8, 3.1b, 3.2b, 3.3b, 3.4b and 3.5b stay open until then.
 
 Each needs its workflow, tools, one real integration, evaluation set, interface and stated limits.
 The web shell moves here from Phase 4, because the brief wants each agent finished with its interface.

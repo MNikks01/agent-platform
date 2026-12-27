@@ -17,9 +17,11 @@ export async function guardedRequest(
     signal: AbortSignal;
     headers: Record<string, string>;
     isAllowed: (address: string, port: number) => boolean;
+    /** Trusted instead of the usual certificate authorities. */
+    ca?: string;
   },
 ): Promise<IncomingMessage> {
-  const { signal, headers, isAllowed } = options;
+  const { signal, headers, isAllowed, ca } = options;
   if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.username || url.password) {
     throw refused();
   }
@@ -44,6 +46,7 @@ export async function guardedRequest(
       // No shared agent: a pooled connection would skip the check.
       agent: false,
       lookup: checkedLookup,
+      ...(ca && { ca }),
       signal,
       // Plain bytes only. A compressed answer could unpack to any size.
       headers: { ...headers, 'accept-encoding': 'identity' },

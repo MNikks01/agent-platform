@@ -43,6 +43,13 @@
       "when": 1798333929477,
       "tag": "0005_integrations",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798338828723,
+      "tag": "0006_kubernetes",
+      "breakpoints": true
     }
   ]
 }

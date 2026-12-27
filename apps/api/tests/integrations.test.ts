@@ -131,3 +131,45 @@ it('removes a connection', async () => {
   expect((await owner.call('DELETE', `${path}/prometheus`)).statusCode).toBe(404);
   expect((await owner.call('GET', path)).json()).toEqual({ data: [] });
 });
+
+it('stores a cluster with its certificate, and shows neither', async () => {
+  const save = (certificate: string) =>
+    owner.call('PUT', `${path}/kubernetes`, {
+      url: 'https://127.0.0.1:6443',
+      credential: { type: 'bearer', token: 'cluster-token-1', certificate },
+    });
+  const pem = '-----BEGIN CERTIFICATE-----\nTUlJQg==\n-----END CERTIFICATE-----\n';
+  const saved = await save(pem);
+  expect(saved.statusCode, saved.body).toBe(200);
+  expect(saved.body).not.toMatch(/cluster-token-1|TUlJQg/);
+  expect((await save('')).statusCode).toBe(200);
+  expect((await save('not a certificate')).statusCode).toBe(400);
+});
+
+it('stores a Terraform plan without its values', async () => {
+  const change = {
+    actions: ['update'],
+    before: { password: 'hunter2-old' },
+    after: { password: 'hunter2-new' },
+  };
+  const plan = JSON.stringify({
+    format_version: '1.2',
+    resource_changes: [{ address: 'aws_db_instance.a', type: 'aws_db_instance', change }],
+  });
+  const runs = `/workspaces/${workspaceId}/executions`;
+  const start = (text: string) =>
+    owner.call('POST', runs, { agentId: 'devops', input: { plan: text } });
+  const started = await start(plan);
+  expect(started.statusCode, started.body).toBe(201);
+  expect(started.body).toContain('aws_db_instance.a');
+  const refused = await start('password = hunter2');
+  expect(refused.statusCode).toBe(400);
+  const admin = new pg.Client(inject('adminUrl'));
+  await admin.connect();
+  const { rows } = await admin.query("select * from agent_execution where agent_id = 'devops'");
+  await admin.end();
+  expect(rows).toHaveLength(1);
+  for (const text of [started.body, refused.body, JSON.stringify(rows)]) {
+    expect(text).not.toContain('hunter2');
+  }
+});

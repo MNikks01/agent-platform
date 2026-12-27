@@ -154,7 +154,7 @@ Every agent starts read-only. "First integration" is the one to build and valida
 | --- | --- | --- | --- | --- | --- |
 | **Steps** | scope, plan, search, extract, verify, synthesize | understand, locate, reproduce, plan, edit, test, review | open window, gather signals, correlate, rank causes, report | normalise, correlate, score, build timeline, recommend | discover, collect, diff, diagnose, recommend |
 | **Core record** | Claim, with passage, source and status | Change set, with test results | Finding, with evidence and confidence class | Finding, with severity and confidence kept apart | Finding, with affected resource |
-| **First integration** | One web search API and a guarded fetcher | GitHub App | Prometheus and Loki | Sign-in logs in Loki and the platform's audit log; CloudTrail next | GitHub Actions, then Kubernetes read-only |
+| **First integration** | One web search API and a guarded fetcher | GitHub App | Prometheus and Loki | Sign-in logs in Loki and the platform's audit log; CloudTrail next | Kubernetes read-only and Terraform plans; GitHub Actions next |
 | **Needs approval** | nothing | pushing a branch, opening a pull request | nothing; recommends only | nothing at first; containment later | nothing at first; restart and scale later |
 | **Code, not model, decides** | a quoted passage must occur in the fetched text; a claim without one is unverified | tests pass or fail in the sandbox | time-window alignment; missing sources are shown as unavailable | the severity score | which Terraform plan actions are destructive |
 | **Main danger** | instructions hidden in pages; internal addresses | running hostile repository code | confident but wrong cause | instructions planted in log lines | over-broad credentials |
@@ -267,6 +267,31 @@ for a run that does not exist. An agent names the permission it needs in `readPe
 It cannot see an attack slower than its thresholds, one that began before the earlier period, or the same
 person under two names. It knows no geography.
 
+### DevOps (*built for Kubernetes and Terraform plans, not yet run with a real model*)
+
+`inspect` reads the cluster and `explain` has the model describe what was found. A Terraform plan is rated
+before the first step. Without a problem or a planned change the model is not asked.
+
+Decided in code:
+
+- What is wrong in the cluster: 16 kinds of problem, from what Kubernetes itself reports about pods,
+  workloads, services, autoscalers, volumes, nodes and events. One problem is named once, however many
+  pods have it, and a service without pods is mentioned where its cause is.
+- `broken` means that nothing of a workload serves, `degraded` that something still does.
+- How dangerous a planned change is. Deleting, replacing, and changing permissions or network rules is
+  critical, as the brief classifies them. Removing a safeguard is high.
+
+The adapter can send GET requests to eleven kinds of object and to pod logs, and to nothing else. It never
+asks for secrets or config maps. Of each object only named fields are kept, so values of environment
+variables are dropped. Log lines of failing containers go to the model after a filter for secrets.
+
+Terraform writes secrets into a plan in plain text. A plan loses its values before it is stored: names of
+what changes stay, and a few switches and network ranges that the rating needs.
+
+It cannot see a fault that Kubernetes does not report, such as a wrong answer from a healthy pod. It knows
+the resource types of a plan by name, so an unknown provider's database counts as an ordinary resource,
+though deleting it is still critical.
+
 ## Integrations
 
 - An adapter implements a small interface owned by the agent that uses it, such as `logLines`.
@@ -288,8 +313,8 @@ person under two names. It knows no geography.
 | Integration | The real API against real Postgres and Redis containers | built |
 | Isolation | Every route tried by a stranger; policies tested with the API's checks bypassed; a catalogue check that fails for any unprotected new table | built |
 | Runtime | Real Postgres, Redis and worker processes: limits, approvals, races, killed and stalled workers | built |
-| Workflow | Each agent against scripted model replies; Software Engineering with real git and commands, Incident Response and Security Analyst with real Prometheus and Loki, in containers | built for all four agents |
-| Evaluation | Golden sets per agent, run when a prompt, model or tool changes. Code graders first, a model as judge only in addition | built for all four agents; not run yet, needs a key |
+| Workflow | Each agent against scripted model replies; Software Engineering with real git and commands, Incident Response and Security Analyst with real Prometheus and Loki, DevOps with a real Kubernetes and Terraform, in containers | built for all five agents |
+| Evaluation | Golden sets per agent, run when a prompt, model or tool changes. Code graders first, a model as judge only in addition | built for all five agents; not run yet, needs a key |
 | End to end | Playwright and axe against the production images, desktop and phone | built |
 | Load and failure | k6 against the brief's targets | Phase 5; no performance figure is claimed before then |
 

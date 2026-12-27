@@ -1,4 +1,5 @@
 import type {
+  DevopsReport,
   EngineeringReport,
   IncidentEvidence,
   IncidentReport,
@@ -430,4 +431,94 @@ test('a security report keeps severity apart from evidence and quotes hostile te
   await page.getByText('Evidence (1 of 41)').click();
   await expect(page.getByRole('region', { name: 'Evidence of finding 1' })).toContainText(hostile);
   await inspect(page, 'security');
+});
+
+test('a DevOps report shows problems with their evidence, and a dangerous plan', async ({
+  page,
+}) => {
+  await signIn(page, await signUp(page, 'Dee'));
+  await newWorkspace(page);
+  await startRun(page, 'ok');
+  await expect(page.getByText('Finished').first()).toBeVisible();
+  const hostile = '<img src=x onerror=alert(1)> DATABASE_URL is not set';
+  const report: DevopsReport = {
+    request: 'Our last deployment failed. Why?',
+    summary: 'The new version of api stops at once because a setting is missing.',
+    cluster: {
+      namespace: 'shop',
+      checkedAt: '2026-01-01T12:00:00.000Z',
+      workloads: 4,
+      pods: 9,
+      problems: [
+        {
+          id: 'p1',
+          kind: 'crashing',
+          level: 'degraded',
+          title: 'A container keeps stopping',
+          resource: 'Deployment shop/api',
+          facts: [
+            'Container api: stopped with exit code 1, started again 6 times',
+            '2 other pods of it still serve',
+          ],
+          log: { container: 'api-7f96b575b8-ksk4z/api', lines: ['starting', hostile] },
+          likelyCause: 'The program needs DATABASE_URL, and the new version does not set it.',
+          fix: ['Go back: kubectl rollout undo deployment/api -n shop', 'Add the setting.'],
+          confirm: 'Compare the environment of the old and the new ReplicaSet.',
+        },
+        {
+          id: 'p2',
+          kind: 'no_memory_limit',
+          level: 'advice',
+          title: 'Containers have no memory limit',
+          resource: '1 workload',
+          facts: ['One of them can use up the memory of its node', 'Deployment shop/worker'],
+          log: null,
+          likelyCause: '',
+          fix: [],
+          confirm: '',
+        },
+      ],
+    },
+    plan: {
+      counts: { create: 1, update: 1, delete: 0, replace: 1, forget: 0 },
+      changes: [
+        {
+          address: 'module.data.aws_db_instance.main',
+          action: 'replace',
+          level: 'critical',
+          risks: [
+            'It is deleted and created again, because of engine.',
+            'It holds data or keys, which may be lost with it.',
+          ],
+          changed: [],
+        },
+        {
+          address: 'aws_instance.web',
+          action: 'update',
+          level: 'ordinary',
+          risks: [],
+          changed: ['tags'],
+        },
+        {
+          address: 'aws_instance.new',
+          action: 'create',
+          level: 'ordinary',
+          risks: [],
+          changed: [],
+        },
+      ],
+      left: 0,
+      drift: [{ address: 'aws_s3_bucket.logs', changed: ['tags'] }],
+      advice: ['Take a snapshot of the database first.'],
+    },
+    unknowns: ['Pipelines were not looked at.'],
+    followUps: ['Check settings before a rollout.'],
+  };
+  await showInstead(page, 'devops', report);
+  await page.reload();
+  await expect(page.getByText('A container keeps stopping')).toBeVisible();
+  await expect(page.getByText('1 of 3 planned changes is critical.')).toBeVisible();
+  await page.getByText('Last log lines').click();
+  await expect(page.getByRole('region', { name: /Log of api/ })).toContainText(hostile);
+  await inspect(page, 'devops');
 });

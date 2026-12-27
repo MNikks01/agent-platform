@@ -2,6 +2,7 @@ import { defineConfig } from 'vitest/config';
 
 const CONTAINER_TESTS = [
   'apps/worker/tests/engineering.test.ts',
+  'apps/worker/tests/devops.test.ts',
   'apps/worker/tests/incident.test.ts',
   'apps/worker/tests/security.test.ts',
 ];

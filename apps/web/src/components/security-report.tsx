@@ -4,7 +4,7 @@ import type {
   SecurityReport as Report,
 } from '@platform/contracts';
 import { timeOf, when } from '../lib/format.ts';
-import { Bullets } from './ui.tsx';
+import { Bullets, Steps } from './ui.tsx';
 
 const SEVERITY: Record<SecurityIncident['severity'], string> = {
   critical: 'Critical',
@@ -137,20 +137,6 @@ function Names({ title, names }: { title: string; names: string[] }) {
       <span className="font-semibold">{title}: </span>
       {names.join(', ')}
     </p>
-  );
-}
-
-function Steps({ title, items }: { title: string; items: string[] }) {
-  if (!items.length) return null;
-  return (
-    <div>
-      <h4 className="mb-1 font-semibold">{title}</h4>
-      <ol className="list-decimal space-y-1 pl-5">
-        {items.map((item, index) => (
-          <li key={index}>{item}</li>
-        ))}
-      </ol>
-    </div>
   );
 }
 

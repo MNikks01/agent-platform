@@ -124,6 +124,20 @@ export function Bullets({ title, items }: { title: string; items: string[] }) {
   );
 }
 
+export function Steps({ title, items }: { title: string; items: string[] }) {
+  if (!items.length) return null;
+  return (
+    <div>
+      <h4 className="mb-1 font-semibold">{title}</h4>
+      <ol className="list-decimal space-y-1 pl-5">
+        {items.map((item, index) => (
+          <li key={index}>{item}</li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
 /** The browser's own dialog: it traps focus, closes on Escape and gives focus back. */
 export function Confirm({
   title,

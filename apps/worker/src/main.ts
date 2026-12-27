@@ -2,6 +2,7 @@ import { createAgents } from '@platform/agents';
 import { createDatabase, withContext } from '@platform/database';
 import {
   createAuditSource,
+  createCluster,
   createMonitoring,
   createSecretBox,
   loadConnections,
@@ -33,14 +34,16 @@ const database = createDatabase({
 });
 const box = createSecretBox(config.ENCRYPTION_KEYS);
 const providers = configuredProviders(config);
+const systems: Parameters<typeof createMonitoring>[0] = {
+  connections: (context) =>
+    withContext(database.db, context, (tx) => loadConnections(tx, box, context.workspaceId)),
+  isInternal: parseNetworks(config.INTEGRATION_NETWORKS),
+};
 const agents = createAgents({
   readPage: createPageReader(),
   audit: createAuditSource(database.db),
-  monitoring: createMonitoring({
-    connections: (context) =>
-      withContext(database.db, context, (tx) => loadConnections(tx, box, context.workspaceId)),
-    isInternal: parseNetworks(config.INTEGRATION_NETWORKS),
-  }),
+  monitoring: createMonitoring(systems),
+  cluster: createCluster(systems),
   ...(config.TAVILY_API_KEY && { search: createTavilySearch(config.TAVILY_API_KEY) }),
   ...(config.E2B_API_KEY && { sandbox: createE2bSandbox(config.E2B_API_KEY) }),
 });

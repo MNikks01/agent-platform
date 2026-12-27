@@ -3,7 +3,7 @@ import type { LogQuery, MetricQuery, Monitoring, Point, Span } from '@platform/a
 import type { IntegrationKind } from '@platform/contracts';
 import { z } from 'zod';
 import type { Connection, Connections } from './connections.ts';
-import { readSystem } from './http.ts';
+import { readJson, readSystem } from './http.ts';
 
 const MAX_NAMES = 4_000;
 const MAX_SERIES = 200;
@@ -80,6 +80,12 @@ export async function checkConnection(options: {
   isInternal: (address: string) => boolean;
   signal: AbortSignal;
 }): Promise<void> {
+  if (options.kind === 'kubernetes') {
+    // Every signed-in account may ask this, whatever else it may read.
+    const path = '/apis/apps/v1';
+    await readJson({ ...options, path, parameters: {} }, z.object({ kind: z.string() }));
+    return;
+  }
   const now = Math.floor(Date.now() / 1000);
   const [path, parameters] =
     options.kind === 'prometheus'

@@ -1,5 +1,6 @@
 import { createRegistry, ToolError } from '@platform/agent-runtime';
 import { diagnosticAgent } from './diagnostic.ts';
+import { createDevopsAgent, type Cluster } from './devops.ts';
 import { createEngineeringAgent } from './engineering.ts';
 import { createIncidentAgent, type Monitoring } from './incident.ts';
 import { createSecurityAgent, type AuditSource } from './security.ts';
@@ -35,6 +36,10 @@ const monitoringNotConfigured: Monitoring = {
 const auditNotConfigured: AuditSource = () =>
   Promise.reject(new ToolError('NOT_CONFIGURED', 'No audit log is set up here'));
 
+const noCluster = () =>
+  Promise.reject(new ToolError('NOT_CONFIGURED', 'No cluster adapter is set up here'));
+const clusterNotConfigured: Cluster = { connected: noCluster, list: noCluster, log: noCluster };
+
 /**
  * Every agent this installation offers. The API only lists them. The worker runs them and passes
  * the adapters it has credentials for; a tool without its adapter fails and says so.
@@ -43,11 +48,13 @@ export const createAgents = ({
   sandbox = sandboxNotConfigured,
   monitoring = monitoringNotConfigured,
   audit = auditNotConfigured,
+  cluster = clusterNotConfigured,
   ...research
 }: Partial<ResearchAdapters> & {
   sandbox?: SandboxAdapter;
   monitoring?: Monitoring;
   audit?: AuditSource;
+  cluster?: Cluster;
 } = {}) =>
   createRegistry([
     diagnosticAgent,
@@ -55,9 +62,11 @@ export const createAgents = ({
     createEngineeringAgent(sandbox),
     createIncidentAgent(monitoring),
     createSecurityAgent({ monitoring, audit }),
+    createDevopsAgent(cluster),
   ]);
 
 export {
+  createDevopsAgent,
   createSecurityAgent,
   createIncidentAgent,
   createEngineeringAgent,
@@ -67,6 +76,8 @@ export {
 export type { Page, ResearchAdapters, SearchResult } from './research.ts';
 export type { SandboxAdapter } from './repository.ts';
 export type { LogQuery, MetricQuery, Monitoring, MonitoringContext, Span } from './incident.ts';
+export type { Cluster } from './devops.ts';
+export type { ClusterKind } from './cluster.ts';
 export type { Point } from './signals.ts';
 export type { AuditSource } from './security.ts';
 export type { AuditRecord } from './security-events.ts';

@@ -13,7 +13,11 @@ const RETRY_AFTER_MS = 500;
 const FAILURES_TO_OPEN = 5;
 const OPEN_MS = 30_000;
 
-const NAMES: Record<IntegrationKind, string> = { prometheus: 'Prometheus', loki: 'Loki' };
+const NAMES: Record<IntegrationKind, string> = {
+  prometheus: 'Prometheus',
+  loki: 'Loki',
+  kubernetes: 'Kubernetes',
+};
 
 /** Kept in memory, so each process finds out for itself. */
 const breakers = new Map<string, { failures: number; openUntil: number }>();
@@ -47,14 +51,10 @@ const envelope = z.object({ status: z.literal('success'), data: z.unknown() });
 class PassingError extends ToolError {}
 
 /**
- * Sends one read to a workspace's own system and returns the `data` of its answer. Prometheus and
- * Loki wrap answers the same way. Every failure is a ToolError that never quotes the credential or
- * the answer.
+ * Sends one read to a workspace's own system. Every failure is a ToolError that never quotes the
+ * credential or the answer.
  */
-export async function readSystem<T extends z.ZodType>(
-  request: SystemRequest,
-  data: T,
-): Promise<z.output<T>> {
+export async function readBytes(request: SystemRequest): Promise<Buffer> {
   const { kind, workspaceId, connection, signal } = request;
   const name = NAMES[kind];
   const key = JSON.stringify([workspaceId, kind, connection.url]);
@@ -81,15 +81,33 @@ export async function readSystem<T extends z.ZodType>(
     }
   };
   // These are reads, so asking again is safe.
-  const body = await attempt().catch(async (error: unknown) => {
+  return attempt().catch(async (error: unknown) => {
     if (!(error instanceof PassingError) || isOpen()) throw error;
     await delay(RETRY_AFTER_MS * (1 + Math.random()), undefined, { signal });
     return attempt();
   });
-  const answer = envelope.safeParse(parseJson(body));
-  const parsed = data.safeParse(answer.data?.data);
-  if (!answer.success || !parsed.success) {
-    throw new ToolError('ANSWER_UNKNOWN', `${name} answered in an unknown form`);
+}
+
+export async function readJson<T extends z.ZodType>(
+  request: SystemRequest,
+  schema: T,
+): Promise<z.output<T>> {
+  const parsed = schema.safeParse(parseJson(await readBytes(request)));
+  if (!parsed.success) {
+    throw new ToolError('ANSWER_UNKNOWN', `${NAMES[request.kind]} answered in an unknown form`);
+  }
+  return parsed.data;
+}
+
+/** The `data` of an answer. Prometheus and Loki wrap answers the same way. */
+export async function readSystem<T extends z.ZodType>(
+  request: SystemRequest,
+  data: T,
+): Promise<z.output<T>> {
+  const answer = await readJson(request, envelope);
+  const parsed = data.safeParse(answer.data);
+  if (!parsed.success) {
+    throw new ToolError('ANSWER_UNKNOWN', `${NAMES[request.kind]} answered in an unknown form`);
   }
   return parsed.data;
 }
@@ -103,8 +121,15 @@ function parseJson(body: Buffer): unknown {
   }
 }
 
+const isCertificateProblem = (cause: unknown) =>
+  cause instanceof Error &&
+  'code' in cause &&
+  /CERT|SELF_SIGNED|UNABLE_TO|ERR_OSSL/.test(String(cause.code));
+
 async function send(request: SystemRequest, name: string): Promise<Buffer> {
   const { connection, path, parameters, isInternal } = request;
+  const { credential } = connection;
+  const certificate = credential.type === 'bearer' ? credential.certificate : undefined;
   const url = new URL(`${connection.url}${path}`);
   url.search = new URLSearchParams(parameters).toString();
   // Over plain http anyone on the way could read the credential, so it stays on internal networks.
@@ -113,12 +138,17 @@ async function send(request: SystemRequest, name: string): Promise<Buffer> {
   try {
     const response = await guardedRequest(url, {
       signal,
-      headers: { accept: 'application/json', ...authorization(connection.credential) },
+      ...(certificate && { ca: certificate }),
+      headers: { accept: 'application/json, */*', ...authorization(connection.credential) },
       isAllowed: (address) => isInternal(address) || (mayBePublic && isPublicAddress(address)),
     });
     const status = response.statusCode ?? 0;
     if (status === 200) return await readBody(response, MAX_BYTES);
     response.destroy();
+    // Kubernetes knows who asks, and says for each kind of object whether they may read it.
+    if (status === 403 && request.kind === 'kubernetes') {
+      throw new ToolError('NOT_PERMITTED', 'the account in use may not read this');
+    }
     if (status === 401 || status === 403) {
       throw new ToolError('SIGN_IN_REJECTED', `${name} rejected the sign-in details`);
     }
@@ -138,6 +168,13 @@ async function send(request: SystemRequest, name: string): Promise<Buffer> {
         throw new ToolError(
           'ADDRESS_REFUSED',
           `the address of ${name} is not allowed: it is internal, or it would carry sign-in details without https`,
+        );
+      }
+      if (error.code === 'UNREACHABLE' && isCertificateProblem(error.cause)) {
+        throw new ToolError(
+          'CERTIFICATE_REJECTED',
+          `the certificate of ${name} is not trusted, or it is for another name`,
+          { cause: error.cause },
         );
       }
       if (error.code === 'UNREACHABLE') {
