@@ -2,9 +2,10 @@
 
 A platform for running AI agents on engineering work, with tenant isolation, audit and human
 approval underneath. **Today it contains the foundation (accounts, workspaces, roles, audit), the
-runtime that executes agents safely, a web app, and the first two agents, Deep
-Research and Software Engineering. Neither has been run against a real model yet, nor against the real
-search and sandbox services.**
+runtime that executes agents safely, a web app, and five agents: Deep Research, Software Engineering,
+Incident Response, Security Analyst and DevOps. It is not ready for production.** Deep Research, Security
+Analyst and DevOps have been evaluated with one free model. The other two have only run with scripted
+replies. [docs/verification](docs/verification) lists what is proven and what is missing.
 [docs/roadmap.md](docs/roadmap.md) tracks what exists and what is next.
 
 ## Run it
@@ -46,8 +47,8 @@ Open http://localhost:3100, sign up, follow the link in Mailpit, create a worksp
   services. Without a key a run stops and says which service is missing.
 
 - **Software Engineering** fixes a bug in a public GitHub repository and returns a tested patch. It
-  pushes nothing. It needs a model key and `E2B_API_KEY`; [E2B](https://e2b.dev) has a free plan,
-  but asks some accounts for 5 dollars once. The task and parts of the code are sent to the model provider, and the code runs at E2B.
+  pushes nothing. The report points out removed tests and new packages. It needs a model key and `E2B_API_KEY`; [E2B](https://e2b.dev) has a free plan,
+  but asks some accounts for 5 dollars once. The task and parts of the code are sent to the model provider, without what looks like a secret, and the code runs at E2B.
 
 - **Incident Response** investigates what went wrong from your Prometheus metrics and Loki logs. It only
   reads. It needs a model key, and an owner or admin connects the two systems under Settings. Your
