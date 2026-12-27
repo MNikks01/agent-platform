@@ -1,18 +1,22 @@
 import type {
   agentSummary,
   approval,
+  auditEntry,
   execution,
   executionDetail,
   integration,
   integrationCheck,
   invitation,
   member,
+  usageSummary,
   workspace,
 } from '@platform/contracts';
 import type { z } from 'zod';
 
 export type Agent = z.infer<typeof agentSummary>;
 export type Approval = z.infer<typeof approval>;
+export type AuditEntry = z.infer<typeof auditEntry>;
+export type UsageSummary = z.infer<typeof usageSummary>;
 export type Execution = z.infer<typeof execution>;
 export type ExecutionDetail = z.infer<typeof executionDetail>;
 export type Integration = z.infer<typeof integration>;

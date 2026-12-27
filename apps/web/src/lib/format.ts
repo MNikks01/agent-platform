@@ -37,6 +37,17 @@ export const when = (iso: string) => dateTime.format(new Date(iso));
 const clock = new Intl.DateTimeFormat(undefined, { timeStyle: 'medium' });
 export const timeOf = (iso: string) => clock.format(new Date(iso));
 
+const date = new Intl.DateTimeFormat(undefined, {
+  day: 'numeric',
+  month: 'short',
+  timeZone: 'UTC',
+});
+/** For a day such as 2026-01-31, which stays that day wherever the reader is. */
+export const dayLabel = (day: string) => date.format(new Date(day));
+
+export const counted = (count: number, one: string, many = `${one}s`) =>
+  `${count.toLocaleString()} ${count === 1 ? one : many}`;
+
 export const dollars = (value: number | null) =>
   value === null ? 'Cost unknown' : `$${value.toFixed(value !== 0 && value < 0.01 ? 4 : 2)}`;
 

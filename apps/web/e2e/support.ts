@@ -88,7 +88,7 @@ export async function newWorkspace(page: Page, name = 'Acme') {
 export async function startRun(page: Page, scenario: string, fields: Record<string, string> = {}) {
   await page.getByRole('link', { name: 'Runs', exact: true }).click();
   await page.getByRole('link', { name: 'Start a run' }).click();
-  await page.getByLabel('Agent').selectOption('Diagnostic');
+  await page.getByLabel('Agent', { exact: true }).selectOption('Diagnostic');
   await page.getByLabel('What to check').selectOption(scenario);
   for (const [label, value] of Object.entries(fields)) await page.getByLabel(label).fill(value);
   await page.getByRole('button', { name: 'Start run' }).click();

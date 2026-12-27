@@ -47,6 +47,16 @@ why each gives equal safety for less work. Any of them can be reversed; the last
 - **Cloud costs.** See the proposal below.
 - **Changing anything.** The brief wants read-only access first.
 
+## Left out of the interface
+
+- **Evaluations.** No evaluation has run with a real model, so the screen would be empty. It follows the
+  first real results (4b).
+- **Knowledge.** No agent has a knowledge base. A screen for one would only look functional.
+- **Health of connected systems.** The overview says what is connected, not whether it answers: nothing
+  watches that all the time. Settings can check it on demand.
+- **Motion library and toasts.** A few lines of CSS do what is needed, and messages appear where the
+  action was.
+
 ## Decided by the owner
 
 - **Managed sandbox for generated code** (26 December 2026), on a free plan while in development, with a

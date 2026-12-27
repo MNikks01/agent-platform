@@ -166,4 +166,28 @@ export const usageSummary = z.object({
       estimatedCostUsd: z.number().nullable(),
     }),
   ),
+  agents: z.array(
+    z.object({
+      /** Null adds up the agents whose runs the reader may not see. */
+      agentId: z.string().nullable(),
+      runs: z.number(),
+      completed: z.number(),
+      failed: z.number(),
+      tokens: z.number(),
+      estimatedCostUsd: z.number().nullable(),
+      lastRunAt: timestamp,
+    }),
+  ),
+  /** Every day of the period, in UTC, also those without a run. */
+  days: z.array(
+    z.object({
+      day: z.iso.date(),
+      runs: z.number(),
+      failed: z.number(),
+      /** Calls whose price is not known are left out. */
+      estimatedCostUsd: z.number(),
+    }),
+  ),
+  /** What counts against the monthly budget. */
+  spentThisMonthUsd: z.number(),
 });

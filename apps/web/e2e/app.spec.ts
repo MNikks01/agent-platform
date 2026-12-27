@@ -92,7 +92,8 @@ test('an invited viewer can watch but not act, and loses access when removed', a
   await expect(guest).toHaveURL(/\/sign-in\?next=%2Finvitations%2Faccept/);
   await signIn(guest, guestEmail);
   await guest.getByRole('button', { name: 'Accept invitation' }).click();
-  await expect(guest.getByRole('heading', { name: 'Runs' })).toBeVisible();
+  await expect(guest.getByRole('heading', { name: 'Overview' })).toBeVisible();
+  await expect(guest.getByRole('link', { name: 'Audit log' })).toHaveCount(0);
   await expect(guest.getByRole('link', { name: 'Start a run' })).toHaveCount(0);
   await guest.goto(runUrl);
   await expect(guest.getByText('An owner or admin has to decide.')).toBeVisible();
@@ -155,7 +156,7 @@ test('settings save, and a forgotten password can be replaced', async ({ page })
   await page.getByRole('button', { name: 'Save password' }).click();
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
   await signIn(page, email, `${PASSWORD}-new`);
-  await expect(page.getByRole('heading', { name: 'Runs' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
 });
 
 test('a research report links every statement to its evidence', async ({ page }) => {
@@ -521,4 +522,68 @@ test('a DevOps report shows problems with their evidence, and a dangerous plan',
   await page.getByText('Last log lines').click();
   await expect(page.getByRole('region', { name: /Log of api/ })).toContainText(hostile);
   await inspect(page, 'devops');
+});
+
+test('the overview, usage, agent and audit screens show what really happened', async ({ page }) => {
+  await signIn(page, await signUp(page, 'Uma'));
+  await newWorkspace(page);
+  await startRun(page, 'ok');
+  await expect(page.getByText('Finished').first()).toBeVisible();
+  await startRun(page, 'loop');
+  await expect(page.getByText('Reached the limit of 12 steps').first()).toBeVisible();
+  await startRun(page, 'approval');
+  await expect(page.getByText('Waiting for approval')).toBeVisible();
+
+  await page.getByRole('link', { name: 'Overview' }).click();
+  await expect(page.getByText('1 request waits for a decision.')).toBeVisible();
+  await expect(page.getByRole('row', { name: /^Diagnostic 3 1 / })).toBeVisible();
+  await expect(page.getByText('$0.00 of $')).toBeVisible();
+  await page.getByText('Show as a table').click();
+  await expect(page.getByRole('cell', { name: '3 runs, 1 failed' })).toBeVisible();
+  await inspect(page, 'overview');
+
+  await page.getByRole('link', { name: 'Runs', exact: true }).click();
+  await page.getByLabel('Show status').selectOption('Finished');
+  await expect(page.getByRole('row')).toHaveCount(2);
+  await page.reload();
+  await expect(page.getByLabel('Show status')).toHaveValue('COMPLETED');
+  await expect(page.getByRole('row')).toHaveCount(2);
+  await page.getByLabel('Show runs of').selectOption('DevOps');
+  await expect(page.getByText('No run matches.')).toBeVisible();
+
+  await page.getByRole('link', { name: 'Usage' }).click();
+  await expect(page.getByRole('row', { name: /^Diagnostic 3 1 1 0 / })).toBeVisible();
+  await expect(page.getByText('No model was asked in this period.')).toBeVisible();
+  await inspect(page, 'usage');
+
+  await page.getByRole('link', { name: 'Audit log' }).click();
+  await expect(page.getByRole('row', { name: /Uma Started a run/ })).toHaveCount(3);
+  await expect(page.getByRole('row', { name: /Uma Created the workspace/ })).toBeVisible();
+  await inspect(page, 'audit');
+
+  await page.getByRole('link', { name: 'Agents', exact: true }).click();
+  await inspect(page, 'agents');
+  await page.getByRole('link', { name: 'DevOps' }).click();
+  await expect(page.getByText('It has not run here yet.')).toBeVisible();
+  await inspect(page, 'agent');
+  await page.getByRole('link', { name: 'Agents', exact: true }).click();
+  await page.getByRole('link', { name: 'Diagnostic' }).click();
+  await page.getByLabel('What to check').selectOption('ok');
+  await page.getByRole('button', { name: 'Start run' }).click();
+  await expect(page.getByRole('heading', { name: 'What happened' })).toBeVisible();
+});
+
+test('every section can be reached with the keyboard alone', async ({ page }) => {
+  await signIn(page, await signUp(page, 'Kay'));
+  await newWorkspace(page);
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('link', { name: 'Skip to content' })).toBeFocused();
+  const sections = ['Overview', 'Agents', 'Runs', 'Approvals', 'Usage', 'Audit log', 'Members'];
+  await page.getByLabel('Workspace', { exact: true }).first().focus();
+  for (const name of sections) {
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('link', { name, exact: true })).toBeFocused();
+  }
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Members' })).toBeVisible();
 });

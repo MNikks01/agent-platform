@@ -7,7 +7,7 @@ import {
   type Database,
   type Transaction,
 } from '@platform/database';
-import { desc, lt } from 'drizzle-orm';
+import { desc, eq, getTableColumns, lt } from 'drizzle-orm';
 import type { FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { actorOf, tenantOf } from '../common/access.ts';
@@ -36,11 +36,12 @@ export const auditRoutes =
       },
       async (request) => {
         const { cursor, limit } = request.query;
-        const { auditLog } = schema;
+        const { auditLog, user } = schema;
         const rows = await withContext(db, tenantOf(request), (tx) =>
           tx
-            .select()
+            .select({ ...getTableColumns(auditLog), actorName: user.name })
             .from(auditLog)
+            .innerJoin(user, eq(user.id, auditLog.actorUserId))
             .where(cursor ? lt(auditLog.id, cursor) : undefined)
             .orderBy(desc(auditLog.id))
             .limit(limit + 1),

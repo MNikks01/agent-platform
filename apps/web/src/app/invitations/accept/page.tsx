@@ -28,7 +28,7 @@ export default function AcceptInvitation() {
       });
       sessionStorage.removeItem(KEY);
       await cache.invalidateQueries({ queryKey: ['workspaces'] });
-      router.replace(`/w/${workspace}/runs`);
+      router.replace(`/w/${workspace}`);
     },
   });
   if (link === undefined) return null;

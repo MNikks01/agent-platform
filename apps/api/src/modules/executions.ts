@@ -24,9 +24,23 @@ import {
   workspaceParams,
 } from '@platform/contracts';
 import { schema, withContext, type Database, type Transaction } from '@platform/database';
-import { and, asc, count, desc, eq, gte, inArray, lt, notInArray, sql, sum } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  gte,
+  inArray,
+  lt,
+  max,
+  notInArray,
+  sql,
+  sum,
+} from 'drizzle-orm';
 import type { FastifyBaseLogger, FastifyRequest } from 'fastify';
-import type { Role } from '@platform/contracts';
+import type { ExecutionStatus, Role } from '@platform/contracts';
+import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { tenantOf } from '../common/access.ts';
@@ -182,12 +196,15 @@ export const executionRoutes =
         schema: {
           tags: ['Executions'],
           params: workspaceParams,
-          querystring: pageQuery.extend({ status: z.enum(EXECUTION_STATUSES).optional() }),
+          querystring: pageQuery.extend({
+            status: z.enum(EXECUTION_STATUSES).optional(),
+            agentId: z.string().max(100).optional(),
+          }),
           response: { 200: pageOf(executionSchema) },
         },
       },
       async (request) => {
-        const { cursor, limit, status } = request.query;
+        const { cursor, limit, status, agentId } = request.query;
         return withContext(db, tenantOf(request), async (tx) => {
           const rows = await tx
             .select()
@@ -196,6 +213,7 @@ export const executionRoutes =
               and(
                 visibleTo(agents, tenantOf(request).role),
                 status ? eq(agentExecution.status, status) : undefined,
+                agentId ? eq(agentExecution.agentId, agentId) : undefined,
                 cursor ? lt(agentExecution.id, cursor) : undefined,
               ),
             )
@@ -289,13 +307,28 @@ export const executionRoutes =
         },
       },
       async (request) => {
-        const since = new Date(Date.now() - request.query.days * 24 * 60 * 60 * 1000);
-        return withContext(db, tenantOf(request), async (tx) => {
+        const DAY_MS = 24 * 60 * 60 * 1000;
+        const { days } = request.query;
+        const today = Date.parse(new Date().toISOString().slice(0, 10));
+        const since = new Date(today - (days - 1) * DAY_MS);
+        const tenant = tenantOf(request);
+        const hidden = hiddenFrom(agents, tenant.role);
+        return withContext(db, tenant, async (tx) => {
+          const dayOf = (column: AnyPgColumn) =>
+            sql<string>`to_char(${column} at time zone 'UTC', 'YYYY-MM-DD')`;
           const runs = await tx
-            .select({ status: agentExecution.status, total: count() })
+            .select({
+              agentId: agentExecution.agentId,
+              status: agentExecution.status,
+              day: dayOf(agentExecution.createdAt),
+              total: count(),
+              tokens: sum(agentExecution.tokensUsed).mapWith(Number),
+              last: max(agentExecution.createdAt),
+            })
             .from(agentExecution)
             .where(gte(agentExecution.createdAt, since))
-            .groupBy(agentExecution.status);
+            // By position: the same expression written twice would carry two different parameters.
+            .groupBy(sql`1, 2, 3`);
           const models = await tx
             .select({
               model: usageRecord.model,
@@ -308,14 +341,64 @@ export const executionRoutes =
             .where(gte(usageRecord.createdAt, since))
             .groupBy(usageRecord.model)
             .orderBy(asc(usageRecord.model));
-          const totalOf = new Map(runs.map((row) => [row.status, row.total]));
+          const costs = await tx
+            .select({
+              agentId: agentExecution.agentId,
+              day: dayOf(usageRecord.createdAt),
+              known: sum(usageRecord.costMicroUsd).mapWith(Number),
+              isComplete: sql<boolean>`bool_and(${usageRecord.costMicroUsd} is not null)`,
+            })
+            .from(usageRecord)
+            .innerJoin(agentExecution, eq(agentExecution.id, usageRecord.executionId))
+            .where(gte(usageRecord.createdAt, since))
+            .groupBy(sql`1, 2`);
+          const [month] = await tx
+            .select({ spent: sum(usageRecord.costMicroUsd).mapWith(Number) })
+            .from(usageRecord)
+            .where(gte(usageRecord.createdAt, sql`date_trunc('month', now(), 'UTC')`));
+
+          const total = (rows: { total: number }[]) =>
+            rows.reduce((all, row) => all + row.total, 0);
+          const dollars = (rows: { known: number | null }[]) =>
+            rows.reduce((all, row) => all + (row.known ?? 0), 0) / 1_000_000;
+          const isFailed = ({ status }: { status: ExecutionStatus }) =>
+            status === 'FAILED' || status === 'TIMED_OUT';
+          const shown = (agentId: string) => (hidden.includes(agentId) ? null : agentId);
+          const byAgent = [...new Set(runs.map((row) => shown(row.agentId)))].map((agentId) => {
+            const own = runs.filter((row) => shown(row.agentId) === agentId);
+            const spent = costs.filter((row) => shown(row.agentId) === agentId);
+            return {
+              agentId,
+              runs: total(own),
+              completed: total(own.filter(({ status }) => status === 'COMPLETED')),
+              failed: total(own.filter(isFailed)),
+              tokens: own.reduce((all, row) => all + row.tokens, 0),
+              estimatedCostUsd: spent.every((row) => row.isComplete) ? dollars(spent) : null,
+              lastRunAt: new Date(Math.max(...own.map(({ last }) => Number(last)))).toISOString(),
+            };
+          });
           return {
             data: {
               since: since.toISOString(),
               executions: Object.fromEntries(
-                EXECUTION_STATUSES.map((status) => [status, totalOf.get(status) ?? 0]),
-              ) as Record<(typeof EXECUTION_STATUSES)[number], number>,
+                EXECUTION_STATUSES.map((status) => [
+                  status,
+                  total(runs.filter((row) => row.status === status)),
+                ]),
+              ) as Record<ExecutionStatus, number>,
               models: models.map((row) => ({ ...row, estimatedCostUsd: toNumber(row.cost) })),
+              agents: byAgent.sort((a, b) => b.runs - a.runs),
+              days: Array.from({ length: days }, (_, index) => {
+                const day = new Date(since.getTime() + index * DAY_MS).toISOString().slice(0, 10);
+                const own = runs.filter((row) => row.day === day);
+                return {
+                  day,
+                  runs: total(own),
+                  failed: total(own.filter(isFailed)),
+                  estimatedCostUsd: dollars(costs.filter((row) => row.day === day)),
+                };
+              }),
+              spentThisMonthUsd: (month?.spent ?? 0) / 1_000_000,
             },
           };
         });

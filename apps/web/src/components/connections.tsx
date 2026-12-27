@@ -1,10 +1,10 @@
 'use client';
 import type { IntegrationKind } from '@platform/contracts';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api, type Integration, type IntegrationCheck } from '../lib/api.ts';
 import { when } from '../lib/format.ts';
-import { useCan, useWorkspaceId } from '../lib/queries.ts';
+import { useCan, useIntegrations, useWorkspaceId } from '../lib/queries.ts';
 import { Button, Confirm, controlClass, Failure, Field, Loading } from './ui.tsx';
 
 const SYSTEMS: Record<IntegrationKind, { name: string; what: string; example: string }> = {
@@ -23,11 +23,7 @@ const SIGN_IN: Record<Integration['credentialType'], string> = {
 };
 
 export function Connections() {
-  const id = useWorkspaceId();
-  const { data, error } = useQuery({
-    queryKey: ['integrations', id],
-    queryFn: () => api<{ data: Integration[] }>('GET', `/workspaces/${id}/integrations`),
-  });
+  const { data, error } = useIntegrations();
   return (
     <section aria-labelledby="connections" className="max-w-lg space-y-8">
       <div className="space-y-2">
@@ -41,7 +37,7 @@ export function Connections() {
       {!data && !error && <Loading />}
       {data &&
         (Object.keys(SYSTEMS) as IntegrationKind[]).map((kind) => (
-          <System key={kind} kind={kind} current={data.data.find((item) => item.kind === kind)} />
+          <System key={kind} kind={kind} current={data.find((item) => item.kind === kind)} />
         ))}
     </section>
   );

@@ -110,6 +110,41 @@ export const Json = ({ value, label }: { value: unknown; label: string }) => (
   </pre>
 );
 
+/** Scrolls sideways on its own when the screen is narrow. */
+export const Table = ({
+  label,
+  headings,
+  narrow = false,
+  children,
+}: {
+  label: string;
+  headings: string[];
+  narrow?: boolean;
+  children: ReactNode;
+}) => (
+  <div className="overflow-x-auto" tabIndex={0} role="group" aria-label={label}>
+    <table className={`w-full text-left ${narrow ? '' : 'min-w-3xl'}`}>
+      <thead className="text-sm text-soft">
+        <tr className="border-b border-line">
+          {headings.map((heading) => (
+            <th key={heading} scope="col" className="py-2 pr-4 font-normal">
+              {heading}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>{children}</tbody>
+    </table>
+  </div>
+);
+
+export const Fact = ({ name, children }: { name: string; children: ReactNode }) => (
+  <div>
+    <dt className="text-sm text-soft">{name}</dt>
+    <dd>{children}</dd>
+  </div>
+);
+
 export function Bullets({ title, items }: { title: string; items: string[] }) {
   if (!items.length) return null;
   return (
