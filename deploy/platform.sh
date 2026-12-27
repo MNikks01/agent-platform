@@ -51,6 +51,7 @@ SMTP_URL=
 MAIL_FROM="Agent Platform <no-reply@$1>"
 ANTHROPIC_API_KEY=
 OPENAI_API_KEY=
+OPENROUTER_API_KEY=
 TAVILY_API_KEY=
 E2B_API_KEY=
 # Called after each good check, and with /fail added after a bad one (healthchecks.io understands this).

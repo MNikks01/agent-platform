@@ -25,6 +25,7 @@ const schema = z.object({
   /** Without a provider's key, runs that ask for its models fail with MODEL_UNAVAILABLE. */
   ANTHROPIC_API_KEY: optionalKey,
   OPENAI_API_KEY: optionalKey,
+  OPENROUTER_API_KEY: optionalKey,
   /** Without it, Deep Research stops at its first search with NOT_CONFIGURED. */
   TAVILY_API_KEY: optionalKey,
   /** Without it, Software Engineering stops at its first step with NOT_CONFIGURED. */
