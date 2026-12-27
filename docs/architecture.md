@@ -129,8 +129,8 @@ get one mail a month when 80% of the budget is used.
 
 **Models.** The runtime knows one small interface. The adapter supports Anthropic and OpenAI; a provider
 without a key is unavailable and says so. Usage is recorded per call. Cost is an estimate from the price
-table in `apps/worker/src/prices.ts`; a model missing there shows an unknown cost, not zero. **No call to
-a real provider has been made yet**, because no key was available.
+table in `apps/worker/src/prices.ts`; a model missing there shows an unknown cost, not zero. **Real calls have only gone to a
+free model through OpenRouter.** Anthropic and OpenAI have not been tried.
 
 **Streaming** uses Server-Sent Events ([ADR 6](adr/0006-server-sent-events.md)). Events carry a
 sequence number per execution; a client reconnects with `Last-Event-ID` and gets what it missed from
