@@ -603,7 +603,7 @@ test('a person protects their account with an app, signs in with it and signs a 
   await expect(elsewhere).not.toHaveURL(/sign-in/);
 
   await page.getByRole('link', { name: 'Your account' }).click();
-  await expect(page.getByRole('heading', { name: 'Your account' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Your account', exact: true })).toBeVisible();
   await expect(page.getByRole('listitem')).toHaveCount(2);
   await inspect(page, 'account');
   await page.getByRole('button', { name: /^Sign out .*, signed in/ }).click();
