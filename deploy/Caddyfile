@@ -7,3 +7,5 @@
 {$API_DOMAIN} {
 	reverse_proxy api:4000
 }
+
+# CI trial, not to be merged
