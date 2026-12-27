@@ -1,3 +1,4 @@
+import { roleHasPermission, type Permission, type Role } from '@platform/contracts';
 import type { z } from 'zod';
 import type { ModelRequest, ModelResponse } from './model.ts';
 import type { ToolDefinition } from './tool.ts';
@@ -66,6 +67,8 @@ export interface AgentDefinition<I extends JsonObject, S extends JsonObject, O e
   state: S;
   output: O;
   tools: ToolDefinition[];
+  /** What a role needs to start this agent and to see its runs. */
+  readPermission?: Permission;
   limits?: Partial<Limits>;
   start(input: z.output<I>): { next: string; state: z.input<S> };
   steps: Record<string, Step<z.output<S>>>;
@@ -79,6 +82,7 @@ export interface Agent {
   description: string;
   input: z.ZodType;
   tools: ToolDefinition[];
+  readPermission: Permission;
   limits: Limits;
   start(input: unknown): { next: string; state: unknown };
   run(step: string, context: StepContext<unknown>): Promise<StepResult<unknown>>;
@@ -95,6 +99,7 @@ export function defineAgent<I extends JsonObject, S extends JsonObject, O extend
     description,
     input,
     tools,
+    readPermission: definition.readPermission ?? 'execution:read',
     limits: { ...DEFAULT_LIMITS, ...definition.limits },
     start: (raw) => definition.start(raw as z.output<I>),
     async run(stepName, context) {
@@ -111,6 +116,12 @@ export function defineAgent<I extends JsonObject, S extends JsonObject, O extend
 }
 
 export type AgentRegistry = ReadonlyMap<string, Agent>;
+
+/** Agents whose runs hold more than this role may see. */
+export const hiddenFrom = (agents: AgentRegistry, role: Role): string[] =>
+  [...agents.values()]
+    .filter(({ readPermission }) => !roleHasPermission(role, readPermission))
+    .map(({ id }) => id);
 
 export function createRegistry(agents: Agent[]): AgentRegistry {
   const registry = new Map(agents.map((agent) => [agent.id, agent]));

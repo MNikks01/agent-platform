@@ -62,34 +62,101 @@ export function openMetrics(metrics: Metric[], end: number): string {
   return `${lines.join('\n')}\n# EOF\n`;
 }
 
-async function untilReady(url: string): Promise<void> {
+async function until(what: string, isTrue: () => Promise<boolean>): Promise<void> {
   const deadline = Date.now() + 60_000;
-  for (;;) {
-    const ready = await fetch(url).then(
-      (response) => response.ok,
-      () => false, // Not listening yet.
-    );
-    if (ready) return;
-    if (Date.now() > deadline) throw new Error(`${url} did not become ready`);
+  while (!(await isTrue())) {
+    if (Date.now() > deadline) throw new Error(`Waited too long for ${what}`);
     await delay(200);
   }
+}
+const untilReady = (url: string) =>
+  until(url, () =>
+    fetch(url).then(
+      (response) => response.ok,
+      () => false, // Not listening yet.
+    ),
+  );
+
+/** Lines with their time in seconds, oldest first. */
+export interface LogHistory {
+  labels: Record<string, string>;
+  entries: [time: number, line: string][];
+}
+
+function createContainers() {
+  const names: string[] = [];
+  const stop = async (): Promise<void> => {
+    if (names.length) await run('docker', ['rm', '--force', ...names]);
+  };
+  return {
+    stop,
+    start: async (port: number, args: string[]) => {
+      const name = `incident-${randomUUID()}`;
+      names.push(name);
+      await run('docker', ['run', '-d', '--name', name, '-p', `127.0.0.1::${port}`, ...args]);
+      const { stdout } = await run('docker', ['port', name, String(port)]);
+      return `http://${stdout.trim().split('\n')[0]!}`;
+    },
+    explain: async (cause: unknown): Promise<never> => {
+      const logs = await Promise.all(names.map((name) => run('docker', ['logs', name])));
+      const said = logs.map(({ stdout, stderr }) => `${stdout}${stderr}`.slice(-2_000)).join('\n');
+      await stop();
+      throw new Error(`The systems did not start. They said:\n${said}`, { cause });
+    },
+  };
+}
+type Containers = ReturnType<typeof createContainers>;
+
+async function startLoki(containers: Containers, streams: LogHistory[]): Promise<string> {
+  const url = await containers.start(3100, [
+    ...[LOKI, '-config.file=/etc/loki/local-config.yaml', '-ingester.min-ready-duration=0s'],
+  ]);
+  await untilReady(`${url}/ready`);
+  const body = {
+    streams: streams
+      .filter(({ entries }) => entries.length)
+      .map(({ labels, entries }) => ({
+        stream: labels,
+        values: entries.map(([time, line]) => [`${Math.round(time * 1000)}000000`, line]),
+      })),
+  };
+  const response = await fetch(`${url}/loki/api/v1/push`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) throw new Error(`Loki refused the lines: ${await response.text()}`);
+  // It looks for old lines only in its store, so they have to be written there first.
+  await fetch(`${url}/flush`, { method: 'POST' });
+  for (const { stream, values } of body.streams) {
+    const query = new URLSearchParams({
+      query: `{${labelText(stream)}}`,
+      start: values[0]![0]!,
+      end: String(BigInt(values[0]![0]!) + 1_000_000_000n),
+    });
+    await until(`the first line of {${labelText(stream)}}`, async () => {
+      const answer = await fetch(`${url}/loki/api/v1/query_range?${query.toString()}`);
+      const { data } = (await answer.json()) as { data: { result: unknown[] } };
+      return data.result.length > 0;
+    });
+  }
+  return url;
+}
+
+export async function startLogs(streams: LogHistory[]) {
+  const containers = createContainers();
+  const url = await startLoki(containers, streams).catch(containers.explain);
+  return { url, stop: containers.stop };
 }
 
 export async function startSystems(test: Pick<IncidentCase, 'metrics' | 'logs'>) {
   const end = Math.floor(Date.now() / 1000);
+  const containers = createContainers();
   const folder = await mkdtemp(join(tmpdir(), 'incident-'));
   // Prometheus runs as another user. On Linux it could not open a folder that only we may read.
   await chmod(folder, 0o755);
-  const containers: string[] = [];
-  const start = async (port: number, args: string[]) => {
-    const name = `incident-${randomUUID()}`;
-    containers.push(name);
-    await run('docker', ['run', '-d', '--name', name, '-p', `127.0.0.1::${port}`, ...args]);
-    const { stdout } = await run('docker', ['port', name, String(port)]);
-    return `http://${stdout.trim().split('\n')[0]!}`;
-  };
   const stop = async () => {
-    if (containers.length) await run('docker', ['rm', '--force', ...containers]);
+    await containers.stop();
     await rm(folder, { recursive: true, force: true });
   };
 
@@ -99,45 +166,24 @@ export async function startSystems(test: Pick<IncidentCase, 'metrics' | 'logs'>)
       'promtool tsdb create-blocks-from openmetrics /seed/seed.txt /prometheus >/dev/null && ' +
       ': > /tmp/empty.yml && ' +
       'exec prometheus --config.file=/tmp/empty.yml --storage.tsdb.path=/prometheus';
-    const url = await start(9090, [
+    const url = await containers.start(9090, [
       ...['-v', `${folder}:/seed:ro`, '--entrypoint', 'sh', PROMETHEUS, '-c', script],
     ]);
     await untilReady(`${url}/-/ready`);
     return url;
   };
-  const startLoki = async (logs: NonNullable<IncidentCase['logs']>) => {
-    const url = await start(3100, [
-      ...[LOKI, '-config.file=/etc/loki/local-config.yaml', '-ingester.min-ready-duration=0s'],
-    ]);
-    await untilReady(`${url}/ready`);
-    const streams = logs.map(({ labels, lines }) => ({
-      stream: labels,
-      values: Array.from({ length: 120 }, (_, i) => i - 60).flatMap((minute) =>
-        lines(minute).map((line, index) => [
-          `${(end - 3_600 + minute * 60) * 1000 + index * 500}000000`,
-          line,
-        ]),
-      ),
-    }));
-    const response = await fetch(`${url}/loki/api/v1/push`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ streams: streams.filter(({ values }) => values.length) }),
-    });
-    if (!response.ok) throw new Error(`Loki refused the lines: ${await response.text()}`);
-    return url;
-  };
-
-  try {
-    const [prometheus, loki] = await Promise.all([
-      startPrometheus(),
-      test.logs && startLoki(test.logs),
-    ]);
-    return { prometheus, loki, end, stop };
-  } catch (cause) {
-    const logs = await Promise.all(containers.map((name) => run('docker', ['logs', name])));
-    const said = logs.map(({ stdout, stderr }) => `${stdout}${stderr}`.slice(-2_000)).join('\n');
-    await stop();
-    throw new Error(`The systems did not start. They said:\n${said}`, { cause });
-  }
+  const history = test.logs?.map(({ labels, lines }) => ({
+    labels,
+    entries: Array.from({ length: 120 }, (_, i) => i - 60).flatMap((minute) =>
+      lines(minute).map((line, index): [number, string] => [
+        end - 3_600 + minute * 60 + index / 2,
+        line,
+      ]),
+    ),
+  }));
+  const [prometheus, loki] = await Promise.all([
+    startPrometheus(),
+    history && startLoki(containers, history),
+  ]).catch(containers.explain);
+  return { prometheus, loki, end, stop };
 }

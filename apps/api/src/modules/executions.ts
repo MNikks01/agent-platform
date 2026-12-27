@@ -1,6 +1,7 @@
 import {
   cancelExecution,
   createExecution,
+  hiddenFrom,
   needsApproval,
   type AgentRegistry,
   type Execution,
@@ -18,12 +19,14 @@ import {
   idempotencyHeaders,
   pageOf,
   pageQuery,
+  roleHasPermission,
   usageSummary,
   workspaceParams,
 } from '@platform/contracts';
 import { schema, withContext, type Database, type Transaction } from '@platform/database';
-import { and, asc, count, desc, eq, gte, inArray, lt, sql, sum } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, inArray, lt, notInArray, sql, sum } from 'drizzle-orm';
 import type { FastifyBaseLogger, FastifyRequest } from 'fastify';
+import type { Role } from '@platform/contracts';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { tenantOf } from '../common/access.ts';
@@ -60,6 +63,10 @@ export async function announce(
     log.warn({ err, executionId: id }, 'could not notify workers');
   }
 }
+
+/** Some agents read what not every member may see, so their runs are hidden like a stranger's. */
+export const visibleTo = (agents: AgentRegistry, role: Role) =>
+  notInArray(agentExecution.agentId, hiddenFrom(agents, role));
 
 const isoOrNull = (date: Date | null) => date?.toISOString() ?? null;
 
@@ -111,6 +118,7 @@ export const executionRoutes =
       version: agent.version,
       name: agent.name,
       description: agent.description,
+      readPermission: agent.readPermission,
       inputSchema: z.toJSONSchema(agent.input, { io: 'input' }),
       tools: agent.tools.map((tool) => ({
         name: tool.name,
@@ -147,6 +155,9 @@ export const executionRoutes =
       async (request, reply) => {
         const agent = agents.get(request.body.agentId);
         if (!agent) throw new AppError('NOT_FOUND', 'Agent not found');
+        if (!roleHasPermission(tenantOf(request).role, agent.readPermission)) {
+          throw new AppError('FORBIDDEN', `Your role does not include ${agent.readPermission}`);
+        }
         const input = agent.input.safeParse(request.body.input);
         if (!input.success) {
           throw new AppError('VALIDATION_FAILED', z.prettifyError(input.error));
@@ -183,6 +194,7 @@ export const executionRoutes =
             .from(agentExecution)
             .where(
               and(
+                visibleTo(agents, tenantOf(request).role),
                 status ? eq(agentExecution.status, status) : undefined,
                 cursor ? lt(agentExecution.id, cursor) : undefined,
               ),
@@ -214,7 +226,9 @@ export const executionRoutes =
           const rows = await tx
             .select()
             .from(agentExecution)
-            .where(eq(agentExecution.id, executionId));
+            .where(
+              and(eq(agentExecution.id, executionId), visibleTo(agents, tenantOf(request).role)),
+            );
           const [data] = await present(tx, rows);
           if (!data) throw new AppError('NOT_FOUND', 'Execution not found');
           const calls = await tx
@@ -245,7 +259,17 @@ export const executionRoutes =
       },
       async (request, reply) => {
         const caller = callerOf(request);
-        const execution = await cancelExecution(db, caller, request.params.executionId);
+        const { executionId } = request.params;
+        const [visible] = await withContext(db, caller, (tx) =>
+          tx
+            .select({ id: agentExecution.id })
+            .from(agentExecution)
+            .where(
+              and(eq(agentExecution.id, executionId), visibleTo(agents, tenantOf(request).role)),
+            ),
+        );
+        if (!visible) throw new AppError('NOT_FOUND', 'Execution not found');
+        const execution = await cancelExecution(db, caller, executionId);
         await announce(deps, execution);
         const [data] = await withContext(db, caller, (tx) => present(tx, [execution]));
         return reply.status(202).send({ data: data! });

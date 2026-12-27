@@ -1,6 +1,7 @@
 import { createAgents } from '@platform/agents';
 import { createDatabase, withContext } from '@platform/database';
 import {
+  createAuditSource,
   createMonitoring,
   createSecretBox,
   loadConnections,
@@ -34,6 +35,7 @@ const box = createSecretBox(config.ENCRYPTION_KEYS);
 const providers = configuredProviders(config);
 const agents = createAgents({
   readPage: createPageReader(),
+  audit: createAuditSource(database.db),
   monitoring: createMonitoring({
     connections: (context) =>
       withContext(database.db, context, (tx) => loadConnections(tx, box, context.workspaceId)),

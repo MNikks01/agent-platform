@@ -44,6 +44,8 @@ export const logQuery = z.object({
       'Name at least one label value to look for',
     ),
   contains: z.string().max(200),
+  /** A regular expression, for our own code. The model has no such field. */
+  matching: z.string().max(500).optional(),
 });
 export type LogQuery = z.output<typeof logQuery>;
 export type Span = z.output<typeof span>;

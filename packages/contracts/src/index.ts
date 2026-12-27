@@ -7,3 +7,4 @@ export * from './research.ts';
 export * from './engineering.ts';
 export * from './integrations.ts';
 export * from './incident.ts';
+export * from './security.ts';

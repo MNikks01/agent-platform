@@ -36,8 +36,8 @@ export function promql(query: MetricQuery, step: number): string {
   }
 }
 
-export const logql = ({ where, contains }: LogQuery): string =>
-  `${selector(where)}${contains && ` |= ${quoted(contains)}`}`;
+export const logql = ({ where, contains, matching }: LogQuery): string =>
+  `${selector(where)}${contains && ` |= ${quoted(contains)}`}${matching ? ` |~ ${quoted(matching)}` : ''}`;
 
 const names = z.array(z.string());
 const matrix = z.object({

@@ -248,3 +248,33 @@ it('keeps runs, events and approvals inside their workspace and roles', async ()
   expect((await viewer.call('POST', path(`/${id}/cancel`))).statusCode).toBe(403);
   await owner.call('POST', path(`/${id}/cancel`));
 });
+
+describe('an agent whose results not everyone may see', () => {
+  it('is out of reach for roles that may not read the audit log', async () => {
+    const analyst = await t.addMember(owner, workspaceId, 'SECURITY_ANALYST');
+    const others = [
+      await t.addMember(owner, workspaceId, 'ENGINEER'),
+      await t.addMember(owner, workspaceId, 'VIEWER'),
+    ];
+    const body = { agentId: 'security-analyst', input: {} };
+    const started = await analyst.call('POST', path(), body);
+    expect(started.statusCode, started.body).toBe(201);
+    const { id } = started.json<{ data: Run }>().data;
+    expect((await analyst.call('GET', path(`/${id}`))).statusCode).toBe(200);
+    expect((await owner.call('GET', path())).body).toContain(id);
+
+    for (const user of others) {
+      expect((await user.call('POST', path(), body)).statusCode).toBe(403);
+      expect((await user.call('GET', path('?limit=100'))).body).not.toContain(id);
+      for (const [method, rest] of [
+        ['GET', ''],
+        ['GET', '/events'],
+        ['GET', '/stream'],
+      ] as const) {
+        expect((await user.call(method, path(`/${id}${rest}`))).statusCode, rest).toBe(404);
+      }
+    }
+    const [engineer] = others;
+    expect((await engineer!.call('POST', path(`/${id}/cancel`))).statusCode).toBe(404);
+  });
+});

@@ -29,6 +29,15 @@ why each gives equal safety for less work. Any of them can be reversed; the last
   Measurements are shown as findings; causes are at most "well supported".
 - **Carrying out a fix.** The brief wants recommendations only at first.
 
+## Left out of the Security Analyst for now
+
+- **CloudTrail**, although it was planned first. No AWS account is at hand, so it could not be validated.
+  Sign-in logs in Loki could be, and the connection already existed.
+- **Carrying out containment.** The brief wants recommendations first. Nothing here could be contained yet:
+  the agent has no connection that may change anything.
+- **Geography and threat feeds.** Both need a data source with its own upkeep. A new address is noticed
+  without them.
+
 ## Decided by the owner
 
 - **Managed sandbox for generated code** (26 December 2026), on a free plan while in development, with a

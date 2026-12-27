@@ -28,7 +28,8 @@ export function Connections() {
       <div className="space-y-2">
         <h2 id="connections">Connected systems</h2>
         <p className="text-soft">
-          Incident Response reads metrics and logs from here. It never changes anything in them.
+          Incident Response reads metrics and logs from here, and Security Analyst reads logs. They
+          never change anything in them.
         </p>
       </div>
       <Failure error={error} />

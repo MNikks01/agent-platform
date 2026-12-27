@@ -154,7 +154,7 @@ Every agent starts read-only. "First integration" is the one to build and valida
 | --- | --- | --- | --- | --- | --- |
 | **Steps** | scope, plan, search, extract, verify, synthesize | understand, locate, reproduce, plan, edit, test, review | open window, gather signals, correlate, rank causes, report | normalise, correlate, score, build timeline, recommend | discover, collect, diff, diagnose, recommend |
 | **Core record** | Claim, with passage, source and status | Change set, with test results | Finding, with evidence and confidence class | Finding, with severity and confidence kept apart | Finding, with affected resource |
-| **First integration** | One web search API and a guarded fetcher | GitHub App | Prometheus and Loki | CloudTrail and application audit logs | GitHub Actions, then Kubernetes read-only |
+| **First integration** | One web search API and a guarded fetcher | GitHub App | Prometheus and Loki | Sign-in logs in Loki and the platform's audit log; CloudTrail next | GitHub Actions, then Kubernetes read-only |
 | **Needs approval** | nothing | pushing a branch, opening a pull request | nothing; recommends only | nothing at first; containment later | nothing at first; restart and scale later |
 | **Code, not model, decides** | a quoted passage must occur in the fetched text; a claim without one is unverified | tests pass or fail in the sandbox | time-window alignment; missing sources are shown as unavailable | the severity score | which Terraform plan actions are destructive |
 | **Main danger** | instructions hidden in pages; internal addresses | running hostile repository code | confident but wrong cause | instructions planted in log lines | over-broad credentials |
@@ -228,6 +228,45 @@ Two kinds of evidence that began together can still share a cause nobody measure
 to look there first, not a proof. A slow drift stays inside a noisy range, and trouble that began before
 the period compared with looks normal. Long log queries are sampled; the report says when.
 
+### Security Analyst (*built for Loki and the workspace's audit log, not yet run with a real model*)
+
+`scan` reads sign-in and access lines from Loki and the audit log of the workspace, for the time examined
+and at least a day before it. `explain` has the model describe the result. There is no other step, and
+without a finding the model is not asked at all.
+
+Decided in code:
+
+- Lines from OpenSSH and sudo, and JSON or `key=value` lines with common field names, become events of one
+  shape. Other lines are ignored, and the report says how many were understood.
+- Eight patterns are found by counting: guessing, one address trying many accounts, a sign-in after
+  failures, a sign-in from a new address, new rights, first administrator commands, repeated refusals, and
+  a safeguard removed. Trouble that was as frequent the day before does not count.
+- Findings that share an identity or an address become one incident.
+- The model never sees a log line, a name or an address. They are numbered before it is asked and put back
+  afterwards. An attacker's text cannot reach it, and a name that is a sentence is not put back.
+
+The score is the points of the worst pattern, 10 for each further kind (at most three), 10 if someone got
+in from a public address, and minus 10 or plus 15 for the importance the person gave. From 35 it is medium,
+from 60 high, from 85 critical.
+
+| Pattern | Points |
+| --- | --- |
+| Sign-in after many failures | 65 |
+| One address tried many accounts | 40 |
+| A safeguard was removed | 35 |
+| Rights were given, many failures for one identity, many refused requests | 30 |
+| First administrator commands | 25 |
+| Sign-in from a new address | 20 |
+
+How good the evidence is stands apart: `strong` needs two kinds of finding. The points are a judgement, not
+a measurement, and a harmless trip and a stolen key can score the same.
+
+Only roles that may read the audit log can start this agent or see its runs. Anyone else gets the answer
+for a run that does not exist. An agent names the permission it needs in `readPermission`.
+
+It cannot see an attack slower than its thresholds, one that began before the earlier period, or the same
+person under two names. It knows no geography.
+
 ## Integrations
 
 - An adapter implements a small interface owned by the agent that uses it, such as `logLines`.
@@ -249,8 +288,8 @@ the period compared with looks normal. Long log queries are sampled; the report 
 | Integration | The real API against real Postgres and Redis containers | built |
 | Isolation | Every route tried by a stranger; policies tested with the API's checks bypassed; a catalogue check that fails for any unprotected new table | built |
 | Runtime | Real Postgres, Redis and worker processes: limits, approvals, races, killed and stalled workers | built |
-| Workflow | Each agent against scripted model replies; Software Engineering with real git and commands, Incident Response with real Prometheus and Loki, in containers | built for all three agents |
-| Evaluation | Golden sets per agent, run when a prompt, model or tool changes. Code graders first, a model as judge only in addition | built for all three agents; not run yet, needs a key |
+| Workflow | Each agent against scripted model replies; Software Engineering with real git and commands, Incident Response and Security Analyst with real Prometheus and Loki, in containers | built for all four agents |
+| Evaluation | Golden sets per agent, run when a prompt, model or tool changes. Code graders first, a model as judge only in addition | built for all four agents; not run yet, needs a key |
 | End to end | Playwright and axe against the production images, desktop and phone | built |
 | Load and failure | k6 against the brief's targets | Phase 5; no performance figure is claimed before then |
 

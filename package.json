@@ -22,6 +22,7 @@
     "eval:research": "node --env-file-if-exists=.env apps/worker/evals/research.ts",
     "eval:engineering": "node --env-file-if-exists=.env apps/worker/evals/engineering.ts",
     "eval:incident": "node --env-file-if-exists=.env apps/worker/evals/incident.ts",
+    "eval:security": "node --env-file-if-exists=.env apps/worker/evals/security.ts",
     "test:sandbox": "vitest run --project sandbox",
     "prepare": "git config core.hooksPath .githooks || true",
     "test:coverage": "vitest run --project unit --project integration --coverage",

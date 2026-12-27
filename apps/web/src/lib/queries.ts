@@ -26,13 +26,19 @@ export function useCan(permission: Permission): boolean {
   return data ? roleHasPermission(data.role, permission) : false;
 }
 
-export const useAgents = () =>
-  useQuery({
+/** Only agents this person's role may start. The server checks again. */
+export function useAgents() {
+  const { data: workspace } = useWorkspace();
+  return useQuery({
     queryKey: ['agents'],
     queryFn: () => api<{ data: Agent[] }>('GET', '/agents'),
-    select: ({ data }) => data,
+    select: ({ data }) =>
+      data.filter(
+        ({ readPermission }) => !workspace || roleHasPermission(workspace.role, readPermission),
+      ),
     staleTime: Infinity,
   });
+}
 
 export function usePendingApprovals() {
   const id = useWorkspaceId();

@@ -2,16 +2,14 @@
 import type { IncidentEvidence, IncidentReport as Report } from '@platform/contracts';
 import { useState } from 'react';
 import { measured, postmortem, sortEvidence } from '../lib/evidence.ts';
-import { when } from '../lib/format.ts';
-import { Button, Json } from './ui.tsx';
+import { timeOf, when } from '../lib/format.ts';
+import { Bullets, Button, Json } from './ui.tsx';
 
 const OUTCOME: Record<Report['outcome'], string> = {
   likely_cause: 'There is a well supported cause. A person still has to confirm it.',
   no_clear_cause: 'Something changed, but the evidence does not settle why.',
   nothing_unusual: 'Nothing unusual was found.',
 };
-const clock = new Intl.DateTimeFormat(undefined, { timeStyle: 'medium' });
-const timeOf = (iso: string) => clock.format(new Date(iso));
 
 interface Period {
   from: number;
@@ -102,20 +100,6 @@ export function IncidentReport({ report }: { report: Report }) {
       <Bullets title="Not known" items={unknowns} />
       <Bullets title="Follow-up work" items={followUps} />
     </div>
-  );
-}
-
-function Bullets({ title, items }: { title: string; items: string[] }) {
-  if (!items.length) return null;
-  return (
-    <section className="max-w-prose">
-      <h3 className="mb-3">{title}</h3>
-      <ul className="list-disc space-y-1 pl-5 break-words">
-        {items.map((item, index) => (
-          <li key={index}>{item}</li>
-        ))}
-      </ul>
-    </section>
   );
 }
 

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { workspaceParams } from './api.ts';
+import { PERMISSIONS } from './roles.ts';
 
 export const EXECUTION_STATUSES = [
   'QUEUED',
@@ -61,6 +62,8 @@ export const agentSummary = z.object({
   version: z.string(),
   name: z.string(),
   description: z.string(),
+  /** What a role needs to start it and to see its runs. */
+  readPermission: z.enum(PERMISSIONS),
   /** JSON Schema of the input the agent accepts. */
   inputSchema: z.record(z.string(), z.unknown()),
   tools: z.array(

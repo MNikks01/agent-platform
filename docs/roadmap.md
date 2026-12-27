@@ -48,11 +48,14 @@ Each step is usable and tested before the next.
 - [x] 3.3a Incident Response from metrics and logs: encrypted connections, Prometheus and Loki adapters, workflow, report view, evaluation set. _Tested with scripted model replies and real Prometheus and Loki in containers._
 - [ ] 3.3b The same with a real model: `pnpm eval:incident` passes, then a real incident.
 - [ ] 3.3c Incidents that start from an alert, deployments from GitHub, traces
-- [ ] 3.4 Security Analyst
+- [x] 3.4a Security Analyst from sign-in logs in Loki and the workspace's audit log: event reader, detections, scoring, report view, evaluation set, restricted visibility. _Tested with scripted model replies, a real Loki and a real audit log._
+- [ ] 3.4b The same with a real model: `pnpm eval:security` passes.
+- [ ] 3.4c CloudTrail and GitHub security alerts. Needs an AWS account to be validated.
+- [ ] 3.4d Containment after approval, such as ending a session
 - [ ] 3.5 DevOps
 
 The owner decided on 27 December 2026 to test all agents with real keys together, after everything is
-built. So 2.8, 3.1b, 3.2b and 3.3b stay open until then.
+built. So 2.8, 3.1b, 3.2b, 3.3b and 3.4b stay open until then.
 
 Each needs its workflow, tools, one real integration, evaluation set, interface and stated limits.
 The web shell moves here from Phase 4, because the brief wants each agent finished with its interface.
