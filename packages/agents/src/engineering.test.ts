@@ -1,7 +1,8 @@
 import type { Message } from '@platform/agent-runtime';
 import { describe, expect, it } from 'vitest';
+import { isTestFile } from './code-safety.ts';
 import { detectCommands, trimConversation } from './engineering.ts';
-import { isTestFile, quote, repositoryTools } from './repository.ts';
+import { quote, repositoryTools } from './repository.ts';
 
 describe('commands', () => {
   const withTests = JSON.stringify({ scripts: { test: 'vitest' } });

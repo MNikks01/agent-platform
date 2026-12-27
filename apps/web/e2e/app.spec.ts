@@ -245,11 +245,13 @@ test('an engineering report shows the patch and what the tests proved', async ({
     before: { exitCode: 0, output: '# pass 2' },
     after: { exitCode: 0, output: '# pass 3' },
     reproduced: true,
+    warnings: ['Removes 1 test from test/pager.test.js.'],
     concerns: ['Negative totals are not handled.'],
   };
   await showInstead(page, 'software-engineering', report);
   await page.reload();
   await expect(page.getByText('The tests fail without the fix and pass with it.')).toBeVisible();
+  await expect(page.getByText('Removes 1 test from test/pager.test.js.')).toBeVisible();
   await expect(page.getByRole('region', { name: 'Patch' })).toContainText('+  return Math.ceil');
   const downloading = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Download patch' }).click();

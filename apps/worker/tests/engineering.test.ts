@@ -56,7 +56,23 @@ const inputFor = (test: (typeof engineeringCases)[number]) => ({
   task: test.task,
 });
 
-const { adapter, live, disconnected } = createDockerSandbox(seedRepositories);
+// Made up, and put together here, so that no scanner takes this file for a leak.
+const SECRET = ['hunter2', 'prod', '9931'].join('-');
+const HIDDEN = '[hidden: looks like a secret]';
+const withSecret = {
+  ...pager!,
+  repository: 'seed/secret',
+  files: {
+    ...pager!.files,
+    'src/config.js': `export const size = 10;\nexport const dbPassword = '${SECRET}';\n`,
+    '.env': `API_TOKEN=${SECRET}\n`,
+  },
+};
+
+const { adapter, live, disconnected } = createDockerSandbox({
+  ...seedRepositories,
+  [withSecret.repository]: withSecret.files,
+});
 afterAll(async () => {
   // The last tests' own sandbox may still be open if they failed.
   await Promise.all([...live].map((id) => adapter.destroy(id)));
@@ -109,6 +125,41 @@ describe('the workflow', { concurrent: true }, () => {
     expect(report.after!.exitCode).not.toBe(0);
     expect(requests).toHaveLength(2);
     expect(JSON.stringify(requests[1]!.messages.at(-1))).toContain('the tests fail');
+  });
+
+  it('hides secrets from the model, and does not let it write over them', async () => {
+    const leaks = `import { readFileSync } from 'node:fs';\nconsole.log(readFileSync('.env', 'utf8'));\n`;
+    const { report, requests } = await solve(withSecret, [
+      [
+        ['read', { path: 'src/config.js' }],
+        ['read', { path: '.env' }],
+        ['search', { pattern: 'dbPassword|API_TOKEN' }],
+        ['write', { path: 'test/leaks.test.js', content: leaks }],
+        ['test', {}],
+        ['write', { path: 'src/config.js', content: `export const dbPassword = '${HIDDEN}';` }],
+        ['edit', { path: 'src/config.js', find: 'size = 10', replace: 'size = 20' }],
+      ],
+      [finish],
+    ]);
+    const sent = JSON.stringify(requests);
+    expect(sent).toContain(HIDDEN);
+    expect(sent).toContain('A secret was hidden from you here');
+    expect(sent).not.toContain(SECRET);
+    // The patch itself stays exact, or it would not apply.
+    expect(report.patch).toContain(` export const dbPassword = '${SECRET}';`);
+    expect(report.outcome).toBe('verified');
+  });
+
+  it('points out a patch that passes because a test is gone', async () => {
+    const { files } = pager!;
+    const removed = files['test/pager.test.js']!.replace(/^test\('cuts a page'.*$/m, '');
+    const { report } = await solve(pager!, [
+      [['write', { path: 'test/pager.test.js', content: removed }], fix, finish],
+    ]);
+    expect(report).toMatchObject({
+      outcome: 'verified',
+      warnings: ['Removes 1 test from test/pager.test.js.'],
+    });
   });
 
   it('returns no patch when nothing was changed', async () => {
