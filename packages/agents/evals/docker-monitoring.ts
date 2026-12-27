@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -78,11 +78,13 @@ async function untilReady(url: string): Promise<void> {
 export async function startSystems(test: Pick<IncidentCase, 'metrics' | 'logs'>) {
   const end = Math.floor(Date.now() / 1000);
   const folder = await mkdtemp(join(tmpdir(), 'incident-'));
+  // Prometheus runs as another user. On Linux it could not open a folder that only we may read.
+  await chmod(folder, 0o755);
   const containers: string[] = [];
   const start = async (port: number, args: string[]) => {
     const name = `incident-${randomUUID()}`;
     containers.push(name);
-    await run('docker', ['run', '-d', '--rm', '--name', name, '-p', `127.0.0.1::${port}`, ...args]);
+    await run('docker', ['run', '-d', '--name', name, '-p', `127.0.0.1::${port}`, ...args]);
     const { stdout } = await run('docker', ['port', name, String(port)]);
     return `http://${stdout.trim().split('\n')[0]!}`;
   };
@@ -132,8 +134,10 @@ export async function startSystems(test: Pick<IncidentCase, 'metrics' | 'logs'>)
       test.logs && startLoki(test.logs),
     ]);
     return { prometheus, loki, end, stop };
-  } catch (error) {
+  } catch (cause) {
+    const logs = await Promise.all(containers.map((name) => run('docker', ['logs', name])));
+    const said = logs.map(({ stdout, stderr }) => `${stdout}${stderr}`.slice(-2_000)).join('\n');
     await stop();
-    throw error;
+    throw new Error(`The systems did not start. They said:\n${said}`, { cause });
   }
 }
