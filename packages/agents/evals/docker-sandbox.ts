@@ -11,6 +11,9 @@ const run = promisify(execFile);
 
 export type SeedRepositories = Record<string, Record<string, string>>;
 
+/** Downloads the image if it is missing. Call it first, so that no test's time limit pays for it. */
+export const prepareDockerSandbox = () => run('docker', ['run', '--rm', IMAGE, 'true']);
+
 const quote = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`;
 
 export function createDockerSandbox(repositories: SeedRepositories) {
