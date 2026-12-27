@@ -3,6 +3,7 @@ import {
   EVENT_TYPES,
   EXECUTION_STATUSES,
   INTEGRATION_KINDS,
+  MODES,
   RISK_LEVELS,
   ROLES,
   TOOL_STATUSES,
@@ -426,6 +427,8 @@ export const usageRecord = pgTable(
   ],
 );
 
+export const agentMode = pgEnum('agent_mode', MODES);
+
 /** One row for each change, never updated, so a run can always say what applied to it. */
 export const agentSettings = pgTable(
   'agent_settings',
@@ -434,6 +437,8 @@ export const agentSettings = pgTable(
     agentId: text('agent_id').notNull(),
     version: integer('version').notNull(),
     enabled: boolean('enabled').notNull(),
+    /** Null in settings from before there were modes: the agent's own default applies. */
+    mode: agentMode('mode'),
     model: text('model'),
     maxTokens: integer('max_tokens'),
     maxMinutes: integer('max_minutes'),

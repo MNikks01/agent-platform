@@ -228,7 +228,7 @@ class Run {
     const callTool = createToolCaller({
       ref: this.ref,
       lease: this.lease,
-      tools: agent.tools,
+      agent,
       limits,
       stepNumber: stepsUsed,
       signal,

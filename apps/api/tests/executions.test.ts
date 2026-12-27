@@ -116,7 +116,8 @@ describe('agents and runs', () => {
       inputSchema: { type: 'object', required: ['scenario'] },
       limits: { maxSteps: diagnosticAgent.limits.maxSteps },
     });
-    expect(agent).toHaveProperty('tools.1.needsApproval', true);
+    expect(agent).toMatchObject({ defaultMode: 'CONTROLLED' });
+    expect(agent).toHaveProperty('tools.1.effect', 'changes');
     // People see for each agent what it is for, and where its limits are.
     for (const { id, isFor, isNotFor } of createAgents().values()) {
       expect(isFor.length, id).toBeGreaterThan(0);
@@ -129,6 +130,7 @@ describe('agents and runs', () => {
     const change = {
       version: 0,
       enabled: false,
+      mode: 'ADVISORY',
       model: null,
       maxTokens: 5_000,
       maxMinutes: null,
@@ -141,6 +143,8 @@ describe('agents and runs', () => {
     expect((await owner.call('PUT', `${url}/nobody`, change)).statusCode).toBe(404);
     const bad = await owner.call('PUT', `${url}/devops`, { ...change, model: 'no provider' });
     expect(bad.statusCode).toBe(400);
+    const unheardOf = await owner.call('PUT', `${url}/devops`, { ...change, mode: 'FREE' });
+    expect(unheardOf.statusCode).toBe(400);
 
     // Two people save at once: one wins, the other learns of it.
     const both = await Promise.all([1, 2].map(() => owner.call('PUT', `${url}/devops`, change)));
@@ -151,9 +155,15 @@ describe('agents and runs', () => {
     expect(data.find(({ agentId }) => agentId === 'devops')).toMatchObject({
       version: 1,
       enabled: false,
+      mode: 'ADVISORY',
       maxTokens: 5_000,
       maxCostUsd: 0.5,
     });
+
+    // Where nothing was set, no agent but the diagnostic one may change anything.
+    expect(data.filter(({ mode }) => mode === 'CONTROLLED').map(({ agentId }) => agentId)).toEqual([
+      'diagnostic',
+    ]);
 
     const refused = await owner.call('POST', path(), { agentId: 'devops', input: {} });
     expect(refused.statusCode).toBe(409);
@@ -341,6 +351,41 @@ describe('an agent whose results not everyone may see', () => {
     }
     const [engineer] = others;
     expect((await engineer!.call('POST', path(`/${id}/cancel`))).statusCode).toBe(404);
+
+    // What such a run asks approval for shows its parameters, so that is hidden too.
+    await withContext(database.db, { workspaceId, userId: owner.id }, async (tx) => {
+      const call = { workspaceId, executionId: id, tool: 'logs.read', target: 'auth-logs' };
+      const [asked] = await tx
+        .insert(schema.toolExecution)
+        .values({
+          ...call,
+          callKey: 'hidden',
+          toolVersion: '1',
+          status: 'PENDING_APPROVAL',
+          operationHash: 'hash',
+          input: {},
+        })
+        .returning();
+      await tx.insert(schema.approval).values({
+        ...call,
+        toolExecutionId: asked!.id,
+        requiredPermission: 'audit:read',
+        risk: 'high',
+        parameters: {},
+        operationHash: 'hash',
+        agentReason: 'test',
+        expectedImpact: 'none',
+        requestedBy: analyst.id,
+        expiresAt: new Date(Date.now() + 60_000),
+      });
+    });
+    const approvals = `/workspaces/${workspaceId}/approvals?limit=100`;
+    expect((await analyst.call('GET', approvals)).body).toContain(id);
+    for (const user of others) {
+      const seen = await user.call('GET', approvals);
+      expect(seen.statusCode).toBe(200);
+      expect(seen.body).not.toContain(id);
+    }
   });
 });
 

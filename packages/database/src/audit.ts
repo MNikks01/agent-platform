@@ -14,6 +14,7 @@ export type AuditAction =
   | 'approval.approved'
   | 'approval.rejected'
   | 'tool.executed'
+  | 'tool.refused'
   | 'integration.connected'
   | 'integration.removed'
   | 'agent.settings_changed';

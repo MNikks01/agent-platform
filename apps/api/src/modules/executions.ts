@@ -2,7 +2,6 @@ import {
   cancelExecution,
   createExecution,
   hiddenFrom,
-  needsApproval,
   type AgentRegistry,
   type Execution,
   type Notifier,
@@ -135,12 +134,13 @@ export const executionRoutes =
       isFor: agent.isFor,
       isNotFor: agent.isNotFor,
       readPermission: agent.readPermission,
+      defaultMode: agent.defaultMode,
       inputSchema: z.toJSONSchema(agent.input, { io: 'input' }),
       tools: agent.tools.map((tool) => ({
         name: tool.name,
         description: tool.description,
         risk: tool.risk,
-        needsApproval: needsApproval(tool),
+        effect: tool.effect,
       })),
       limits: { ...agent.limits },
     }));

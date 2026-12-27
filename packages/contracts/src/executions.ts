@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { workspaceParams } from './api.ts';
+import { EFFECTS, MODES } from './policy.ts';
 import { PERMISSIONS } from './roles.ts';
 
 export const EXECUTION_STATUSES = [
@@ -66,6 +67,8 @@ export const agentSummary = z.object({
   isNotFor: z.array(z.string()),
   /** What a role needs to start it and to see its runs. */
   readPermission: z.enum(PERMISSIONS),
+  /** What it may do where a workspace has set nothing. */
+  defaultMode: z.enum(MODES),
   /** JSON Schema of the input the agent accepts. */
   inputSchema: z.record(z.string(), z.unknown()),
   tools: z.array(
@@ -73,7 +76,7 @@ export const agentSummary = z.object({
       name: z.string(),
       description: z.string(),
       risk: z.enum(RISK_LEVELS),
-      needsApproval: z.boolean(),
+      effect: z.enum(EFFECTS),
     }),
   ),
   limits: z.record(z.string(), z.number()),

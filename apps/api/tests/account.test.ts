@@ -218,6 +218,7 @@ describe('deleting a workspace', () => {
     const set = await owner.call('PUT', `/workspaces/${id}/agent-settings/devops`, {
       version: 0,
       enabled: false,
+      mode: 'ADVISORY',
       model: null,
       maxTokens: null,
       maxMinutes: null,

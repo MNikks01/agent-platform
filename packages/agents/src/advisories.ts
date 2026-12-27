@@ -23,6 +23,7 @@ export const advisoryTool = (advisories: Advisories) =>
     description: 'Looks a package up in a public list of known vulnerabilities.',
     permission: 'execution:run',
     risk: 'low',
+    effect: 'reads',
     input: packageVersion,
     output: z.object({ known: z.array(advisory) }),
     repeatable: true,

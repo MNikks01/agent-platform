@@ -640,6 +640,21 @@ test('an admin turns an agent off, and sets a model for every run', async ({ pag
   await expect(page.getByRole('button', { name: 'Start run' })).toHaveCount(0);
 });
 
+test('an admin chooses what an agent may do, and sees the effect', async ({ page }) => {
+  await signIn(page, await signUp(page, 'Mona'));
+  await newWorkspace(page);
+  await page.getByRole('link', { name: 'Agents' }).click();
+  await page.getByRole('link', { name: 'Diagnostic' }).click();
+  await expect(page.getByText('Asks for approval every time')).toBeVisible();
+  const settings = page.getByRole('form', { name: 'Settings of Diagnostic' });
+  await settings.getByLabel('What it may do').selectOption('ADVISORY');
+  await settings.getByRole('button', { name: 'Save settings' }).click();
+  await expect(page.getByText('Turned off by the mode of this agent')).toBeVisible();
+  await expect(page.getByText('Asks for approval every time')).toHaveCount(0);
+  await page.reload();
+  await expect(settings.getByLabel('What it may do')).toHaveValue('ADVISORY');
+});
+
 test('the overview, usage, agent and audit screens show what really happened', async ({ page }) => {
   await signIn(page, await signUp(page, 'Uma'));
   await newWorkspace(page);

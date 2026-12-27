@@ -205,6 +205,7 @@ const scanTool = ({ monitoring, audit }: SecuritySources) =>
     version: '1',
     permission: 'audit:read',
     risk: 'low',
+    effect: 'reads',
     repeatable: true,
     maxPerMinute: 10,
     timeoutMs: 5 * 60_000,

@@ -10,13 +10,13 @@ import {
   workspaceParams,
 } from '@platform/contracts';
 import { schema, withContext } from '@platform/database';
-import { and, desc, eq, lt } from 'drizzle-orm';
+import { and, desc, eq, getTableColumns, lt } from 'drizzle-orm';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { tenantOf } from '../common/access.ts';
-import { announce, callerOf, type RuntimeDependencies } from './executions.ts';
+import { announce, callerOf, visibleTo, type RuntimeDependencies } from './executions.ts';
 
-const { approval } = schema;
+const { agentExecution, approval } = schema;
 
 const present = (row: typeof approval.$inferSelect) => ({
   ...row,
@@ -47,10 +47,12 @@ export const approvalRoutes =
         const { cursor, limit, status, executionId } = request.query;
         const rows = await withContext(deps.db, tenantOf(request), (tx) =>
           tx
-            .select()
+            .select(getTableColumns(approval))
             .from(approval)
+            .innerJoin(agentExecution, eq(agentExecution.id, approval.executionId))
             .where(
               and(
+                visibleTo(deps.agents, tenantOf(request).role),
                 status ? eq(approval.status, status) : undefined,
                 executionId ? eq(approval.executionId, executionId) : undefined,
                 cursor ? lt(approval.id, cursor) : undefined,

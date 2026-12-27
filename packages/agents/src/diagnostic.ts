@@ -16,6 +16,7 @@ const echo = defineTool({
   output: z.object({ note }),
   permission: 'execution:run',
   risk: 'low',
+  effect: 'reads',
   repeatable: true,
   timeoutMs: 10_000,
   maxOutputBytes: 10_000,
@@ -41,6 +42,8 @@ const guarded = defineTool({
   output: z.object({ note }),
   permission: 'execution:run',
   risk: 'high',
+  // It stands in for a real change, to try out modes and approvals.
+  effect: 'changes',
   repeatable: false,
   timeoutMs: 5_000,
   maxOutputBytes: 10_000,
@@ -57,6 +60,7 @@ const failing = defineTool({
   output: z.object({}),
   permission: 'execution:run',
   risk: 'low',
+  effect: 'reads',
   repeatable: true,
   timeoutMs: 5_000,
   maxOutputBytes: 10_000,
@@ -88,6 +92,8 @@ export const diagnosticAgent = defineAgent({
   state: z.object({ input, notes: z.array(z.string()) }),
   output: z.object({ notes: z.array(z.string()) }),
   tools: [echo, guarded, failing],
+  // Its one change is pretended, so it can show how a change waits for a person.
+  defaultMode: 'CONTROLLED',
   limits: { maxSteps: 12, maxTokens: 5_000, maxActiveMs: 2 * 60_000 },
   start: (parsed) => ({ next: parsed.scenario, state: { input: parsed, notes: [] } }),
   steps: {

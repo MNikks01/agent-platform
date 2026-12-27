@@ -177,7 +177,7 @@ export function createEngineeringAgent(sandbox: SandboxAdapter, advisories: Advi
 
   return defineAgent({
     id: 'software-engineering',
-    version: '4',
+    version: '5',
     name: 'Software Engineering',
     description:
       'Fixes a bug or makes a small change in a public repository, and returns a patch that was tested in a fresh copy. It also reviews a repository or a change. It does not push anything.',
@@ -277,7 +277,7 @@ export function createEngineeringAgent(sandbox: SandboxAdapter, advisories: Advi
           await call(tools.close, { sandboxId });
           throw new RunError('NOTHING_CHANGED', `Nothing changed since ${compareWith!}`);
         }
-        await call(tools.install, { sandboxId, command: '' });
+        await call(tools.isolate, { sandboxId });
         const shown = change?.patch.slice(0, MAX_SHOWN_CHANGE);
         const isCut = change !== null && change.patch.length > MAX_SHOWN_CHANGE;
         const material = {

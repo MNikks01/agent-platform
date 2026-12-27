@@ -1,10 +1,13 @@
 import { z } from 'zod';
 import { workspaceParams } from './api.ts';
+import { MODES } from './policy.ts';
 
 /** What a workspace sets for one agent. Limits can only be tighter than the agent's own. */
 export const agentSettingsInput = z.object({
   /** Off means that no new run starts. Runs in progress go on until someone cancels them. */
   enabled: z.boolean(),
+  /** What it may do. A stricter one also applies to runs in progress. */
+  mode: z.enum(MODES),
   /** Every run uses this model. Null leaves the choice to the person who starts it. */
   model: z
     .string()
