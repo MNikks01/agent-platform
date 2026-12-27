@@ -7,6 +7,7 @@ import {
 import { createAgents, createEngineeringAgent, type Advisories } from '@platform/agents';
 import {
   createDockerSandbox,
+  prepareDockerSandbox,
   drive,
   engineeringCases,
   scoreEngineering,
@@ -98,6 +99,8 @@ const solve = async (test: (typeof engineeringCases)[number], turns: Call[][]) =
 /** What the model was told about each of its calls. */
 const answers = (requests: ModelRequest[]) =>
   JSON.stringify(requests.at(-1)!.messages.filter(({ role }) => role === 'tool'));
+
+beforeAll(prepareDockerSandbox, 300_000);
 
 describe('the workflow', { concurrent: true }, () => {
   it('fixes a bug, shows that the test catches it, and passes hidden tests', async () => {

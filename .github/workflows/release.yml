@@ -15,9 +15,12 @@ concurrency:
 jobs:
   ci:
     uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+      actions: read
 
   publish:
-    name: 4. Publish images
+    name: 5. Publish images
     needs: ci
     # A skipped job inside CI must not skip the release; a failed one must stop it.
     if: ${{ !cancelled() && needs.ci.result == 'success' }}
