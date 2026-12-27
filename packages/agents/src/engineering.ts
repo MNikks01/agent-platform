@@ -5,16 +5,17 @@ import {
   type Message,
   type ToolDefinition,
 } from '@platform/agent-runtime';
-import { commandResult, engineeringReport } from '@platform/contracts';
+import { codeReview, commandResult, engineeringReport } from '@platform/contracts';
 import { z } from 'zod';
 import { advisoryTool, describeAdvisories, type Advisories } from './advisories.ts';
+import { MAX_FINDINGS, REVIEW_SYSTEM, reviewResult, settle } from './code-review.ts';
 import { HIDDEN, hideSecrets, isTestFile, newPackages, patchWarnings } from './code-safety.ts';
-import { repositoryTools, repositoryUrl, type SandboxAdapter } from './repository.ts';
+import { path, repositoryTools, repositoryUrl, type SandboxAdapter } from './repository.ts';
 
 /**
  * Changes a public repository and returns a patch. The model may search, read and edit files and run
  * the tests; it never writes a command. Whether the patch works is decided by exit codes in a fresh
- * copy. Nothing leaves the sandbox except the report, so nothing here needs approval.
+ * copy. Asked for a review, it only searches and reads, and returns findings. Nothing leaves the sandbox except the report, so nothing here needs approval.
  */
 
 const MAX_TURNS = 40;
@@ -22,22 +23,32 @@ const MAX_ATTEMPTS = 2;
 const MAX_LOOKUPS = 20;
 /** Older tool results are dropped from the conversation above this size. */
 const MAX_CONVERSATION = 300_000;
+/** What the model gets of a change at once. It can read the rest file by file. */
+const MAX_SHOWN_CHANGE = 100_000;
+
+const ref = z.string().regex(/^[\w][\w./-]{0,199}$/, 'Use a branch, tag or commit');
 
 const input = z.object({
+  kind: z.enum(['fix', 'review']).default('fix').meta({
+    title: 'Fix or review',
+    description: 'A fix returns a tested patch. A review only reads, and returns findings.',
+  }),
   repository: repositoryUrl.meta({
     title: 'Repository',
     description: 'A public GitHub repository, such as https://github.com/owner/name.',
     maxLength: 200,
   }),
-  ref: z
-    .string()
-    .regex(/^[\w][\w./-]{0,199}$/, 'Use a branch, tag or commit')
-    .default('HEAD')
-    .meta({ title: 'Branch, tag or commit', maxLength: 200 }),
+  ref: ref.default('HEAD').meta({ title: 'Branch, tag or commit', maxLength: 200 }),
+  compareWith: ref.optional().meta({
+    title: 'Review only what changed since',
+    description:
+      'The branch, tag or commit it split off from, such as main. Left empty, a review covers the whole repository.',
+    maxLength: 200,
+  }),
   task: z.string().trim().min(10).max(10_000).meta({
     title: 'Task',
     description:
-      'A bug or a small change. It is sent to the model provider with parts of the code.',
+      'A bug or a small change, or what a review should look for. It is sent to the model provider with parts of the code.',
   }),
   installCommand: z.string().max(500).default('').meta({
     title: 'Install command',
@@ -68,8 +79,18 @@ const state = z.object({
   after: commandResult.optional(),
   reproduced: z.boolean(),
   concerns: z.array(z.string()),
+  /** Only for a review. */
+  base: z.string().nullable(),
+  added: z.record(z.string(), z.array(z.number())).nullable(),
+  files: z.array(z.string()),
+  opened: z.array(z.string()),
+  proposed: reviewResult.shape.findings,
+  gaps: z.array(z.string()),
 });
 type State = z.output<typeof state>;
+
+const isReview = ({ input: { kind } }: State) => kind === 'review';
+const READS = new Set(['search', 'read']);
 
 const finish = z.object({ summary: z.string().describe('What was wrong and what you changed') });
 const reviewShape = z.object({ concerns: z.array(z.string()) });
@@ -149,26 +170,31 @@ export function createEngineeringAgent(sandbox: SandboxAdapter, advisories: Advi
     })),
     { name: 'finish', description: 'Ends the work.', input: finish },
   ];
+  const reviewTools = [
+    ...modelTools.filter(({ name }) => name === 'search' || name === 'read'),
+    { name: 'finish', description: 'Hands in the review.', input: reviewResult },
+  ];
 
   return defineAgent({
     id: 'software-engineering',
-    version: '3',
+    version: '4',
     name: 'Software Engineering',
     description:
-      'Fixes a bug or makes a small change in a public repository, and returns a patch that was tested in a fresh copy. It does not push anything.',
+      'Fixes a bug or makes a small change in a public repository, and returns a patch that was tested in a fresh copy. It also reviews a repository or a change. It does not push anything.',
     isFor: [
       'Finding and fixing a bug that you describe',
       'Showing with a test that the bug was there and is gone',
       'Returning a patch to review',
+      'Reviewing a repository, or what changed between two branches',
     ],
     isNotFor: [
       'Private repositories, pull requests and pushing',
-      'Reviewing a whole repository or someone else’s change',
+      'Showing that code has no faults. A review only covers what it opened',
       'Databases, deployments and anything outside its sandbox',
     ],
     input,
     state,
-    output: engineeringReport,
+    output: z.union([engineeringReport, codeReview]),
     tools: [...Object.values(tools), check],
     limits: {
       maxSteps: 2 * MAX_TURNS + 20,
@@ -193,12 +219,22 @@ export function createEngineeringAgent(sandbox: SandboxAdapter, advisories: Advi
         patch: '',
         reproduced: false,
         concerns: [],
+        base: null,
+        added: null,
+        files: [],
+        opened: [],
+        proposed: [],
+        gaps: [],
       },
     }),
     steps: {
       async open({ state, call }) {
         const { repository, ref, installCommand, testCommand } = state.input;
         const opened = await call(tools.open, { repository, ref });
+        if (state.input.kind === 'review') {
+          const { sandboxId, commit, files } = opened;
+          return { next: 'survey', state: { ...state, sandboxId, commit, files } };
+        }
         const found = detectCommands(opened.files, opened.packageJson);
         const test = testCommand || found.test;
         if (!test) {
@@ -225,6 +261,47 @@ export function createEngineeringAgent(sandbox: SandboxAdapter, advisories: Advi
         };
       },
 
+      /** Collects what a review is about, then cuts the sandbox off. Nothing of it is ever run. */
+      async survey({ state, call }) {
+        const { sandboxId, commit, files } = state;
+        const { compareWith } = state.input;
+        const change = compareWith
+          ? await call(tools.compare, { sandboxId, commit, base: compareWith }).catch(
+              async (error: unknown) => {
+                await call(tools.close, { sandboxId });
+                throw error;
+              },
+            )
+          : null;
+        if (change && !change.patch) {
+          await call(tools.close, { sandboxId });
+          throw new RunError('NOTHING_CHANGED', `Nothing changed since ${compareWith!}`);
+        }
+        await call(tools.install, { sandboxId, command: '' });
+        const shown = change?.patch.slice(0, MAX_SHOWN_CHANGE);
+        const isCut = change !== null && change.patch.length > MAX_SHOWN_CHANGE;
+        const material = {
+          request: hideSecrets(state.input.task),
+          files,
+          ...(change && {
+            change: shown,
+            changedFiles: Object.keys(change.added),
+            ...(isCut && { note: 'The change is longer than this. Read the other files.' }),
+          }),
+        };
+        const messages: Message[] = [{ role: 'user', content: JSON.stringify(material) }];
+        return {
+          next: 'think',
+          state: {
+            ...state,
+            base: change?.base ?? null,
+            added: change?.added ?? null,
+            messages,
+            gaps: files.length >= 2_000 ? ['Only the first 2,000 files were listed.'] : [],
+          },
+        };
+      },
+
       async prepare({ state, call }) {
         const { sandboxId, commands } = state;
         const installed = await call(tools.install, { sandboxId, command: commands.install });
@@ -247,13 +324,14 @@ export function createEngineeringAgent(sandbox: SandboxAdapter, advisories: Advi
 
       async think({ state, generate }) {
         if (state.turns >= MAX_TURNS) {
-          return { next: 'diff', state: { ...state, summary: 'Stopped at the turn limit.' } };
+          const summary = 'Stopped at the turn limit.';
+          return { next: isReview(state) ? 'report' : 'diff', state: { ...state, summary } };
         }
         const answer = await generate({
           model: state.input.model,
-          system: SYSTEM,
+          system: isReview(state) ? REVIEW_SYSTEM : SYSTEM,
           messages: state.messages,
-          tools: modelTools,
+          tools: isReview(state) ? reviewTools : modelTools,
           maxOutputTokens: 16_000,
         });
         const { text, toolCalls } = answer;
@@ -285,12 +363,20 @@ export function createEngineeringAgent(sandbox: SandboxAdapter, advisories: Advi
         const { sandboxId, commands } = state;
         const results: Message[] = [];
         const changed = new Set(state.changed);
+        const opened = new Set(state.opened);
+        let { proposed } = state;
         let summary: string | undefined;
         // One after another: a test must see the edit that came before it.
         for (const { id, name, input: raw } of state.pending) {
           let output: unknown;
-          const target = Object.hasOwn(offered, name) ? offered[name] : undefined;
-          if (name === 'finish') {
+          // A name that was not offered is refused here too, not only left out of the list.
+          const isOffered = Object.hasOwn(offered, name) && (!isReview(state) || READS.has(name));
+          const target = isOffered ? offered[name] : undefined;
+          if (name === 'finish' && isReview(state)) {
+            const review = reviewResult.safeParse(raw);
+            if (review.success) ({ summary, findings: proposed } = review.data);
+            output = review.success ? 'Done.' : { error: z.prettifyError(review.error) };
+          } else if (name === 'finish') {
             summary = finish.safeParse(raw).data?.summary ?? '';
             output = 'Done.';
           } else if (!target) {
@@ -306,6 +392,7 @@ export function createEngineeringAgent(sandbox: SandboxAdapter, advisories: Advi
               if (name === 'edit' || name === 'write') {
                 changed.add((given as { path: string }).path);
               }
+              if (name === 'read') opened.add((given as { path: string }).path);
             } catch (error) {
               if (!(error instanceof ToolError)) throw error;
               output = { error: error.message };
@@ -317,11 +404,45 @@ export function createEngineeringAgent(sandbox: SandboxAdapter, advisories: Advi
           ...state,
           pending: [],
           changed: [...changed],
+          opened: [...opened],
+          proposed: proposed.slice(0, MAX_FINDINGS),
           messages: trimConversation([...state.messages, ...results]),
         };
         return summary === undefined
           ? { next: 'think', state: next }
-          : { next: 'diff', state: { ...next, summary: summary.slice(0, 5_000) } };
+          : {
+              next: isReview(state) ? 'report' : 'diff',
+              state: { ...next, summary: summary.slice(0, 5_000) },
+            };
+      },
+
+      /** Looks up every quotation in its file. What is not there is not reported. */
+      async report({ state, call }) {
+        const { sandboxId, proposed } = state;
+        const known = proposed.filter(
+          ({ file, quote }) => path.safeParse(file).success && quote.length <= 5_000,
+        );
+        const { lines } = await call(tools.locate, {
+          sandboxId,
+          quotes: known.map(({ file, quote }) => ({ path: file, quote })),
+        });
+        const places = proposed.map((item) => lines[known.indexOf(item)] ?? null);
+        await call(tools.close, { sandboxId }).catch((error: unknown) => {
+          if (!(error instanceof ToolError)) throw error;
+        });
+        const { findings, gaps } = settle(proposed, places, state.added);
+        return {
+          done: {
+            repository: state.input.repository,
+            commit: state.commit,
+            base: state.base,
+            summary: state.summary,
+            findings,
+            opened: state.opened,
+            files: state.files.length,
+            gaps: [...state.gaps, ...gaps],
+          },
+        };
       },
 
       async diff({ state, call }) {

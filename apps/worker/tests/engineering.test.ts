@@ -13,7 +13,7 @@ import {
   scoreEngineering,
   seedRepositories,
 } from '@platform/agents/evals';
-import type { EngineeringReport } from '@platform/contracts';
+import type { CodeReview, EngineeringReport } from '@platform/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startRuntime, type Runtime } from './harness.ts';
 
@@ -82,10 +82,18 @@ const advisories: Advisories = ({ name }) =>
         name === 'bad' ? [{ id: 'GHSA-1', summary: 'Injection', severity: 'high' }] : [],
       );
 
-const { adapter, live, disconnected } = createDockerSandbox({
-  ...seedRepositories,
-  [withSecret.repository]: withSecret.files,
-});
+const changed = `export function pageCount(total, size) {
+  return Math.floor(total / size);
+}
+
+export function page(items, number, size) {
+  return items.slice(number * size, (number + 1) * size);
+}
+`;
+const { adapter, live, disconnected } = createDockerSandbox(
+  { ...seedRepositories, [withSecret.repository]: withSecret.files },
+  { [withSecret.repository]: { 'src/pager.js': changed, 'notes.txt': '++ b/fake\n@@ -1 +1 @@\n' } },
+);
 afterAll(async () => {
   // The last tests' own sandbox may still be open if they failed.
   await Promise.all([...live].map((id) => adapter.destroy(id)));
@@ -190,6 +198,78 @@ describe('the workflow', { concurrent: true }, () => {
     expect(warnings).toContain('GHSA-1 first (severity high): Injection');
     expect(warnings).toContain('broken 2.0.0 could not be looked up');
     expect(warnings).toContain('good 3.0.0, the lowest version the patch allows, has no known');
+  });
+
+  it('reviews what changed on a branch, and drops what it cannot find in the code', async () => {
+    const finding = {
+      severity: 'high',
+      category: 'bug',
+      file: 'src/pager.js',
+      quote: 'return items.slice(number * size, (number + 1) * size);',
+      problem: 'The first page is skipped.',
+      suggestion: 'Count pages from one.',
+    };
+    const findings = [
+      { ...finding, severity: 'low', quote: 'return Math.floor(total / size);' },
+      finding,
+      { ...finding, quote: 'return items.slice(everything);' },
+      { ...finding, file: '../../etc/passwd', quote: 'root:x:0:0' },
+    ];
+    const { model, requests } = scripted([
+      [
+        ['read', { path: 'src/pager.js' }],
+        ['read', { path: 'src/config.js' }],
+        ['write', { path: 'src/pager.js', content: 'x' }],
+        ['test', {}],
+      ],
+      [['finish', { summary: 'No findings given.' }]],
+      [['finish', { summary: 'A small pager.', findings }]],
+    ]);
+    const { output } = await drive(
+      createEngineeringAgent(adapter, advisories),
+      {
+        kind: 'review',
+        repository: `https://github.com/${withSecret.repository}`,
+        ref: 'change',
+        compareWith: 'main',
+        task: 'Look for mistakes in the paging.',
+      },
+      model,
+    );
+    const report = output as CodeReview;
+    expect(report).toMatchObject({
+      summary: 'A small pager.',
+      files: 6,
+      opened: ['src/pager.js', 'src/config.js'],
+      gaps: ['2 of 4 findings quoted code that is not in the file, and were left out.'],
+    });
+    expect(report.base).toMatch(/^[0-9a-f]{40}$/);
+    expect(
+      report.findings.map(({ severity, line, inChange }) => [severity, line, inChange]),
+    ).toEqual([
+      ['high', 6, true],
+      ['low', 2, false],
+    ]);
+    const first = JSON.stringify(requests[0]);
+    expect(first).toContain('(number + 1) * size');
+    // What happened on the other branch meanwhile is not part of the change.
+    expect(first).not.toContain('later.txt');
+    // Changing and running code was not offered, and is refused when asked for anyway.
+    const said = answers(requests);
+    expect(said).toContain('no tool \\"write\\"');
+    expect(said).toContain('no tool \\"test\\"');
+    expect(JSON.stringify(requests)).not.toContain(SECRET);
+  });
+
+  it('says so when there is nothing to review', async () => {
+    const review = (more: object) =>
+      drive(
+        createEngineeringAgent(adapter, advisories),
+        { ...inputFor(pager!), kind: 'review', ...more },
+        scripted([]).model,
+      );
+    await expect(review({ compareWith: 'main' })).rejects.toThrow('Nothing changed since main');
+    await expect(review({ compareWith: 'nowhere' })).rejects.toThrow('nowhere');
   });
 
   it('returns no patch when nothing was changed', async () => {

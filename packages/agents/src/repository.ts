@@ -1,6 +1,7 @@
 import { defineTool, ToolError } from '@platform/agent-runtime';
 import { commandResult } from '@platform/contracts';
 import { z } from 'zod';
+import { addedLines, lineOf } from './code-review.ts';
 import { HIDDEN, hideSecrets } from './code-safety.ts';
 
 /**
@@ -39,7 +40,7 @@ const QUICK_MS = 60_000;
 export const quote = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`;
 
 const sandboxId = z.string();
-const path = z
+export const path = z
   .string()
   .min(1)
   .max(500)
@@ -126,6 +127,77 @@ export function repositoryTools(sandbox: SandboxAdapter) {
         await sandbox.destroy(id);
         throw error;
       }
+    },
+  });
+
+  const compare = defineTool({
+    ...common,
+    name: 'repository.compare',
+    description: 'Shows what changed since another branch, tag or commit split off.',
+    input: z.object({ sandboxId, commit: z.string(), base: z.string() }),
+    output: z.object({
+      base: z.string(),
+      patch: z.string(),
+      added: z.record(z.string(), z.array(z.number())),
+    }),
+    repeatable: true,
+    timeoutMs: 6 * 60_000,
+    maxOutputBytes: 2_000_000,
+    maxPerMinute: 10,
+    target: (input) => input.base,
+    async execute(input, { signal }) {
+      // The whole history, but only the files that differ. A change is judged from where it split off,
+      // so that later work on the other branch does not look like part of it.
+      const fetch = (ref: string) =>
+        `git fetch -q --filter=blob:none --depth=2147483647 origin ${quote(ref)}`;
+      const found = await must(
+        input.sandboxId,
+        inRepo(
+          `export GIT_TERMINAL_PROMPT=0 && ${fetch(input.commit)} && ${fetch(input.base)} && { git merge-base FETCH_HEAD HEAD || { echo 'The two have no history in common'; exit 1; }; }`,
+        ),
+        signal,
+        COMMAND_MS,
+      );
+      const base = found.trim().split('\n').at(-1)!;
+      const patch = await must(
+        input.sandboxId,
+        inRepo(`git diff --no-ext-diff --no-textconv --no-color ${quote(base)} HEAD`),
+        signal,
+        COMMAND_MS,
+      );
+      if (patch.length > MAX_PATCH) {
+        throw new ToolError('CHANGE_TOO_LARGE', 'The change is too large to review in one go');
+      }
+      return { base, patch: hideSecrets(patch), added: addedLines(patch) };
+    },
+  });
+
+  const locate = defineTool({
+    ...common,
+    name: 'repository.locate',
+    description: 'Finds the lines on which quoted code stands.',
+    input: z.object({
+      sandboxId,
+      quotes: z.array(z.object({ path, quote: z.string().max(5_000) })).max(50),
+    }),
+    output: z.object({ lines: z.array(z.number().nullable()) }),
+    repeatable: true,
+    timeoutMs: 3 * 60_000,
+    maxOutputBytes: 10_000,
+    maxPerMinute: 30,
+    target: ({ quotes }) => `${quotes.length} passages`,
+    async execute(input, { signal }) {
+      const lines: (number | null)[] = [];
+      for (const { path: file, quote: wanted } of input.quotes) {
+        const { exitCode, output } = await run(
+          input.sandboxId,
+          inRepo(`head -c ${MAX_PATCH} -- ${quote(file)}`),
+          signal,
+        );
+        // Compared as the model saw it, with secrets hidden.
+        lines.push(exitCode === 0 ? lineOf(wanted, hideSecrets(output)) : null);
+      }
+      return { lines };
     },
   });
 
@@ -365,7 +437,7 @@ export function repositoryTools(sandbox: SandboxAdapter) {
     },
   });
 
-  return { open, install, test, search, read, edit, write, diff, verify, close };
+  return { open, compare, locate, install, test, search, read, edit, write, diff, verify, close };
 }
 
 /** The real value would be lost if the placeholder were written back. */

@@ -1,5 +1,6 @@
 import type {
   DevopsReport,
+  CodeReview,
   EngineeringReport,
   IncidentEvidence,
   IncidentReport,
@@ -268,6 +269,43 @@ test('an engineering report shows the patch and what the tests proved', async ({
   await page.getByText('With the patch, in a fresh copy: passed').click();
   await expect(page.getByText('# pass 3')).toBeVisible();
   await inspect(page, 'engineering');
+});
+
+test('a code review shows each finding with its code and place', async ({ page }) => {
+  await signIn(page, await signUp(page, 'Rae'));
+  await newWorkspace(page);
+  await startRun(page, 'ok');
+  await expect(page.getByText('Finished').first()).toBeVisible();
+  const finding = {
+    severity: 'high' as const,
+    category: 'bug' as const,
+    file: 'src/a b/pager.js',
+    line: 6,
+    quote: 'return items.slice(number * size);',
+    problem: 'The first page is skipped.',
+    suggestion: 'Count pages from one.',
+    inChange: true,
+  };
+  const report: CodeReview = {
+    repository: 'https://github.com/seed/pager',
+    commit: '0f3c1d2e0f3c1d2e',
+    base: '9a8b7c6d9a8b7c6d',
+    summary: 'Cuts lists into pages.',
+    findings: [finding, { ...finding, severity: 'low', category: 'tests', inChange: false }],
+    opened: ['src/a b/pager.js'],
+    files: 12,
+    gaps: ['1 of 3 findings quoted code that is not in the file, and were left out.'],
+  };
+  await showInstead(page, 'software-engineering', report);
+  await page.reload();
+  await expect(page.getByText('2 findings')).toBeVisible();
+  await expect(page.getByText('Opened 1 of 12 files.')).toBeVisible();
+  await expect(page.getByRole('link', { name: /line 6/ }).first()).toHaveAttribute(
+    'href',
+    'https://github.com/seed/pager/blob/0f3c1d2e0f3c1d2e/src/a%20b/pager.js#L6',
+  );
+  await expect(page.getByText('The change did not touch these lines')).toHaveCount(1);
+  await inspect(page, 'review');
 });
 
 test('an incident report shows causes, the evidence behind them and a postmortem', async ({
