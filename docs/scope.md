@@ -19,6 +19,16 @@ why each gives equal safety for less work. Any of them can be reversed; the last
 | All integrations designed up front | One real integration per agent first, then others | An adapter interface drawn from one real case plus one planned case is better than one drawn from ten imagined cases | Each agent's milestone |
 | shadcn/ui | Native `<dialog>`, `<select>` and form controls, styled with Tailwind | The browser already handles focus, keyboard and phones for them, and they run under a strict content policy | A screen needs a control the browser lacks, such as a searchable list |
 
+## Left out of Incident Response for now
+
+- **Detecting incidents.** A person starts an investigation. Prometheus already evaluates alert rules and
+  does it better than polling from here would; taking in its alerts is step 3.3c.
+- **A status, severity and list of open incidents.** A run is the incident record. More makes sense once
+  alerts open incidents by themselves.
+- **"Confirmed" causes.** The agent only reads, so it can measure that something changed, but not prove why.
+  Measurements are shown as findings; causes are at most "well supported".
+- **Carrying out a fix.** The brief wants recommendations only at first.
+
 ## Decided by the owner
 
 - **Managed sandbox for generated code** (26 December 2026), on a free plan while in development, with a
@@ -26,17 +36,18 @@ why each gives equal safety for less work. Any of them can be reversed; the last
   outbound network can be switched off per sandbox, and upgrading changes the plan, not the code. It sits
   behind an interface owned by the Software Engineering agent, so the provider can be replaced.
 
+- **All five agents are built** (27 December 2026), in the order of the brief. The proposal to stop after
+  two for now is settled by "let's continue with next".
+- **Tests with real keys come last** (27 December 2026), for all agents together. Until then no agent has
+  been proven with a real model, and the roadmap says so.
+
 ## Recommended, needs your view before it starts
 
 These change what the product does, so they are proposals. None affects Phases 1 or 2.
 
-1. **Ship two agents before building five.** Deep Research and Software Engineering exercise every
-   part of the runtime: untrusted input, long runs, sandboxing and approvals. The other three mostly
-   add integrations, and each needs a real environment (a monitored service, a SIEM, a cluster) to be
-   validated honestly. The brief forbids simulating those.
-2. **Merge Incident Response and DevOps at the tool level.** Both read Kubernetes, CI, deployments,
+1. **Merge Incident Response and DevOps at the tool level.** Both read Kubernetes, CI, deployments,
    Prometheus and CloudWatch. Keep two agents if you want two entry points, but one set of adapters.
-3. **Drop cost intelligence from version 1.** It needs billing access and weeks of history, and
+2. **Drop cost intelligence from version 1.** It needs billing access and weeks of history, and
    shares nothing with the rest.
 
 ## Kept, although it is a lot for one person

@@ -13,6 +13,7 @@ COPY packages/agent-runtime/package.json packages/agent-runtime/
 COPY packages/agents/package.json packages/agents/
 COPY packages/contracts/package.json packages/contracts/
 COPY packages/database/package.json packages/database/
+COPY packages/integrations/package.json packages/integrations/
 COPY packages/messaging/package.json packages/messaging/
 COPY packages/observability/package.json packages/observability/
 RUN --mount=type=cache,target=/root/.cache/pnpm --mount=type=cache,target=/root/.local/share/pnpm/store \
@@ -49,6 +50,7 @@ COPY packages/agent-runtime/src packages/agent-runtime/src
 COPY packages/agents/src packages/agents/src
 COPY packages/contracts/src packages/contracts/src
 COPY packages/database/src packages/database/src
+COPY packages/integrations/src packages/integrations/src
 COPY packages/messaging/src packages/messaging/src
 COPY packages/observability/src packages/observability/src
 COPY packages/database/migrations packages/database/migrations

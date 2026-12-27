@@ -62,6 +62,8 @@ services:
       DATABASE_URL: *database
       REDIS_URL: redis://redis:6379
       AUTH_SECRET: development-only-secret-do-not-deploy
+      ENCRYPTION_KEYS: &encryption-keys ZGV2ZWxvcG1lbnQtb25seS1kby1ub3QtZGVwbG95ISE=
+      INTEGRATION_NETWORKS: &integration-networks 172.16.0.0/12,192.168.0.0/16
       # Browser tests sign up many people from one address.
       AUTH_RATE_LIMIT_PER_MINUTE: 500
       RATE_LIMIT_PER_MINUTE: 5000
@@ -85,6 +87,8 @@ services:
       REDIS_URL: redis://redis:6379
       SMTP_URL: smtp://mailpit:1025
       MAIL_FROM: Agent Platform <no-reply@platform.localhost>
+      ENCRYPTION_KEYS: *encryption-keys
+      INTEGRATION_NETWORKS: *integration-networks
       # From .env or the shell. Empty means that provider is not configured.
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}

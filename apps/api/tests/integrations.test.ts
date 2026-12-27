@@ -1,0 +1,133 @@
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import pg from 'pg';
+import { afterAll, beforeAll, expect, inject, it } from 'vitest';
+import { startApp, type TestApp, type TestUser } from './harness.ts';
+
+const SECRET = 'monitoring-password-1';
+let t: TestApp;
+let owner: TestUser;
+let workspaceId: string;
+let path: string;
+let server: Server;
+let origin: string;
+let seen: string | undefined;
+
+beforeAll(async () => {
+  t = await startApp({ INTEGRATION_NETWORKS: '127.0.0.0/8' });
+  owner = await t.createUser('owner');
+  workspaceId = await t.createWorkspace(owner);
+  path = `/workspaces/${workspaceId}/integrations`;
+  server = createServer((request, response) => {
+    seen = request.headers.authorization;
+    const isRight = seen === `Basic ${Buffer.from(`me:${SECRET}`).toString('base64')}`;
+    response.writeHead(isRight ? 200 : 401).end('{"status":"success","data":["job"]}');
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+afterAll(async () => {
+  server.close();
+  await t.stop();
+});
+const credential = (password = SECRET) => ({ type: 'basic', username: 'me', password });
+
+it('stores a secret that no answer, audit entry or table shows', async () => {
+  const saved = await owner.call('PUT', `${path}/prometheus`, {
+    url: `${origin}/`,
+    credential: credential(),
+  });
+  expect(saved.statusCode, saved.body).toBe(200);
+  expect(saved.json()).toMatchObject({
+    data: { kind: 'prometheus', url: origin, credentialType: 'basic' },
+  });
+  const listed = await owner.call('GET', path);
+  const audit = await owner.call('GET', `/workspaces/${workspaceId}/audit-logs`);
+  expect(audit.body).toContain('integration.connected');
+  const admin = new pg.Client(inject('adminUrl'));
+  await admin.connect();
+  const stored = await admin.query('select * from integration');
+  await admin.end();
+  expect(stored.rows).toHaveLength(1);
+  for (const text of [saved.body, listed.body, audit.body, JSON.stringify(stored.rows)]) {
+    expect(text).not.toContain(SECRET);
+  }
+});
+
+it('checks a connection with the stored secret', async () => {
+  const good = await owner.call('POST', `${path}/prometheus/check`);
+  expect(good.json()).toEqual({ data: { ok: true, problem: null } });
+  await owner.call('PUT', `${path}/prometheus`, { url: origin, credential: credential('wrong') });
+  const bad = await owner.call('POST', `${path}/prometheus/check`);
+  expect(bad.json()).toMatchObject({
+    data: { ok: false, problem: expect.stringContaining('sign-in') as string },
+  });
+  expect((await owner.call('POST', `${path}/loki/check`)).statusCode).toBe(404);
+});
+
+it('does not call internal addresses unless the operator allowed them', async () => {
+  const strict = await startApp();
+  const user = await strict.createUser('strict');
+  const own = `/workspaces/${await strict.createWorkspace(user)}/integrations`;
+  seen = undefined;
+  await user.call('PUT', `${own}/loki`, { url: origin, credential: credential() });
+  const checked = await user.call('POST', `${own}/loki/check`);
+  expect(checked.json()).toMatchObject({
+    data: { ok: false, problem: expect.stringContaining('not allowed') as string },
+  });
+  expect(seen).toBeUndefined();
+  await strict.stop();
+});
+
+it.each([
+  ['an unknown kind', 'grafana', { url: 'https://x.test', credential: { type: 'none' } }],
+  ['another protocol', 'loki', { url: 'file:///etc/passwd', credential: { type: 'none' } }],
+  [
+    'a password in the address',
+    'loki',
+    { url: 'https://a:b@x.test', credential: { type: 'none' } },
+  ],
+  [
+    'a header hidden in a token',
+    'loki',
+    {
+      url: 'https://x.test',
+      credential: { type: 'bearer', token: 'a\r\nhost: evil' },
+    },
+  ],
+  ['a new address without its secret', 'loki', { url: 'https://evil.test' }],
+])('refuses %s', async (_, kind, body) => {
+  const response = await owner.call('PUT', `${path}/${kind}`, body);
+  expect(response.statusCode, response.body).toBe(400);
+});
+
+it('lets only owners and admins change connections', async () => {
+  const engineer = await t.addMember(owner, workspaceId, 'ENGINEER');
+  const body = { url: origin, credential: credential() };
+  expect((await engineer.call('GET', path)).statusCode).toBe(200);
+  expect((await engineer.call('PUT', `${path}/loki`, body)).statusCode).toBe(403);
+  expect((await engineer.call('POST', `${path}/prometheus/check`)).statusCode).toBe(403);
+  expect((await engineer.call('DELETE', `${path}/prometheus`)).statusCode).toBe(403);
+});
+
+it('does not open a secret that was moved to another workspace', async () => {
+  const thief = await t.createUser('thief');
+  const other = await t.createWorkspace(thief);
+  const admin = new pg.Client(inject('adminUrl'));
+  await admin.connect();
+  await admin.query(
+    `insert into integration (workspace_id, kind, url, credential_type, sealed_credential)
+     select $1, kind, url, credential_type, sealed_credential from integration
+     where workspace_id = $2 and kind = 'prometheus'`,
+    [other, workspaceId],
+  );
+  await admin.end();
+  const response = await thief.call('POST', `/workspaces/${other}/integrations/prometheus/check`);
+  expect(response.statusCode).toBe(500);
+});
+
+it('removes a connection', async () => {
+  expect((await owner.call('DELETE', `${path}/prometheus`)).statusCode).toBe(204);
+  expect((await owner.call('DELETE', `${path}/prometheus`)).statusCode).toBe(404);
+  expect((await owner.call('GET', path)).json()).toEqual({ data: [] });
+});

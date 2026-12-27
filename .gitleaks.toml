@@ -1,0 +1,6 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "The development encryption key: it says so when decoded, and the API refuses it in production"
+regexes = ['''ZGV2ZWxvcG1lbnQtb25seS1kby1ub3QtZGVwbG95ISE=''']

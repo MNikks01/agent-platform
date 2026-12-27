@@ -33,6 +33,14 @@ describe('cross-tenant access over HTTP', () => {
       ['DELETE', `/workspaces/${workspaceId}/invitations/${randomUUID()}`],
       ['POST', `/workspaces/${workspaceId}/invitations/accept`, { token: 'guess' }],
       ['GET', `/workspaces/${workspaceId}/audit-logs`],
+      ['GET', `/workspaces/${workspaceId}/integrations`],
+      [
+        'PUT',
+        `/workspaces/${workspaceId}/integrations/loki`,
+        { url: 'https://evil.test', credential: { type: 'none' } },
+      ],
+      ['POST', `/workspaces/${workspaceId}/integrations/loki/check`],
+      ['DELETE', `/workspaces/${workspaceId}/integrations/loki`],
     ] as const;
 
   it('answers a stranger exactly as if the workspace did not exist', async () => {

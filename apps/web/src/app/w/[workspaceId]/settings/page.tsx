@@ -1,10 +1,20 @@
 'use client';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { Connections } from '../../../../components/connections.tsx';
 import { Button, controlClass, Failure, Field } from '../../../../components/ui.tsx';
 import { api } from '../../../../lib/api.ts';
 import { useCan, useWorkspace, useWorkspaceId } from '../../../../lib/queries.ts';
 
 export default function Settings() {
+  return (
+    <div className="space-y-14">
+      <General />
+      <Connections />
+    </div>
+  );
+}
+
+function General() {
   const id = useWorkspaceId();
   const cache = useQueryClient();
   const { data } = useWorkspace();

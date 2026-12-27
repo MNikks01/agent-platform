@@ -1,4 +1,9 @@
-import type { EngineeringReport, ResearchReport } from '@platform/contracts';
+import type {
+  EngineeringReport,
+  IncidentEvidence,
+  IncidentReport,
+  ResearchReport,
+} from '@platform/contracts';
 import { expect } from '@playwright/test';
 import {
   showInstead,
@@ -117,6 +122,22 @@ test('settings save, and a forgotten password can be replaced', async ({ page })
   await expect(page.getByLabel('People may approve their own runs')).not.toBeChecked();
   await expect(page.getByLabel('Model budget per month, US dollars')).toHaveValue('25');
   await inspect(page, 'settings');
+
+  await page.getByRole('button', { name: 'Connect Prometheus' }).click();
+  await page.getByLabel('Address').fill('http://127.0.0.1:9090');
+  await page.getByLabel('Sign-in').selectOption('Token');
+  await page.getByLabel('Token', { exact: true }).fill('only-for-this-test');
+  await inspect(page, 'connect');
+  await page.getByRole('button', { name: 'Save Prometheus' }).click();
+  // The server must not call itself just because a customer asks.
+  await expect(
+    page.getByText(/Check failed: the address of Prometheus is not allowed/),
+  ).toBeVisible();
+  await expect(page.getByText('http://127.0.0.1:9090, with a token.')).toBeVisible();
+  await inspect(page, 'connected');
+  await page.getByRole('button', { name: 'Remove Prometheus' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Remove Prometheus' }).click();
+  await expect(page.getByText('Not connected, so metrics are not available.')).toBeVisible();
   await startRun(page, 'approval');
   await page.getByRole('button', { name: 'Approve once' }).click();
   await expect(page.getByText('Someone else must approve this request')).toBeVisible();
@@ -232,4 +253,98 @@ test('an engineering report shows the patch and what the tests proved', async ({
   await page.getByText('With the patch, in a fresh copy: passed').click();
   await expect(page.getByText('# pass 3')).toBeVisible();
   await inspect(page, 'engineering');
+});
+
+test('an incident report shows causes, the evidence behind them and a postmortem', async ({
+  page,
+}) => {
+  await signIn(page, await signUp(page, 'Ira'));
+  await newWorkspace(page);
+  await startRun(page, 'ok');
+  await expect(page.getByText('Finished').first()).toBeVisible();
+  const end = Date.UTC(2026, 0, 1, 13) / 1000;
+  const at = (minute: number) => new Date((end - 3_600 + minute * 60) * 1000).toISOString();
+  const evidence = (
+    id: string,
+    minute: number | null,
+    more: Partial<IncidentEvidence>,
+  ): IncidentEvidence => ({
+    id,
+    source: 'metrics',
+    kind: 'metric',
+    title: id,
+    query: `sum(${id}{})`,
+    state: 'up',
+    at: minute === null ? null : at(minute),
+    until: null,
+    before: 0.05,
+    during: 9.17,
+    points: Array.from({ length: 60 }, (_, i) => {
+      const time = i * 2 - 60;
+      return [end - 3_600 + time * 60, minute !== null && time >= minute ? 9 + (i % 3) / 5 : 0.05];
+    }),
+    sample: null,
+    ...more,
+  });
+  const line =
+    "POST /checkout 500 TypeError: Cannot read properties of undefined (reading 'taxRate')";
+  const report: IncidentReport = {
+    description: 'Checkout shows an error page',
+    window: { from: at(0), to: at(60), baselineFrom: at(-60), baselineTo: at(0) },
+    outcome: 'likely_cause',
+    summary: 'Checkout has failed since shortly after version 4.12.0 was released.',
+    impact: 'About one in five requests failed.',
+    causes: [
+      {
+        statement: 'Version 4.12.0 breaks the tax calculation in checkout',
+        strength: 'strong',
+        doubts: [],
+        supports: ['release', 'line'],
+        contradicts: [],
+        recommendation: 'Go back to version 4.11.0, then find out why the tax rate is missing.',
+      },
+      {
+        statement: 'The server is overloaded',
+        strength: 'weak',
+        doubts: ['Nothing that changed supports it, apart from the symptom.'],
+        supports: ['errors'],
+        contradicts: ['cpu'],
+        recommendation: 'Look at the load again if going back does not help.',
+      },
+    ],
+    evidence: [
+      evidence('errors', 20, { title: 'http_requests_total (status=500) per second' }),
+      evidence('release', 18, {
+        kind: 'change',
+        state: 'new',
+        title: 'shop now runs version 4.12.0',
+        points: [],
+      }),
+      evidence('line', 20, {
+        source: 'logs',
+        kind: 'log',
+        state: 'new',
+        title: line,
+        sample: line,
+        before: 0,
+        during: 240,
+        points: Array.from({ length: 40 }, (_, i) => [end - 2_400 + i * 60, 6]),
+      }),
+      evidence('cpu', null, { title: 'cpu', state: 'normal', before: 0.35, during: 0.35 }),
+    ],
+    timeline: [],
+    unknowns: ['Traces were not looked at.'],
+    followUps: ['Test checkout with a product that has no tax rate.'],
+  };
+  await showInstead(page, 'incident-response', report);
+  await page.reload();
+  await expect(page.getByText('There is a well supported cause.')).toBeVisible();
+  // Numbered by time, so the release comes before the errors it caused.
+  await page.getByRole('link', { name: 'Evidence 1' }).click();
+  await expect(page.locator('#evidence-release')).toBeInViewport();
+  await expect(page.getByRole('img', { name: /Rose from 0.05 to 9.17/ })).toBeVisible();
+  const downloading = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download postmortem draft' }).click();
+  expect((await downloading).suggestedFilename()).toBe('postmortem.md');
+  await inspect(page, 'incident');
 });

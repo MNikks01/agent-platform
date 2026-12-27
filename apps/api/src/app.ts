@@ -22,6 +22,7 @@ import { auditRoutes } from './modules/audit.ts';
 import { createAuth, registerAuthRoutes } from './modules/auth.ts';
 import { executionRoutes } from './modules/executions.ts';
 import { registerHealthRoutes } from './modules/health.ts';
+import { integrationRoutes } from './modules/integrations.ts';
 import { invitationRoutes } from './modules/invitations.ts';
 import { memberRoutes } from './modules/members.ts';
 import { streamRoutes } from './modules/stream.ts';
@@ -62,7 +63,7 @@ export async function buildApp({
   await app.register(cors, {
     origin: config.WEB_ORIGIN,
     credentials: true,
-    methods: ['GET', 'POST', 'PATCH', 'DELETE'],
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
   });
   await app.register(rateLimit, {
     redis,
@@ -96,6 +97,7 @@ export async function buildApp({
         await v1.register(memberRoutes(db));
         await v1.register(invitationRoutes(db, config));
         await v1.register(auditRoutes(db));
+        await v1.register(integrationRoutes(db, config));
         await v1.register(executionRoutes(runtime));
         await v1.register(approvalRoutes(runtime));
         await v1.register(streamRoutes(db, redis));

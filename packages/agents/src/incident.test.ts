@@ -1,0 +1,305 @@
+import { ToolError, type LanguageModel, type ModelRequest } from '@platform/agent-runtime';
+import type { IncidentEvidence, IncidentReport } from '@platform/contracts';
+import { describe, expect, it } from 'vitest';
+import { drive } from '../evals/drive.ts';
+import { createIncidentAgent, weigh, type Monitoring } from './incident.ts';
+import type { Point } from './signals.ts';
+
+type Reply = (material: never) => unknown;
+/** Answers by which step is asking, which it tells from the fields wanted. */
+function scripted(replies: { queries?: Reply[]; conclusion?: Reply }) {
+  const requests: ModelRequest[] = [];
+  let round = 0;
+  const model: LanguageModel = {
+    generate(request) {
+      requests.push(request);
+      const isPlan = 'metrics' in (request.schema as unknown as { shape: object }).shape;
+      const material = JSON.parse((request.messages[0] as { content: string }).content) as never;
+      const reply = isPlan ? replies.queries?.[round++] : replies.conclusion;
+      return Promise.resolve({
+        text: '',
+        object: reply ? reply(material) : { metrics: [], logs: [] },
+        toolCalls: [],
+        finishReason: 'stop',
+        inputTokens: 1,
+        outputTokens: 1,
+        costMicroUsd: 1,
+      });
+    },
+  };
+  return { model, requests };
+}
+
+const metric = (name: string, more: object = {}) => ({
+  metric: name,
+  measure: 'value',
+  combine: 'sum',
+  where: [],
+  by: [],
+  ...more,
+});
+const logs = { where: [{ label: 'app', op: '=', value: 'shop' }], contains: '' };
+const jumpAt =
+  (share: number, before = 1, after = 9) =>
+  ({ from, to, step }: { from: number; to: number; step: number }): Point[] =>
+    Array.from({ length: Math.floor((to - from) / step) }, (_, i) => {
+      const time = from + i * step;
+      return [time, time < from + (to - from) * share ? before : after];
+    });
+
+type Series = Record<string, ReturnType<typeof jumpAt>>;
+function fake(series: Series, overrides: Partial<Monitoring> = {}) {
+  const asked: string[] = [];
+  const monitoring: Monitoring = {
+    connected: () => Promise.resolve({ metrics: true, logs: true }),
+    metricNames: () => Promise.resolve(Object.keys(series)),
+    series: ({ metric: name }, span) => {
+      asked.push(name);
+      return Promise.resolve({
+        query: name,
+        series: [{ labels: {}, points: (series[name] ?? series[`${name}_bucket`])!(span) }],
+      });
+    },
+    logLabels: () => Promise.resolve([{ label: 'app', values: ['shop'] }]),
+    logLines: (_, { from, to }) =>
+      Promise.resolve({
+        query: '{app="shop"}',
+        lines: [{ time: (from + to) / 2, line: 'all is well' }],
+      }),
+    ...overrides,
+  };
+  return { monitoring, asked };
+}
+const investigate = async (
+  monitoring: Monitoring,
+  replies: Parameters<typeof scripted>[0],
+  input: object = {},
+) => {
+  const { model, requests } = scripted(replies);
+  const agent = createIncidentAgent(monitoring);
+  const description = 'Checkout is failing for everyone';
+  const { output } = await drive(agent, { description, ...input }, model);
+  return { report: output as IncidentReport, requests };
+};
+const conclusion = (more: object) => () => ({
+  summary: 'Errors rose.',
+  impact: 'Checkout failed.',
+  symptom: 'e1',
+  causes: [],
+  unknowns: [],
+  followUps: [],
+  ...more,
+});
+const cause = (supports: string[], contradicts: string[] = []) => ({
+  statement: 'The queue filled up',
+  supports,
+  contradicts,
+  recommendation: 'Add workers',
+});
+
+describe('an investigation', () => {
+  it('builds the report from what it measured', async () => {
+    const { monitoring } = fake({
+      errors: jumpAt(0.75),
+      queue: jumpAt(0.7),
+      memory: jumpAt(0.7, 5, 50),
+      steady: jumpAt(0.7, 3, 3),
+    });
+    const { report } = await investigate(monitoring, {
+      queries: [
+        () => ({ metrics: ['errors', 'queue'].map((name) => metric(name)), logs: [logs] }),
+        () => ({ metrics: ['memory', 'steady'].map((name) => metric(name)), logs: [] }),
+      ],
+      conclusion: conclusion({ causes: [cause(['e2', 'e3', 'e99'])] }),
+    });
+    expect(report.outcome).toBe('likely_cause');
+    expect(report.causes[0]).toMatchObject({
+      strength: 'strong',
+      doubts: [],
+      supports: ['e2', 'e3'],
+    });
+    expect(report.evidence.map(({ title, state }) => `${title} ${state}`)).toEqual([
+      'errors up',
+      'queue up',
+      'memory up',
+      'steady normal',
+    ]);
+    // In order of time, not of discovery, and without what stayed normal.
+    expect(report.timeline.map(({ evidence }) => evidence)).toEqual(['e2', 'e3', 'e1']);
+    expect(report.timeline[0]!.text).toBe('queue rose from 1 to 9');
+  });
+
+  it('asks the model for no explanation when nothing changed', async () => {
+    const { monitoring } = fake({ steady: jumpAt(0.7, 3, 3) });
+    const { report, requests } = await investigate(monitoring, {
+      queries: [() => ({ metrics: [metric('steady')], logs: [logs] })],
+    });
+    expect(report).toMatchObject({ outcome: 'nothing_unusual', causes: [], timeline: [] });
+    expect(requests).toHaveLength(2);
+  });
+
+  it('runs only queries about things that exist, once', async () => {
+    const { monitoring, asked } = fake({
+      errors: jumpAt(0.75),
+      time_bucket: jumpAt(0.5, 1, 1),
+    });
+    const wanted = {
+      metrics: [
+        metric('errors'),
+        metric('errors'),
+        metric('invented'),
+        metric('errors{} or vector(1)'),
+        metric('errors', { by: ['a) or (b'] }),
+        metric('errors', { measure: 'p95' }),
+        metric('time', { measure: 'p95' }),
+        metric('time_bucket', { measure: 'p95' }),
+      ],
+      logs: [
+        { where: [{ label: 'secret', op: '=', value: 'x' }], contains: '' },
+        { where: [{ label: 'app', op: '!=', value: 'x' }], contains: '' },
+      ],
+    };
+    await investigate(monitoring, {
+      queries: [() => wanted, () => wanted],
+      conclusion: conclusion({}),
+    });
+    expect(asked).toEqual(['errors', 'time']);
+  });
+
+  it('stops after its rounds even if the model always wants more', async () => {
+    const names = Array.from({ length: 60 }, (_, i) => `m${i}`);
+    const { monitoring, asked } = fake(Object.fromEntries(names.map((n) => [n, jumpAt(0.7)])));
+    const more = (from: number) => () => ({
+      metrics: names.slice(from, from + 20).map((name) => metric(name)),
+      logs: [],
+    });
+    const { report } = await investigate(monitoring, {
+      queries: [more(0), more(20), more(40)],
+      conclusion: conclusion({}),
+    });
+    expect(asked).toHaveLength(24);
+    expect(report.outcome).toBe('no_clear_cause');
+  });
+
+  it('goes on without logs, and says so', async () => {
+    const down = () => Promise.reject(new ToolError('SYSTEM_UNREACHABLE', 'Loki is down'));
+    const { monitoring } = fake({ errors: jumpAt(0.75) }, { logLabels: down });
+    const { report } = await investigate(monitoring, {
+      queries: [() => ({ metrics: [metric('errors')], logs: [logs] })],
+      conclusion: conclusion({}),
+    });
+    expect(report.unknowns).toContain('Logs could not be read: Loki is down.');
+    expect(report.evidence).toHaveLength(1);
+  });
+
+  it('keeps what it found when a later query fails', async () => {
+    const { monitoring } = fake({ errors: jumpAt(0.75), queue: jumpAt(0.7) });
+    const failing: Monitoring = {
+      ...monitoring,
+      series: (query, span, context) =>
+        query.metric === 'queue'
+          ? Promise.reject(new ToolError('SYSTEM_FAILED', 'Prometheus answered with status 503'))
+          : monitoring.series(query, span, context),
+    };
+    const { report } = await investigate(failing, {
+      queries: [() => ({ metrics: [metric('errors'), metric('queue')], logs: [] })],
+      conclusion: conclusion({}),
+    });
+    expect(report.evidence.map(({ title }) => title)).toEqual(['errors']);
+    expect(report.unknowns).toContain(
+      'queue could not be read: Prometheus answered with status 503.',
+    );
+  });
+
+  it('fails when nothing can be read at all', async () => {
+    const down = () => Promise.reject(new ToolError('X', 'It is down'));
+    const { monitoring } = fake({}, { metricNames: down, logLabels: down });
+    await expect(investigate(monitoring, {})).rejects.toMatchObject({ code: 'NOTHING_READABLE' });
+    const none = fake({}, { connected: () => Promise.resolve({ metrics: false, logs: false }) });
+    await expect(investigate(none.monitoring, {})).rejects.toMatchObject({ code: 'NOT_CONNECTED' });
+  });
+
+  it('gives the model log lines without their secrets', async () => {
+    const line = 'ERROR login failed for jane@example.com password=hunter22';
+    const { monitoring } = fake(
+      { errors: jumpAt(0.75) },
+      {
+        logLines: (_, { from, to }) =>
+          Promise.resolve({ query: 'q', lines: [{ time: (from + to) / 2, line }] }),
+      },
+    );
+    // Only lines that appear in the incident count, so the time before has none.
+    const start = Date.now() / 1000 - 3_600;
+    const { logLines } = monitoring;
+    monitoring.logLines = (query, span, context) =>
+      span.from < start - 5
+        ? Promise.resolve({ query: 'q', lines: [] })
+        : logLines(query, span, context);
+    const { report, requests } = await investigate(monitoring, {
+      queries: [() => ({ metrics: [], logs: [logs] })],
+      conclusion: conclusion({}),
+    });
+    expect(report.evidence[0]).toMatchObject({ kind: 'log', state: 'new' });
+    expect(JSON.stringify([report, requests])).not.toMatch(/hunter22|jane@/);
+  });
+
+  it('examines the time that was asked for', () => {
+    const agent = createIncidentAgent(fake({}).monitoring);
+    const windowOf = (input: object) => {
+      const parsed = agent.input.parse({ description: 'It is broken', ...input });
+      return (agent.start(parsed).state as { window: { from: number; to: number } }).window;
+    };
+    const past = windowOf({ startedAt: '2026-01-01T10:00:00+02:00', minutes: 30 });
+    expect(new Date(past.from * 1000).toISOString()).toBe('2026-01-01T08:00:00.000Z');
+    expect(past.to - past.from).toBe(1_800);
+    // It began just now: there must still be enough to look at.
+    const recent = windowOf({ startedAt: new Date(Date.now() - 60_000).toISOString() });
+    expect(recent.to - recent.from).toBe(600);
+    expect(() => windowOf({ startedAt: '2999-01-01T00:00:00Z' })).toThrow('past');
+  });
+});
+
+describe('how strong a cause is', () => {
+  const at = (minute: number) => new Date(Date.UTC(2026, 0, 1, 12, minute)).toISOString();
+  const item = (id: string, minute: number | null, more: Partial<IncidentEvidence> = {}) =>
+    ({
+      id,
+      source: 'metrics',
+      kind: 'metric',
+      title: id,
+      query: id,
+      state: 'up',
+      at: minute === null ? null : at(minute),
+      until: null,
+      before: 1,
+      during: 9,
+      points: [],
+      sample: null,
+      ...more,
+    }) satisfies IncidentEvidence;
+  const evidence = [
+    item('symptom', 20),
+    item('early', 18),
+    item('early2', 19),
+    item('late', 40),
+    item('late2', 41),
+    item('same', 18, { query: 'early' }),
+    item('calm', null, { state: 'normal' }),
+  ];
+  const judge = (supports: string[], contradicts: string[] = [], symptom = 'symptom') =>
+    weigh({ supports, contradicts }, evidence, symptom, 30);
+
+  it('is strong with two kinds of evidence that began before the symptom', () => {
+    expect(judge(['early', 'early2'])).toEqual({ strength: 'strong', doubts: [] });
+  });
+  it.each([
+    ['nothing changed', judge(['calm', 'symptom']), /Nothing that changed/],
+    ['one kind of evidence', judge(['early', 'same']), /Only one kind/],
+    ['evidence against it', judge(['early', 'early2'], ['calm']), /speaks against/],
+    ['it began later', judge(['late', 'late2']), /after the symptom/],
+    ['an unknown symptom', judge(['early', 'early2'], [], 'nope'), /not clear/],
+  ])('is weak when %s', (_, verdict, reason) => {
+    expect(verdict.strength).toBe('weak');
+    expect(verdict.doubts.join()).toMatch(reason);
+  });
+});

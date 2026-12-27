@@ -1,0 +1,211 @@
+'use client';
+import type { IntegrationKind } from '@platform/contracts';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
+import { api, type Integration, type IntegrationCheck } from '../lib/api.ts';
+import { when } from '../lib/format.ts';
+import { useCan, useWorkspaceId } from '../lib/queries.ts';
+import { Button, Confirm, controlClass, Failure, Field, Loading } from './ui.tsx';
+
+const SYSTEMS: Record<IntegrationKind, { name: string; what: string; example: string }> = {
+  prometheus: { name: 'Prometheus', what: 'metrics', example: 'https://prometheus.example.com' },
+  loki: { name: 'Loki', what: 'logs', example: 'https://loki.example.com' },
+};
+const SIGN_IN: Record<Integration['credentialType'], string> = {
+  none: 'without sign-in',
+  basic: 'with a user name and password',
+  bearer: 'with a token',
+};
+
+export function Connections() {
+  const id = useWorkspaceId();
+  const { data, error } = useQuery({
+    queryKey: ['integrations', id],
+    queryFn: () => api<{ data: Integration[] }>('GET', `/workspaces/${id}/integrations`),
+  });
+  return (
+    <section aria-labelledby="connections" className="max-w-lg space-y-8">
+      <div className="space-y-2">
+        <h2 id="connections">Connected systems</h2>
+        <p className="text-soft">
+          Incident Response reads metrics and logs from here. It never changes anything in them.
+        </p>
+      </div>
+      <Failure error={error} />
+      {!data && !error && <Loading />}
+      {data &&
+        (Object.keys(SYSTEMS) as IntegrationKind[]).map((kind) => (
+          <System key={kind} kind={kind} current={data.data.find((item) => item.kind === kind)} />
+        ))}
+    </section>
+  );
+}
+
+function System({ kind, current }: { kind: IntegrationKind; current: Integration | undefined }) {
+  const { name, what } = SYSTEMS[kind];
+  const path = `/workspaces/${useWorkspaceId()}/integrations`;
+  const canManage = useCan('integration:manage');
+  const cache = useQueryClient();
+  const [isEditing, setEditing] = useState(false);
+  const [isRemoving, setRemoving] = useState(false);
+  const check = useMutation({
+    mutationFn: () => api<{ data: IntegrationCheck }>('POST', `${path}/${kind}/check`, {}),
+  });
+  const refresh = () => cache.invalidateQueries({ queryKey: ['integrations'] });
+  const remove = useMutation({
+    mutationFn: () => api('DELETE', `${path}/${kind}`),
+    onSuccess: async () => {
+      setRemoving(false);
+      check.reset();
+      await refresh();
+    },
+  });
+  const result = check.data?.data;
+  return (
+    <section aria-labelledby={kind} className="space-y-3">
+      <h3 id={kind}>{name}</h3>
+      {current ? (
+        <p className="break-words">
+          {current.url}, {SIGN_IN[current.credentialType]}. Saved {when(current.updatedAt)}.
+        </p>
+      ) : (
+        <p className="text-soft">Not connected, so {what} are not available.</p>
+      )}
+      <p role="status" className={result && !result.ok ? 'text-bad' : ''}>
+        {check.isPending && 'Checking'}
+        {result && (result.ok ? `${name} answered.` : `Check failed: ${result.problem}.`)}
+      </p>
+      <Failure error={check.error} />
+      {canManage && !isEditing && (
+        <div className="flex flex-wrap gap-3">
+          <Button onClick={() => setEditing(true)}>
+            {current ? `Replace ${name}` : `Connect ${name}`}
+          </Button>
+          {current && (
+            <>
+              <Button disabled={check.isPending} onClick={() => check.mutate()}>
+                Check {name}
+              </Button>
+              <Button kind="danger" onClick={() => setRemoving(true)}>
+                Remove {name}
+              </Button>
+            </>
+          )}
+        </div>
+      )}
+      {isEditing && (
+        <ConnectForm
+          kind={kind}
+          path={path}
+          url={current?.url}
+          onClose={() => setEditing(false)}
+          onSaved={async () => {
+            setEditing(false);
+            await refresh();
+            check.mutate();
+          }}
+        />
+      )}
+      {isRemoving && (
+        <Confirm
+          title={`Remove ${name}?`}
+          action={`Remove ${name}`}
+          busy={remove.isPending}
+          error={remove.error}
+          onConfirm={() => remove.mutate()}
+          onClose={() => setRemoving(false)}
+        >
+          <p>
+            Its address and sign-in details are deleted. Runs that need its {what} go on without
+            them.
+          </p>
+        </Confirm>
+      )}
+    </section>
+  );
+}
+
+function ConnectForm({
+  kind,
+  path,
+  url,
+  onClose,
+  onSaved,
+}: {
+  kind: IntegrationKind;
+  path: string;
+  url: string | undefined;
+  onClose: () => void;
+  onSaved: () => Promise<void>;
+}) {
+  const { name, example } = SYSTEMS[kind];
+  const [type, setType] = useState<Integration['credentialType']>('none');
+  const save = useMutation({
+    mutationFn: (body: object) => api('PUT', `${path}/${kind}`, body),
+    onSuccess: onSaved,
+  });
+  const text = (label: string, field: string, kindOf: 'text' | 'password') => (
+    <Field label={label}>
+      {(ids) => (
+        <input
+          {...ids}
+          name={field}
+          type={kindOf}
+          required
+          autoComplete="off"
+          className={controlClass}
+        />
+      )}
+    </Field>
+  );
+  return (
+    <form
+      aria-label={`Connect ${name}`}
+      className="space-y-4"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const { url: address, ...details } = Object.fromEntries(new FormData(event.currentTarget));
+        save.mutate({ url: address, credential: details });
+      }}
+    >
+      <Field label="Address" hint={`Such as ${example}. A path is kept.`}>
+        {(ids) => (
+          <input
+            {...ids}
+            name="url"
+            type="url"
+            required
+            maxLength={500}
+            defaultValue={url}
+            className={controlClass}
+          />
+        )}
+      </Field>
+      <Field label="Sign-in" hint="Use an account that can only read. It is stored encrypted.">
+        {(ids) => (
+          <select
+            {...ids}
+            name="type"
+            value={type}
+            onChange={({ target }) => setType(target.value as typeof type)}
+            className={controlClass}
+          >
+            <option value="none">None</option>
+            <option value="basic">User name and password</option>
+            <option value="bearer">Token</option>
+          </select>
+        )}
+      </Field>
+      {type === 'basic' && text('User name', 'username', 'text')}
+      {type === 'basic' && text('Password', 'password', 'password')}
+      {type === 'bearer' && text('Token', 'token', 'password')}
+      <Failure error={save.error} />
+      <div className="flex flex-wrap gap-3">
+        <Button type="submit" kind="primary" disabled={save.isPending}>
+          Save {name}
+        </Button>
+        <Button onClick={onClose}>Cancel</Button>
+      </div>
+    </form>
+  );
+}

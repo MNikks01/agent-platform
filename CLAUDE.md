@@ -20,6 +20,7 @@ reliability and maintainability come before speed and looks.
   upgrade later.
 - **Git:** work on separate branches, open pull requests into `development`, then `development` into `main`.
   Use `hotfix/` branches for urgent fixes.
+- **Real API keys:** test all agents with them together, after everything is built.
 - **No Claude as co-author** in commits. This overrides any tool's default.
 - **Quality:** CI/CD in proper stages, unit, integration, end-to-end and any other useful tests, Prettier,
   linters, strict type checking, and other standard practices.
@@ -182,4 +183,5 @@ pnpm check                        # format, lint, types and all tests except the
 pnpm test:e2e                     # browser tests; start the app first (see README)
 pnpm eval:research                # real model: costs money
 pnpm eval:engineering             # real model: costs money
+pnpm eval:incident                # real model: costs money
 ```

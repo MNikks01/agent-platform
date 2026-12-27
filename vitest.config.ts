@@ -1,5 +1,10 @@
 import { defineConfig } from 'vitest/config';
 
+const CONTAINER_TESTS = [
+  'apps/worker/tests/engineering.test.ts',
+  'apps/worker/tests/incident.test.ts',
+];
+
 export default defineConfig({
   test: {
     coverage: {
@@ -20,7 +25,7 @@ export default defineConfig({
         test: {
           name: 'integration',
           include: ['apps/*/tests/**/*.test.ts'],
-          exclude: ['apps/worker/tests/engineering.test.ts'],
+          exclude: CONTAINER_TESTS,
           globalSetup: ['apps/api/tests/containers.ts'],
           testTimeout: 60_000,
           hookTimeout: 60_000,
@@ -30,7 +35,7 @@ export default defineConfig({
         // On its own, because its containers would starve the tests above that depend on timing.
         test: {
           name: 'sandbox',
-          include: ['apps/worker/tests/engineering.test.ts'],
+          include: CONTAINER_TESTS,
           globalSetup: ['apps/api/tests/containers.ts'],
           testTimeout: 120_000,
           hookTimeout: 60_000,

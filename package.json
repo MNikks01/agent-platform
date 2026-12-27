@@ -21,6 +21,7 @@
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test",
     "eval:research": "node --env-file-if-exists=.env apps/worker/evals/research.ts",
     "eval:engineering": "node --env-file-if-exists=.env apps/worker/evals/engineering.ts",
+    "eval:incident": "node --env-file-if-exists=.env apps/worker/evals/incident.ts",
     "test:sandbox": "vitest run --project sandbox",
     "prepare": "git config core.hooksPath .githooks || true",
     "test:coverage": "vitest run --project unit --project integration --coverage",

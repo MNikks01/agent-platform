@@ -120,12 +120,14 @@ rejects status changes the lifecycle forbids; a test checks that it agrees with 
 
 `verification` holds Better Auth's short-lived tokens and relates to nothing.
 
+`integration` holds a workspace's connection to one of its own systems: at most one of each kind, with its
+address and encrypted sign-in details. The credential is a column, not a table of its own, because it
+never exists without its connection.
+
 ## Planned
 
 ```mermaid
 erDiagram
-  workspace ||--o{ integration : connects
-  integration ||--|| encrypted_credential : uses
   workspace ||--o{ knowledge_document : owns
   knowledge_document ||--o{ knowledge_chunk : contains
   workspace ||--o{ memory : keeps

@@ -1,0 +1,153 @@
+import type { LanguageModel } from '@platform/agent-runtime';
+import { createAgents, createIncidentAgent } from '@platform/agents';
+import { incidentCases, startSystems } from '@platform/agents/evals';
+import type { IncidentEvidence, IncidentReport } from '@platform/contracts';
+import { withContext } from '@platform/database';
+import {
+  createMonitoring,
+  createSecretBox,
+  loadConnections,
+  parseNetworks,
+  saveConnection,
+} from '@platform/integrations';
+import { randomBytes } from 'node:crypto';
+import { afterAll, beforeAll, expect, it } from 'vitest';
+import { startRuntime, type Runtime } from './harness.ts';
+
+const test = incidentCases.find(({ name }) => name.includes('payment provider'))!;
+const box = createSecretBox(randomBytes(32).toString('base64'));
+let r: Runtime;
+let systems: Awaited<ReturnType<typeof startSystems>>;
+beforeAll(async () => {
+  [r, systems] = await Promise.all([startRuntime(4), startSystems(test)]);
+  await withContext(r.db, r.owner, async (tx) => {
+    const { workspaceId } = r.owner;
+    const credential = { type: 'none' as const };
+    await saveConnection(tx, box, workspaceId, 'prometheus', {
+      url: systems.prometheus,
+      credential,
+    });
+    await saveConnection(tx, box, workspaceId, 'loki', { url: systems.loki!, credential });
+  });
+}, 120_000);
+afterAll(() => Promise.all([r.stop(), systems.stop()]));
+
+const agent = () =>
+  createIncidentAgent(
+    createMonitoring({
+      connections: (context) =>
+        withContext(r.db, context, (tx) => loadConnections(tx, box, context.workspaceId)),
+      isInternal: parseNetworks('127.0.0.0/8'),
+    }),
+  );
+const metric = (name: string, measure: string, by: string[]) => ({
+  metric: name,
+  measure,
+  combine: 'sum',
+  where: [],
+  by,
+});
+
+it('finds planted changes in real systems, and does not blame a release that came later', async () => {
+  type Seen = { id: string; what: string }[];
+  const model: LanguageModel = {
+    generate(request) {
+      const { evidence } = JSON.parse((request.messages[0] as { content: string }).content) as {
+        evidence?: Seen;
+      };
+      const ids = (pattern: RegExp) =>
+        (evidence ?? []).filter(({ what }) => pattern.test(what)).map(({ id }) => id);
+      const isPlan = 'metrics' in (request.schema as unknown as { shape: object }).shape;
+      const plan = evidence
+        ? { metrics: [], logs: [] }
+        : {
+            metrics: [
+              metric('http_requests_total', 'rate', ['status']),
+              metric('http_request_duration_seconds', 'p95', []),
+              metric('payment_provider_requests_total', 'rate', ['outcome']),
+            ],
+            logs: [{ where: [{ label: 'app', op: '=', value: 'shop' }], contains: '' }],
+          };
+      const conclusion = {
+        summary: 'Payments fail.',
+        impact: '',
+        symptom: ids(/status=500/)[0] ?? '',
+        causes: [
+          {
+            statement: 'Release 4.11.1',
+            supports: ids(/4\.11\.1|Restart/),
+            contradicts: [],
+            recommendation: 'Roll back',
+          },
+          {
+            statement: 'Paywell times out',
+            supports: ids(/paywell|outcome=timeout/),
+            contradicts: [],
+            recommendation: 'Ask Paywell',
+          },
+        ],
+        unknowns: [],
+        followUps: [],
+      };
+      return Promise.resolve({
+        text: '',
+        object: isPlan ? plan : conclusion,
+        toolCalls: [],
+        finishReason: 'stop',
+        inputTokens: 1,
+        outputTokens: 1,
+        costMicroUsd: 1,
+      });
+    },
+  };
+  const worker = r.worker([agent()], model);
+  const id = await r.start(agent(), { description: test.description });
+  const { run, calls } = await r.waitFor(id, 'COMPLETED');
+  const report = run.output as IncidentReport;
+
+  const minuteOf = (pattern: RegExp) => {
+    const found = report.evidence.find((item: IncidentEvidence) => pattern.test(item.title));
+    return (Date.parse(found!.at!) / 1000 - systems.end) / 60 + 60;
+  };
+  // Planted at 14, 15 and 35. Metrics are read every half minute.
+  expect(minuteOf(/outcome=timeout/)).toBeCloseTo(14.5, -0.5);
+  expect(minuteOf(/^payment <n> failed/)).toBeCloseTo(14, 0);
+  expect(minuteOf(/status=500/)).toBeCloseTo(15.5, -0.5);
+  expect(minuteOf(/4\.11\.1/)).toBeCloseTo(35.5, -0.5);
+
+  expect(report.outcome).toBe('likely_cause');
+  expect(report.causes.map(({ statement, strength }) => [statement, strength])).toEqual([
+    ['Paywell times out', 'strong'],
+    ['Release 4.11.1', 'weak'],
+  ]);
+  expect(report.causes[1]!.doubts).toContain('It began after the symptom did.');
+  expect(calls.every(({ status }) => status === 'SUCCEEDED')).toBe(true);
+  // What is stored and shown never holds the address or sign-in details of the systems.
+  expect(JSON.stringify([calls, run])).not.toContain(new URL(systems.prometheus).host);
+  await worker.stop();
+});
+
+it('stops with a clear reason when the workspace has connected nothing', async () => {
+  const unconnected = createIncidentAgent(
+    createMonitoring({
+      connections: () => Promise.resolve({}),
+      isInternal: parseNetworks(''),
+    }),
+  );
+  const worker = r.worker([unconnected]);
+  const id = await r.start(unconnected, { description: 'Something is broken' });
+  const { run } = await r.waitFor(id, 'FAILED');
+  expect(run.error).toMatchObject({ code: 'NOT_CONNECTED' });
+  await worker.stop();
+});
+
+it('is not available where no adapter is set up', async () => {
+  const bare = createAgents().get('incident-response')!;
+  const worker = r.worker([bare]);
+  const { run } = await r.waitFor(
+    await r.start(bare, { description: 'Something is broken' }),
+    'FAILED',
+  );
+  expect(run.error).toMatchObject({ code: 'NOT_CONFIGURED' });
+  await worker.stop();
+});

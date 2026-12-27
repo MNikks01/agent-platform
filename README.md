@@ -44,6 +44,11 @@ Open http://localhost:3100, sign up, follow the link in Mailpit, create a worksp
   pushes nothing. It needs a model key and `E2B_API_KEY`; the free plan of [E2B](https://e2b.dev) needs
   no card. The task and parts of the code are sent to the model provider, and the code runs at E2B.
 
+- **Incident Response** investigates what went wrong from your Prometheus metrics and Loki logs. It only
+  reads. It needs a model key, and an owner or admin connects the two systems under Settings. Your
+  description, metric names, measurements and log lines, with secrets removed, are sent to the model
+  provider.
+
 Each workspace has a monthly model budget, $50 unless changed in its settings.
 
 ## Check it
@@ -69,9 +74,10 @@ How to branch, commit, release and fix released code: [CONTRIBUTING.md](CONTRIBU
 ```bash
 pnpm eval:research
 pnpm eval:engineering
+pnpm eval:incident
 ```
 
-These give a real model the questions and broken repositories in `packages/agents/evals` and grade the
+These give a real model the questions, broken repositories and incidents in `packages/agents/evals` and grade the
 results in code. They need a model key and cost money.
 
 ## Find your way
