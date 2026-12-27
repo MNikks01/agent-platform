@@ -699,6 +699,27 @@ describe('approval', () => {
     expect(effects).toHaveLength(1);
   });
 
+  it('does not miss a cancellation that arrives just before the run pauses', async () => {
+    const agent = testAgent([testTool({ risk: 'high' }, async () => 'ran')], {
+      async first({ callByName }) {
+        try {
+          return { done: await callByName('test.tool', { target: 'x' }) };
+        } finally {
+          await delay(400);
+        }
+      },
+    });
+    work([agent]);
+    const id = await r.start(agent, {});
+    await vi.waitFor(
+      async () => expect((await r.read(id)).events).toContain('approval.requested'),
+      { timeout: 5_000, interval: 20 },
+    );
+    expect((await r.cancel(id)).status).toBe('RUNNING');
+    const { approvals } = await r.waitFor(id, 'CANCELLED');
+    expect(approvals[0]!.status).toBe('CANCELLED');
+  });
+
   it('withdraws open requests when the run is cancelled', async () => {
     const test = risky();
     work([test.agent]);
