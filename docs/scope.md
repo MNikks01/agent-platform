@@ -49,8 +49,8 @@ why each gives equal safety for less work. Any of them can be reversed; the last
 
 ## Left out of the interface
 
-- **Evaluations.** No evaluation has run with a real model, so the screen would be empty. It follows the
-  first real results (4b).
+- **Starting evaluations and comparing them by hand.** The screen shows the kept results. An evaluation
+  runs from the command line, because it needs containers and the test sets, which are not in the images.
 - **Knowledge.** No agent has a knowledge base. A screen for one would only look functional.
 - **Health of connected systems.** The overview says what is connected, not whether it answers: nothing
   watches that all the time. Settings can check it on demand.

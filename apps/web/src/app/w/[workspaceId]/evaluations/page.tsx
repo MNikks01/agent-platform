@@ -1,0 +1,142 @@
+'use client';
+import type { AgentEvaluations } from '@platform/contracts';
+import { useQuery } from '@tanstack/react-query';
+import { Bullets, Fact, Failure, Loading } from '../../../../components/ui.tsx';
+import { api } from '../../../../lib/api.ts';
+import { caseRows, changes, passed } from '../../../../lib/evaluations.ts';
+import { dollars, when } from '../../../../lib/format.ts';
+
+const SHOWN = 6;
+
+export default function Evaluations() {
+  const { data, error } = useQuery({
+    queryKey: ['evaluations'],
+    queryFn: () => api<{ data: AgentEvaluations[] }>('GET', '/evaluations'),
+    select: (body) => body.data,
+    staleTime: Infinity,
+  });
+  return (
+    <>
+      <h1 className="mb-4">Test results</h1>
+      <p className="mb-12 max-w-prose text-soft">
+        Each agent works through invented cases with a real AI model, and code checks its answers.
+        The results come with this version of the product. They say nothing about your own runs.
+      </p>
+      <Failure error={error} />
+      {!data && !error && <Loading />}
+      <div className="space-y-16">
+        {data?.map((agent) => (
+          <Agent key={agent.agentId} {...agent} />
+        ))}
+      </div>
+    </>
+  );
+}
+
+function Agent({ agentId, name, runs }: AgentEvaluations) {
+  const [newest] = runs;
+  return (
+    <section aria-labelledby={agentId}>
+      <h2 id={agentId}>{name}</h2>
+      {newest ? (
+        <Results name={name} runs={runs} newest={newest} />
+      ) : (
+        <p className="mt-2 text-soft">Not tested with a real model yet.</p>
+      )}
+    </section>
+  );
+}
+
+function Results({
+  name,
+  runs,
+  newest,
+}: {
+  name: string;
+  runs: AgentEvaluations['runs'];
+  newest: AgentEvaluations['runs'][number];
+}) {
+  const failed = newest.cases.filter(({ problems }) => problems.length);
+  const changed = changes(runs);
+  const shown = runs.slice(0, SHOWN);
+  return (
+    <div className="mt-4 space-y-8">
+      <dl className="flex flex-wrap gap-x-10 gap-y-4">
+        <Fact name="Passed">
+          <span className={`font-semibold ${failed.length ? 'text-bad' : 'text-good'}`}>
+            {passed(newest)} of {newest.cases.length}
+          </span>
+        </Fact>
+        <Fact name="Model">
+          <span className="break-all">{newest.model}</span>
+        </Fact>
+        <Fact name="Tested">{when(newest.finishedAt)}</Fact>
+        <Fact name="Cost">
+          {dollars(newest.costMicroUsd === null ? null : newest.costMicroUsd / 1_000_000)}
+        </Fact>
+        <Fact name="Code">
+          <span className="font-mono">{newest.commit}</span>
+        </Fact>
+      </dl>
+      {failed.map(({ name: title, problems }) => (
+        <Bullets key={title} title={`Failed: ${title}`} items={problems} />
+      ))}
+      <Bullets title="Worse than the last test with this model" items={changed?.broken ?? []} />
+      <Bullets title="Better than the last test with this model" items={changed?.fixed ?? []} />
+      <div
+        className="overflow-x-auto"
+        tabIndex={0}
+        role="group"
+        aria-label={`Cases of ${name}, newest test first`}
+      >
+        <table className="text-left">
+          <thead className="text-sm text-soft">
+            <tr className="border-b border-line align-bottom">
+              <th scope="col" className="min-w-56 py-2 pr-8 font-normal">
+                Case
+              </th>
+              {shown.map((run) => (
+                <th key={run.finishedAt} scope="col" className="max-w-48 py-2 pr-8 font-normal">
+                  <span className="block whitespace-nowrap">{when(run.finishedAt)}</span>
+                  <span className="block break-words">{run.model.split('/').at(-1)}</span>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {caseRows(shown).map((row) => (
+              <tr key={row.name} className="border-b border-line">
+                <th scope="row" className="py-2 pr-8 font-normal first-letter:uppercase">
+                  {row.name}
+                </th>
+                {row.results.map((ok, index) => (
+                  <td key={index} className="py-2 pr-8 whitespace-nowrap">
+                    <Mark ok={ok} />
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {runs.length > SHOWN && (
+        <p className="text-sm text-soft">
+          The newest {SHOWN} of {runs.length} tests are shown.
+        </p>
+      )}
+    </div>
+  );
+}
+
+function Mark({ ok }: { ok: boolean | undefined }) {
+  if (ok === undefined) return <span className="text-soft">Not in this test</span>;
+  return ok ? (
+    <span className="text-good">
+      <span aria-hidden>✓</span> Passed
+    </span>
+  ) : (
+    <span className="font-semibold text-bad">
+      <span aria-hidden>✕</span> Failed
+    </span>
+  );
+}

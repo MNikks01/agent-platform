@@ -1,5 +1,5 @@
-import { createAgents, diagnosticAgent } from '@platform/agents';
-import type { ExecutionEvent } from '@platform/contracts';
+import { createAgents, diagnosticAgent, evaluationResults } from '@platform/agents';
+import type { AgentEvaluations, ExecutionEvent } from '@platform/contracts';
 import { createDatabase, schema, withContext } from '@platform/database';
 import { createLogger } from '@platform/observability';
 import { randomUUID } from 'node:crypto';
@@ -116,6 +116,21 @@ describe('agents and runs', () => {
       limits: { maxSteps: diagnosticAgent.limits.maxSteps },
     });
     expect(agent).toHaveProperty('tools.1.needsApproval', true);
+  });
+
+  it('shows how the agents did in their evaluations, to people who are signed in', async () => {
+    const { data } = (await owner.call('GET', '/evaluations')).json<{ data: AgentEvaluations[] }>();
+    expect(data.map(({ agentId }) => agentId)).toEqual(
+      [...createAgents().keys()].filter((id) => id !== 'diagnostic'),
+    );
+    // Every kept result belongs to an agent that exists, and the newest comes first.
+    expect(data.flatMap(({ runs }) => runs)).toHaveLength(evaluationResults.length);
+    for (const { runs } of data) {
+      const times = runs.map(({ finishedAt }) => finishedAt);
+      expect(times).toEqual(times.toSorted().toReversed());
+    }
+    const stranger = await t.app.inject({ url: '/api/v1/evaluations' });
+    expect(stranger.statusCode).toBe(401);
   });
 
   it('runs an agent and reports the result', async () => {

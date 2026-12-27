@@ -557,6 +557,11 @@ test('the overview, usage, agent and audit screens show what really happened', a
   await expect(page.getByText('No model was asked in this period.')).toBeVisible();
   await inspect(page, 'usage');
 
+  await page.getByRole('link', { name: 'Test results' }).click();
+  await expect(page.getByRole('heading', { name: 'Deep Research' })).toBeVisible();
+  await expect(page.getByRole('row', { name: /^sources contradict each other/i })).toBeVisible();
+  await inspect(page, 'evaluations');
+
   await page.getByRole('link', { name: 'Audit log' }).click();
   await expect(page.getByRole('row', { name: /Uma Started a run/ })).toHaveCount(3);
   await expect(page.getByRole('row', { name: /Uma Created the workspace/ })).toBeVisible();
@@ -579,7 +584,16 @@ test('every section can be reached with the keyboard alone', async ({ page }) =>
   await newWorkspace(page);
   await page.keyboard.press('Tab');
   await expect(page.getByRole('link', { name: 'Skip to content' })).toBeFocused();
-  const sections = ['Overview', 'Agents', 'Runs', 'Approvals', 'Usage', 'Audit log', 'Members'];
+  const sections = [
+    'Overview',
+    'Agents',
+    'Runs',
+    'Approvals',
+    'Usage',
+    'Test results',
+    'Audit log',
+    'Members',
+  ];
   await page.getByLabel('Workspace', { exact: true }).first().focus();
   for (const name of sections) {
     await page.keyboard.press('Tab');

@@ -314,7 +314,7 @@ though deleting it is still critical.
 | Isolation | Every route tried by a stranger; policies tested with the API's checks bypassed; a catalogue check that fails for any unprotected new table | built |
 | Runtime | Real Postgres, Redis and worker processes: limits, approvals, races, killed and stalled workers | built |
 | Workflow | Each agent against scripted model replies; Software Engineering with real git and commands, Incident Response and Security Analyst with real Prometheus and Loki, DevOps with a real Kubernetes and Terraform, in containers | built for all five agents |
-| Evaluation | Golden sets per agent, run when a prompt, model or tool changes. Code graders first, a model as judge only in addition | built for all five agents; not run yet, needs a key |
+| Evaluation | Golden sets per agent, run when a prompt, model or tool changes. Code graders first, a model as judge only in addition | built for all five agents; results are kept in the repository and shown under "Test results" |
 | End to end | Playwright and axe against the production images, desktop and phone | built |
 | Load and failure | k6 against the brief's targets | Phase 5; no performance figure is claimed before then |
 

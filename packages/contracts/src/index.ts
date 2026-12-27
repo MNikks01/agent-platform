@@ -10,3 +10,4 @@ export * from './integrations.ts';
 export * from './incident.ts';
 export * from './security.ts';
 export * from './devops.ts';
+export * from './evaluations.ts';
