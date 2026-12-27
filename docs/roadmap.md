@@ -111,3 +111,5 @@ and what exists is compared in [general requirements](verification/requirements.
 | Integrations cannot be validated without real systems      | Each agent's milestone starts with access to one                            |
 | Model behaviour shifts                                     | Versions are recorded per run; evaluations run on every change              |
 | Experimental OpenTelemetry packages (0.x) break on upgrade | Confined to one file; telemetry is optional at runtime                      |
+
+<!-- CI trial, not to be merged -->
