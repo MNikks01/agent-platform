@@ -20,7 +20,11 @@ export default defineConfig({
       {
         test: {
           name: 'unit',
-          include: ['apps/*/{src,evals}/**/*.test.ts', 'packages/*/{src,evals}/**/*.test.ts'],
+          include: [
+            'apps/*/{src,evals}/**/*.test.ts',
+            'packages/*/{src,evals}/**/*.test.ts',
+            'scripts/*.test.ts',
+          ],
         },
       },
       {

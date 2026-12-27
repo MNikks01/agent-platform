@@ -1,6 +1,8 @@
 name: CI
 
-# Each stage starts only if the one before it passed.
+# Stage 1 always runs. The slow jobs of stages 2 and 3 start side by side once it passed, and only if
+# the change can affect them: scripts/ci-plan.ts decides. Everything runs for main, weekly, by hand, and
+# for any file those rules do not know.
 on:
   pull_request:
     # `edited` reruns the policy check when the title or the base branch changes.
@@ -40,6 +42,36 @@ jobs:
           TITLE: ${{ github.event.pull_request.title }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+
+  plan:
+    name: 1. What this change needs
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # To see whether the pull request behind a merge has passed.
+      actions: read
+    outputs:
+      suites: ${{ steps.plan.outputs.suites }}
+      browser: ${{ steps.plan.outputs.browser }}
+      server: ${{ steps.plan.outputs.server }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - id: plan
+        run: node scripts/ci-plan.ts
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.base_ref }}
+          REF: ${{ github.ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GH_TOKEN: ${{ github.token }}
 
   quality:
     name: 1. Format, lint, types, unit tests
@@ -99,14 +131,14 @@ jobs:
 
   tests:
     name: 2. Tests (${{ matrix.suite }})
-    needs: [policy, quality, security]
+    needs: [policy, plan, quality, security]
     # Outside pull requests `policy` is skipped, which would skip this too.
-    if: ${{ !failure() && !cancelled() }}
+    if: ${{ !failure() && !cancelled() && needs.plan.outputs.suites != '[]' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       matrix:
-        suite: [coverage, sandbox]
+        suite: ${{ fromJSON(needs.plan.outputs.suites) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -119,20 +151,17 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm test:${{ matrix.suite }}
 
-  e2e:
-    name: 3. Production images and browser tests
-    needs: tests
-    if: ${{ !failure() && !cancelled() }}
+  browser:
+    name: 3. Browser and accessibility tests
+    needs: [policy, plan, quality, security]
+    if: ${{ !failure() && !cancelled() && needs.plan.outputs.browser == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Build, migrate and start from the production image
-        env:
-          # The failure tests start 40 runs at once.
-          MAX_ACTIVE_RUNS: 100
         run: docker compose --profile app up --detach --build --wait
       - run: curl --fail --silent --show-error http://localhost:4000/health/ready
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -144,6 +173,34 @@ jobs:
       - run: pnpm --filter @platform/web exec playwright install --with-deps chromium
       - name: Browser and accessibility tests
         run: pnpm test:e2e
+      - name: Keep what the browser saw
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-tests
+          path: apps/web/test-results
+          retention-days: 7
+
+  server:
+    name: 3. Production images, failures and a server's life
+    needs: [policy, plan, quality, security]
+    if: ${{ !failure() && !cancelled() && needs.plan.outputs.server == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build, migrate and start from the production image
+        env:
+          # The failure tests start 40 runs at once.
+          MAX_ACTIVE_RUNS: 100
+        run: docker compose --profile app up --detach --build --wait
+      - run: curl --fail --silent --show-error http://localhost:4000/health/ready
+      # The scripts below use nothing but Node itself, so no packages are installed.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
       - name: Nothing is lost when a worker, Redis or the database goes away
         env:
           MAX_ACTIVE_RUNS: 100
@@ -156,14 +213,42 @@ jobs:
       - name: Known vulnerabilities with a fix available
         run: |
           for image in agent-platform-api agent-platform-web; do
-            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+            # The volume keeps the list of vulnerabilities for the second image.
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v trivy:/root/.cache \
               aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
               image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 "$image"
           done
-      - name: Keep what the browser saw
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: browser-tests
-          path: apps/web/test-results
-          retention-days: 7
+
+  # The one check to look at, and to require where GitHub allows it: green only if every job that this
+  # change needs has passed. A job that was skipped without the plan saying so counts as failed.
+  result:
+    name: 4. Everything needed has passed
+    needs: [policy, plan, quality, security, tests, browser, server]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          check() { # NAME WANTED RESULT
+            echo "$1: wanted $2, $3"
+            case "$2 $3" in 'true success' | 'false skipped') ;; *) exit 1 ;; esac
+          }
+          check policy "$POLICY_WANTED" "$POLICY"
+          check plan true "$PLAN"
+          check quality true "$QUALITY"
+          check security true "$SECURITY"
+          check tests "$TESTS_WANTED" "$TESTS"
+          check browser "$BROWSER_WANTED" "$BROWSER"
+          check server "$SERVER_WANTED" "$SERVER"
+        env:
+          POLICY_WANTED: ${{ github.event_name == 'pull_request' }}
+          POLICY: ${{ needs.policy.result }}
+          PLAN: ${{ needs.plan.result }}
+          QUALITY: ${{ needs.quality.result }}
+          SECURITY: ${{ needs.security.result }}
+          TESTS_WANTED: ${{ needs.plan.outputs.suites != '[]' }}
+          TESTS: ${{ needs.tests.result }}
+          BROWSER_WANTED: ${{ needs.plan.outputs.browser }}
+          BROWSER: ${{ needs.browser.result }}
+          SERVER_WANTED: ${{ needs.plan.outputs.server }}
+          SERVER: ${{ needs.server.result }}
