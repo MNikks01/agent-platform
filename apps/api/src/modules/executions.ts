@@ -132,6 +132,8 @@ export const executionRoutes =
       version: agent.version,
       name: agent.name,
       description: agent.description,
+      isFor: agent.isFor,
+      isNotFor: agent.isNotFor,
       readPermission: agent.readPermission,
       inputSchema: z.toJSONSchema(agent.input, { io: 'input' }),
       tools: agent.tools.map((tool) => ({

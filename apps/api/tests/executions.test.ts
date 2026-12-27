@@ -116,6 +116,11 @@ describe('agents and runs', () => {
       limits: { maxSteps: diagnosticAgent.limits.maxSteps },
     });
     expect(agent).toHaveProperty('tools.1.needsApproval', true);
+    // People see for each agent what it is for, and where its limits are.
+    for (const { id, isFor, isNotFor } of createAgents().values()) {
+      expect(isFor.length, id).toBeGreaterThan(0);
+      expect(isNotFor.length, id).toBeGreaterThan(0);
+    }
   });
 
   it('shows how the agents did in their evaluations, to people who are signed in', async () => {
@@ -163,8 +168,11 @@ describe('agents and runs', () => {
 
   it('caps the active runs of a workspace', async () => {
     await vi.waitFor(async () => {
-      const queued = await owner.call('GET', `${path()}?status=RUNNING`);
-      expect(queued.json<{ data: Run[] }>().data).toEqual([]);
+      // Runs of earlier tests count too, also while they are still queued.
+      for (const status of ['QUEUED', 'RUNNING', 'WAITING_FOR_APPROVAL']) {
+        const active = await owner.call('GET', `${path()}?status=${status}`);
+        expect(active.json<{ data: Run[] }>().data).toEqual([]);
+      }
     }, 15_000);
     const all = await Promise.all(
       Array.from({ length: 7 }, () => start({ scenario: 'ok', delayMs: 2_000 })),

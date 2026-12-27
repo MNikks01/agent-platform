@@ -340,6 +340,17 @@ export function createSecurityAgent(sources: SecuritySources) {
     name: 'Security Analyst',
     description:
       'Looks for signs of an attack in your sign-in logs and this workspace’s audit log, rates them and says what to do. It only reads.',
+    isFor: [
+      'Guessed passwords, taken-over accounts, new rights and removed safeguards',
+      'Joining what belongs together into one incident, rated by fixed rules',
+      'Defensive steps for a person to take',
+    ],
+    isNotFor: [
+      'Proving that an attack happened. It finds signs',
+      'Blocking, signing out or changing anyone',
+      'Attacking or scanning systems',
+      'Known vulnerabilities, network traffic and cloud accounts',
+    ],
     input,
     state,
     output: securityReport,

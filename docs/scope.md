@@ -19,6 +19,17 @@ why each gives equal safety for less work. Any of them can be reversed; the last
 | All integrations designed up front | One real integration per agent first, then others | An adapter interface drawn from one real case plus one planned case is better than one drawn from ten imagined cases | Each agent's milestone |
 | shadcn/ui | Native `<dialog>`, `<select>` and form controls, styled with Tailwind | The browser already handles focus, keyboard and phones for them, and they run under a strict content policy | A screen needs a control the browser lacks, such as a searchable list |
 
+## Changed in the operational specification
+
+| Specification | Instead | Why | Revisit when |
+| --- | --- | --- | --- |
+| One result format for all agents | Each agent keeps its own checked format. They share how evidence, gaps and next steps are written | A patch, a set of causes and a cited text have little in common. One format would be mostly empty fields, or free text that code can no longer check | Another system reads all results |
+| A number for confidence | Named grades with a rule in code, such as “two independent sources” | A number from a model looks measured and is not. The specification itself warns of this | — |
+| A step that classifies the intent | The person chooses the agent | A guess can only be wrong where a choice is already there | One text box starts all agents |
+| Four modes | “Off” and “only advise” now. “Prepares and waits for approval” with the first tool that changes something. No mode acts without approval | The five agents have no tool that changes anything. Modes without an effect would only look functional | The first changing tool |
+| Seven verification documents | Two pages, one checked by a test, and one report at the end | The same facts in seven places drift apart | — |
+| Connections to Grafana, Elasticsearch, Sentry and CloudWatch | One after the other, when someone uses them | None can be tested without a system to connect to | The owner names one |
+
 ## Left out of Incident Response for now
 
 - **Detecting incidents.** A person starts an investigation. Prometheus already evaluates alert rules and

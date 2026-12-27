@@ -145,11 +145,19 @@ export const Fact = ({ name, children }: { name: string; children: ReactNode }) 
   </div>
 );
 
-export function Bullets({ title, items }: { title: string; items: string[] }) {
+export function Bullets({
+  title,
+  items,
+  heading: Heading = 'h3',
+}: {
+  title: string;
+  items: string[];
+  heading?: 'h2' | 'h3';
+}) {
   if (!items.length) return null;
   return (
     <section className="max-w-prose">
-      <h3 className="mb-3">{title}</h3>
+      <Heading className="mb-3">{title}</Heading>
       <ul className="list-disc space-y-1 pl-5 break-words">
         {items.map((item, index) => (
           <li key={index}>{item}</li>

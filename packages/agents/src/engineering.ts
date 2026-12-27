@@ -150,6 +150,16 @@ export function createEngineeringAgent(sandbox: SandboxAdapter) {
     name: 'Software Engineering',
     description:
       'Fixes a bug or makes a small change in a public repository, and returns a patch that was tested in a fresh copy. It does not push anything.',
+    isFor: [
+      'Finding and fixing a bug that you describe',
+      'Showing with a test that the bug was there and is gone',
+      'Returning a patch to review',
+    ],
+    isNotFor: [
+      'Private repositories, pull requests and pushing',
+      'Reviewing a whole repository or someone else’s change',
+      'Databases, deployments and anything outside its sandbox',
+    ],
     input,
     state,
     output: engineeringReport,

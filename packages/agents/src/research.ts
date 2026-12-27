@@ -298,6 +298,16 @@ export function createResearchAgent(adapters: ResearchAdapters) {
     name: 'Deep Research',
     description:
       'Answers a question from public web pages. Every statement links to a quotation that was checked against its page.',
+    isFor: [
+      'Questions that public web pages can answer',
+      'Comparing what independent sources say, and showing where they disagree',
+      'Saying what could not be found or verified',
+    ],
+    isNotFor: [
+      'PDFs, pages behind a login, and pages that need scripts to show their text',
+      'Telling how old a source is',
+      'Decisions. It gives evidence, people decide',
+    ],
     input,
     state,
     output: researchReport,

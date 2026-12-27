@@ -1,7 +1,9 @@
 # AI Agent Engineering Platform: instructions
 
 The owner's instructions for anyone, human or AI, working here. The original brief is kept word for word
-in [docs/brief.md](docs/brief.md); "Part" below refers to it. Read the matching part before working on an
+in [docs/brief.md](docs/brief.md); "Part" below refers to it. The owner's second document,
+[docs/agent-specification.md](docs/agent-specification.md), says what each agent must do and how to prove it;
+[docs/verification](docs/verification) holds where that stands. Read the matching part before working on an
 agent, a screen, the API or the database, because this file only summarises those.
 
 If instructions conflict, the newest one from the owner wins. [docs/scope.md](docs/scope.md) lists where

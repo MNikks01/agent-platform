@@ -242,6 +242,17 @@ export function createDevopsAgent(cluster: Cluster) {
     name: 'DevOps',
     description:
       'Finds out why workloads in your Kubernetes cluster fail, and points out what is dangerous in a Terraform plan. It only reads.',
+    isFor: [
+      'Pods, services, autoscalers, volumes and nodes that do not work, and why',
+      'What a Terraform plan would delete, replace or expose',
+    ],
+    isNotFor: [
+      'Changing the cluster or applying a plan',
+      'Saying that a plan is safe',
+      'Secrets. It never asks the cluster for them',
+      'Pipelines, Helm charts, cloud accounts and costs',
+      'What an application does wrong while it runs. That is for Incident Response',
+    ],
     input,
     state,
     output: devopsReport,
