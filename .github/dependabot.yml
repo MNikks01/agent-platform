@@ -21,6 +21,11 @@ updates:
     commit-message: { prefix: ci, include: scope }
     groups:
       actions: { patterns: ['*'] }
+  - package-ecosystem: docker-compose
+    directories: [/, /deploy]
+    target-branch: development
+    schedule: { interval: weekly }
+    commit-message: { prefix: build, include: scope }
   - package-ecosystem: docker
     directory: /
     target-branch: development
