@@ -23,6 +23,10 @@ clean() {
 trap clean EXIT
 
 cp "$here"/{compose.yml,Caddyfile,platform.sh} "$work"
+# Only on 127.0.0.1: nobody else needs the rehearsal, and some of GitHub's machines run a proxy of their
+# own on 127.0.0.2:443, which makes it impossible to take port 443 on every address.
+sed -i.bak -e "/^ *ports:/s/'\([0-9]\)/'127.0.0.1:\1/g" "$work/compose.yml"
+[ "$(grep -c "'127.0.0.1:80:80', '127.0.0.1:443:443', '127.0.0.1:443:443/udp'" "$work/compose.yml")" = 1 ] || bad 'the ports of compose.yml changed'
 for version in v1 v2; do
   docker tag agent-platform-api "rehearsal/api:$version"
   docker tag agent-platform-web "rehearsal/web:$version"
@@ -56,7 +60,7 @@ sed -i.bak -e 's|^IMAGES=.*|IMAGES=rehearsal|' -e 's|^SMTP_URL=.*|SMTP_URL=smtp:
 
 # Caddy makes its authority at the first start, and curl has to trust it before the first check.
 VERSION=v1 docker compose --env-file "$work/.env" -f "$work/compose.yml" up --detach --no-deps --quiet-pull caddy || {
-  # On GitHub's machines port 443 is taken now and then. Say by whom.
+  # Mostly a port that is taken. Say by whom.
   sudo -n ss -tulpn 'sport = :80 or sport = :443' >&2 || true
   docker ps --all --format '{{.Names}} {{.Status}} {{.Ports}}' >&2
   bad 'Caddy did not start'
