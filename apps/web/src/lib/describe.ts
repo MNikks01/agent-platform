@@ -1,5 +1,23 @@
 import type { EventType } from '@platform/contracts';
 
+const AUDIT_LABEL: Record<string, string> = {
+  'workspace.created': 'Created the workspace',
+  'workspace.updated': 'Changed the settings',
+  'member.role_changed': 'Changed a role',
+  'member.removed': 'Removed a member',
+  'invitation.created': 'Invited someone',
+  'invitation.revoked': 'Withdrew an invitation',
+  'invitation.accepted': 'Joined',
+  'execution.started': 'Started a run',
+  'execution.cancelled': 'Cancelled a run',
+  'approval.approved': 'Approved an operation',
+  'approval.rejected': 'Rejected an operation',
+  'tool.executed': 'An approved operation ran',
+  'integration.connected': 'Connected a system',
+  'integration.removed': 'Removed a system',
+};
+export const describeAudit = (action: string) => AUDIT_LABEL[action] ?? action;
+
 /** A run's own words for itself: its question, or whatever its input says first. */
 export function describeInput(input: unknown): string {
   if (typeof input !== 'object' || !input) return 'Run';

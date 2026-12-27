@@ -65,7 +65,8 @@ The web shell moves here from Phase 4, because the brief wants each agent finish
 
 ## Phase 4: Product interface
 
-- [ ] Overview, execution history, integrations, usage, evaluations, audit, settings
+- [x] 4a Overview, a page for each agent, runs with filters, usage and costs, audit log, navigation. _Every number comes from recorded runs. Driven in a browser, desktop and phone, with accessibility checks and by keyboard._
+- [ ] 4b Evaluations screen. Needs results to show: first the evaluations have to run with a real model, and be stored.
 
 ## Phase 5: Hardening
 

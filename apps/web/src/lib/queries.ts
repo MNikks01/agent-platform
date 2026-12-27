@@ -1,7 +1,15 @@
 import { roleHasPermission, type Permission } from '@platform/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { useParams } from 'next/navigation';
-import { api, type Agent, type Approval, type Page, type Workspace } from './api.ts';
+import {
+  api,
+  type Agent,
+  type Approval,
+  type Integration,
+  type Page,
+  type UsageSummary,
+  type Workspace,
+} from './api.ts';
 
 export const useWorkspaceId = () => useParams<{ workspaceId: string }>().workspaceId;
 
@@ -48,5 +56,30 @@ export function usePendingApprovals() {
       api<Page<Approval>>('GET', `/workspaces/${id}/approvals?status=PENDING&limit=100`),
     select: ({ data }) => data,
     refetchInterval: 10_000,
+  });
+}
+
+export function useAgentName() {
+  const { data } = useAgents();
+  return (agentId: string) => data?.find(({ id }) => id === agentId)?.name ?? agentId;
+}
+
+export function useUsage(days: number) {
+  const id = useWorkspaceId();
+  return useQuery({
+    queryKey: ['usage', id, days],
+    queryFn: () => api<{ data: UsageSummary }>('GET', `/workspaces/${id}/usage?days=${days}`),
+    select: ({ data }) => data,
+    staleTime: 0,
+    refetchInterval: 30_000,
+  });
+}
+
+export function useIntegrations() {
+  const id = useWorkspaceId();
+  return useQuery({
+    queryKey: ['integrations', id],
+    queryFn: () => api<{ data: Integration[] }>('GET', `/workspaces/${id}/integrations`),
+    select: ({ data }) => data,
   });
 }

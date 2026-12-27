@@ -4,7 +4,15 @@ import { useParams } from 'next/navigation';
 import { useMemo, useState, type ReactNode } from 'react';
 import { ApprovalCard } from '../../../../../components/approval-card.tsx';
 import { Output } from '../../../../../components/output.tsx';
-import { Button, Confirm, Failure, Json, Loading, Status } from '../../../../../components/ui.tsx';
+import {
+  Button,
+  Confirm,
+  Fact,
+  Failure,
+  Json,
+  Loading,
+  Status,
+} from '../../../../../components/ui.tsx';
 import { api, type ExecutionDetail } from '../../../../../lib/api.ts';
 import { describeInput } from '../../../../../lib/describe.ts';
 import { dollars, duration, isActive, when } from '../../../../../lib/format.ts';
@@ -131,12 +139,6 @@ export default function Run() {
   );
 }
 
-const Fact = ({ name, children }: { name: string; children: ReactNode }) => (
-  <div>
-    <dt className="text-sm text-soft">{name}</dt>
-    <dd>{children}</dd>
-  </div>
-);
 const Labelled = ({ name, children }: { name: string; children: ReactNode }) => (
   <div>
     <p className="mb-1 text-sm text-soft">{name}</p>

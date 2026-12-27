@@ -82,6 +82,7 @@ export const invitation = z.object({
 export const auditEntry = z.object({
   id: z.uuid(),
   actorUserId: z.uuid(),
+  actorName: z.string(),
   action: z.string(),
   targetType: z.string(),
   targetId: z.string(),

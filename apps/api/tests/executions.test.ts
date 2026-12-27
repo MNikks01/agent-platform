@@ -1,6 +1,6 @@
 import { createAgents, diagnosticAgent } from '@platform/agents';
 import type { ExecutionEvent } from '@platform/contracts';
-import { createDatabase } from '@platform/database';
+import { createDatabase, schema, withContext } from '@platform/database';
 import { createLogger } from '@platform/observability';
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
@@ -12,6 +12,7 @@ let t: TestApp;
 let owner: TestUser;
 let workspaceId: string;
 let origin: string;
+let database: ReturnType<typeof createDatabase>;
 const cleanup: (() => Promise<unknown>)[] = [];
 
 beforeAll(async () => {
@@ -24,7 +25,7 @@ beforeAll(async () => {
   url.pathname = `/${name}`;
   const redisUrl = `${inject('redisUrl')}/3`;
   t = await startApp({ DATABASE_URL: url.href, REDIS_URL: redisUrl, MAX_ACTIVE_RUNS: '4' });
-  const database = createDatabase({ url: url.href, maxConnections: 5, onIdleError: () => {} });
+  database = createDatabase({ url: url.href, maxConnections: 5, onIdleError: () => {} });
   const worker = startWorker({
     db: database.db,
     redisUrl,
@@ -276,5 +277,87 @@ describe('an agent whose results not everyone may see', () => {
     }
     const [engineer] = others;
     expect((await engineer!.call('POST', path(`/${id}/cancel`))).statusCode).toBe(404);
+  });
+});
+
+describe('usage', () => {
+  interface Usage {
+    agents: {
+      agentId: string | null;
+      runs: number;
+      failed: number;
+      estimatedCostUsd: number | null;
+    }[];
+    days: { day: string; runs: number; failed: number; estimatedCostUsd: number }[];
+    executions: Record<string, number>;
+    spentThisMonthUsd: number;
+  }
+  it('adds up by agent and day, and does not name agents a role may not see', async () => {
+    const user = await t.createUser('counter');
+    const id = await t.createWorkspace(user);
+    const own = `/workspaces/${id}`;
+    const context = { workspaceId: id, userId: user.id };
+    const empty = await user.call('GET', `${own}/usage?days=7`);
+    const nothing = empty.json<{ data: Usage }>().data;
+    expect(nothing).toMatchObject({ agents: [], spentThisMonthUsd: 0 });
+    expect(nothing.days).toHaveLength(7);
+
+    const runs = await withContext(database.db, context, async (tx) => {
+      const make = (agentId: string, status: 'COMPLETED' | 'FAILED') => ({
+        workspaceId: id,
+        initiatedBy: user.id,
+        agentId,
+        agentVersion: '1',
+        status,
+        input: {},
+        currentStep: 'x',
+        state: {},
+        requestHash: 'x',
+      });
+      const made = await tx
+        .insert(schema.agentExecution)
+        .values([
+          make('deep-research', 'COMPLETED'),
+          make('deep-research', 'FAILED'),
+          make('security-analyst', 'COMPLETED'),
+        ])
+        .returning({ id: schema.agentExecution.id });
+      const call = (index: number, costMicroUsd: number | null) => ({
+        workspaceId: id,
+        executionId: made[index]!.id,
+        model: 'm',
+        inputTokens: 1,
+        outputTokens: 1,
+        costMicroUsd,
+      });
+      await tx
+        .insert(schema.usageRecord)
+        .values([call(0, 500_000), call(1, 250_000), call(2, null)]);
+      return made;
+    });
+    expect(runs).toHaveLength(3);
+
+    const usageFor = async (reader: TestUser) =>
+      (await reader.call('GET', `${own}/usage?days=2`)).json<{ data: Usage }>().data;
+    const seen = await usageFor(user);
+    expect(seen.agents).toMatchObject([
+      { agentId: 'deep-research', runs: 2, completed: 1, failed: 1, estimatedCostUsd: 0.75 },
+      { agentId: 'security-analyst', runs: 1, failed: 0, estimatedCostUsd: null },
+    ]);
+    expect(seen.days).toMatchObject([{ runs: 0 }, { runs: 3, failed: 1, estimatedCostUsd: 0.75 }]);
+    expect(seen.days[1]!.day).toBe(new Date().toISOString().slice(0, 10));
+    expect(seen.spentThisMonthUsd).toBe(0.75);
+
+    const viewer = await t.addMember(user, id, 'VIEWER');
+    const partly = await usageFor(viewer);
+    expect(partly.agents.map(({ agentId }) => agentId)).toEqual(['deep-research', null]);
+    expect(JSON.stringify(partly)).not.toContain('security');
+    const filtered = await user.call(
+      'GET',
+      `${own}/executions?agentId=deep-research&status=FAILED`,
+    );
+    expect(filtered.json<{ data: Run[] }>().data).toHaveLength(1);
+    const audit = await user.call('GET', `${own}/audit-logs`);
+    expect(audit.json<{ data: { actorName: string }[] }>().data[0]!.actorName).toBeTruthy();
   });
 });

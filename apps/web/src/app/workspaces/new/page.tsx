@@ -24,7 +24,7 @@ export default function NewWorkspace() {
         submit={async (values) => {
           const { data } = await api<{ data: Workspace }>('POST', '/workspaces', values);
           await cache.invalidateQueries({ queryKey: ['workspaces'] });
-          router.replace(`/w/${data.id}/runs`);
+          router.replace(`/w/${data.id}`);
         }}
       >
         <p>Runs, approvals and members belong to one workspace. Others cannot see them.</p>
