@@ -3,6 +3,7 @@ import type {
   IncidentEvidence,
   IncidentReport,
   ResearchReport,
+  SecurityReport,
 } from '@platform/contracts';
 import { expect } from '@playwright/test';
 import {
@@ -347,4 +348,86 @@ test('an incident report shows causes, the evidence behind them and a postmortem
   await page.getByRole('button', { name: 'Download postmortem draft' }).click();
   expect((await downloading).suggestedFilename()).toBe('postmortem.md');
   await inspect(page, 'incident');
+});
+
+test('a security report keeps severity apart from evidence and quotes hostile text', async ({
+  page,
+}) => {
+  await signIn(page, await signUp(page, 'Sam'));
+  await newWorkspace(page);
+  await startRun(page, 'ok');
+  await expect(page.getByText('Finished').first()).toBeVisible();
+  const at = (minute: number) => new Date(Date.UTC(2026, 0, 1, 12, minute)).toISOString();
+  const hostile = 'Failed password for <img src=x onerror=alert(1)> from 45.155.205.33 port 22';
+  const report: SecurityReport = {
+    description: 'Routine check',
+    window: { from: at(-600), to: at(600), baselineFrom: at(-2000) },
+    summary: 'The account deploy was probably taken over.',
+    sources: [
+      {
+        name: 'Sign-in and access logs (Loki)',
+        state: 'partly_read',
+        events: 1204,
+        note: 'There were more than could be read.',
+      },
+      { name: 'Audit log of this workspace', state: 'read', events: 0, note: '' },
+    ],
+    incidents: [
+      {
+        id: 'i1',
+        title: 'Sign-in after many failures',
+        severity: 'critical',
+        score: 95,
+        factors: [
+          { reason: 'Sign-in after many failures', points: 65 },
+          { reason: 'Together with: first administrator commands', points: 10 },
+          { reason: 'Someone got in from the public internet', points: 10 },
+        ],
+        evidence: 'strong',
+        identities: ['deploy'],
+        addresses: ['45.155.205.33'],
+        resources: ['root'],
+        findings: ['f1', 'f2'],
+        explanation: 'Someone guessed the password of deploy and then became root.',
+        harmlessExplanation: 'A colleague signed in from home. Ask them.',
+        containment: ['End the sessions of deploy.', 'Block 45.155.205.33.'],
+        recovery: ['Give deploy a new key.'],
+      },
+    ],
+    findings: [
+      {
+        id: 'f1',
+        kind: 'sign_in_after_failures',
+        text: 'A sign-in succeeded from an address that had failed 40 times before',
+        from: at(0),
+        to: at(6),
+        count: 41,
+        identities: ['deploy'],
+        addresses: ['45.155.205.33'],
+        resources: [],
+        events: [{ at: at(0), source: 'logs', text: hostile }],
+      },
+      {
+        id: 'f2',
+        kind: 'first_admin_command',
+        text: 'Administrator commands (1) by an identity that ran none in the earlier period',
+        from: at(12),
+        to: at(12),
+        count: 1,
+        identities: ['deploy'],
+        addresses: [],
+        resources: ['root'],
+        events: [{ at: at(12), source: 'logs', text: 'sudo: deploy : COMMAND=/bin/sh' }],
+      },
+    ],
+    unknowns: ['Cloud audit logs were not looked at.'],
+    followUps: ['Turn off passwords for SSH.'],
+  };
+  await showInstead(page, 'security-analyst', report);
+  await page.reload();
+  await expect(page.getByText('Critical severity')).toBeVisible();
+  await expect(page.getByText('Several kinds of evidence point the same way.')).toBeVisible();
+  await page.getByText('Evidence (1 of 41)').click();
+  await expect(page.getByRole('region', { name: 'Evidence of finding 1' })).toContainText(hostile);
+  await inspect(page, 'security');
 });

@@ -184,4 +184,5 @@ pnpm test:e2e                     # browser tests; start the app first (see READ
 pnpm eval:research                # real model: costs money
 pnpm eval:engineering             # real model: costs money
 pnpm eval:incident                # real model: costs money
+pnpm eval:security                # real model: costs money
 ```

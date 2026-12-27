@@ -100,7 +100,7 @@ export async function buildApp({
         await v1.register(integrationRoutes(db, config));
         await v1.register(executionRoutes(runtime));
         await v1.register(approvalRoutes(runtime));
-        await v1.register(streamRoutes(db, redis));
+        await v1.register(streamRoutes(db, redis, agents));
       },
       { prefix: '/api/v1' },
     );

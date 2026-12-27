@@ -19,7 +19,7 @@ const box = createSecretBox(randomBytes(32).toString('base64'));
 let r: Runtime;
 let systems: Awaited<ReturnType<typeof startSystems>>;
 beforeAll(async () => {
-  [r, systems] = await Promise.all([startRuntime(4), startSystems(test)]);
+  [r, systems] = await Promise.all([startRuntime(6), startSystems(test)]);
   await withContext(r.db, r.owner, async (tx) => {
     const { workspaceId } = r.owner;
     const credential = { type: 'none' as const };

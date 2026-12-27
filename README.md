@@ -49,6 +49,10 @@ Open http://localhost:3100, sign up, follow the link in Mailpit, create a worksp
   description, metric names, measurements and log lines, with secrets removed, are sent to the model
   provider.
 
+- **Security Analyst** looks for signs of an attack in sign-in logs from the same Loki and in this
+  workspace's audit log. Only owners, admins and security analysts can use it. Your request and the
+  patterns found are sent to the model provider, without names, addresses or log lines.
+
 Each workspace has a monthly model budget, $50 unless changed in its settings.
 
 ## Check it
@@ -75,6 +79,7 @@ How to branch, commit, release and fix released code: [CONTRIBUTING.md](CONTRIBU
 pnpm eval:research
 pnpm eval:engineering
 pnpm eval:incident
+pnpm eval:security
 ```
 
 These give a real model the questions, broken repositories and incidents in `packages/agents/evals` and grade the

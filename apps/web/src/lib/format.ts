@@ -34,6 +34,9 @@ export function duration(ms: number): string {
 const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 export const when = (iso: string) => dateTime.format(new Date(iso));
 
+const clock = new Intl.DateTimeFormat(undefined, { timeStyle: 'medium' });
+export const timeOf = (iso: string) => clock.format(new Date(iso));
+
 export const dollars = (value: number | null) =>
   value === null ? 'Cost unknown' : `$${value.toFixed(value !== 0 && value < 0.01 ? 4 : 2)}`;
 

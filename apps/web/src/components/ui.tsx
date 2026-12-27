@@ -110,6 +110,20 @@ export const Json = ({ value, label }: { value: unknown; label: string }) => (
   </pre>
 );
 
+export function Bullets({ title, items }: { title: string; items: string[] }) {
+  if (!items.length) return null;
+  return (
+    <section className="max-w-prose">
+      <h3 className="mb-3">{title}</h3>
+      <ul className="list-disc space-y-1 pl-5 break-words">
+        {items.map((item, index) => (
+          <li key={index}>{item}</li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 /** The browser's own dialog: it traps focus, closes on Escape and gives focus back. */
 export function Confirm({
   title,

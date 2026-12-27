@@ -1,4 +1,4 @@
-import { isFinished } from '@platform/agent-runtime';
+import { hiddenFrom, isFinished, type AgentRegistry } from '@platform/agent-runtime';
 import {
   AppError,
   dataOf,
@@ -29,7 +29,7 @@ const MAX_STREAMS_PER_USER = 10;
 const sequence = z.coerce.number().int().min(0).max(2_147_483_647);
 
 export const streamRoutes =
-  (db: Database, redis: Redis): FastifyPluginAsyncZod =>
+  (db: Database, redis: Redis, agents: AgentRegistry): FastifyPluginAsyncZod =>
   async (app) => {
     // shortcut: every API process hears about every run. Use a channel per run if that gets busy.
     const changes = new EventEmitter().setMaxListeners(0);
@@ -52,7 +52,12 @@ export const streamRoutes =
     const read = (caller: Actor & Tenant, executionId: string, after: number) =>
       withContext(db, caller, async (tx) => {
         const [run] = await tx
-          .select({ status: agentExecution.status, role: workspaceMember.role })
+
+          .select({
+            status: agentExecution.status,
+            agentId: agentExecution.agentId,
+            role: workspaceMember.role,
+          })
           .from(agentExecution)
           .innerJoin(
             workspaceMember,
@@ -63,6 +68,7 @@ export const streamRoutes =
           )
           .where(eq(agentExecution.id, executionId));
         if (!run || !roleHasPermission(run.role, 'execution:read')) return undefined;
+        if (hiddenFrom(agents, run.role).includes(run.agentId)) return undefined;
         const rows = await tx
           .select()
           .from(executionEvent)
