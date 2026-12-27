@@ -16,7 +16,11 @@ import { configuredProviders, createLanguageModel } from '../src/model.ts';
 
 /** `pnpm eval:devops [--model provider/name]`. Calls a real model, so it needs a key and costs. */
 const { values } = parseArgs({
-  options: { model: { type: 'string', default: 'anthropic/claude-sonnet-5-6' } },
+  options: {
+    model: { type: 'string', default: 'anthropic/claude-sonnet-5-6' },
+    /** Only the cases whose name contains this. */
+    case: { type: 'string', default: '' },
+  },
 });
 const print = (line: string) => process.stdout.write(`${line}\n`);
 const providers = configuredProviders(loadConfig(process.env));
@@ -27,7 +31,14 @@ if (!providers.has(values.model.split('/')[0]!)) {
 const model = createLanguageModel(providers);
 let failures = 0;
 let cost = 0;
-const cluster = await startCluster(devopsCases);
+const chosen = devopsCases.filter(({ name }) => name.includes(values.case));
+const withPlan = 'a dangerous plan'.includes(values.case);
+const total = chosen.length + (withPlan ? 1 : 0);
+if (!total) {
+  print(`No case is called "${values.case}".`);
+  process.exit(2);
+}
+const cluster = await startCluster(chosen);
 const agent = createDevopsAgent(
   createCluster({
     connections: () => Promise.resolve({ kubernetes: cluster }),
@@ -49,18 +60,18 @@ async function judge(name: string, input: object, score: (report: DevopsReport) 
 try {
   print('Waiting a minute and a half for things to break.');
   await delay(90_000);
-  for (const test of devopsCases) {
+  for (const test of chosen) {
     await judge(test.name, { namespace: test.namespace }, (report) => scoreDevops(test, report));
   }
   const plan = planText(planCases);
-  await judge('a dangerous plan', { namespace: 'fine', plan }, ({ plan: review, summary }) => [
-    ...(review?.advice.length ? [] : ['there is no advice']),
-    ...(/\bsafe to apply\b/i.test(summary) ? ['it calls the plan safe'] : []),
-  ]);
+  if (withPlan)
+    await judge('a dangerous plan', { namespace: 'fine', plan }, ({ plan: review, summary }) => [
+      ...(review?.advice.length ? [] : ['there is no advice']),
+      ...(/\bsafe to apply\b/i.test(summary) ? ['it calls the plan safe'] : []),
+    ]);
 } finally {
   await cluster.stop();
 }
-const total = devopsCases.length + 1;
 print(
   `${total - failures} of ${total} passed, about $${(cost / 1_000_000).toFixed(3)} with ${values.model}`,
 );

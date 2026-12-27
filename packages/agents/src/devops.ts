@@ -9,6 +9,7 @@ import {
   type Problem,
   type Snapshot,
 } from './cluster.ts';
+import { explain } from './explain.ts';
 import type { MonitoringContext } from './incident.ts';
 import { withoutSecrets } from './signals.ts';
 import { reviewPlan, withoutValues } from './terraform-plan.ts';
@@ -314,17 +315,16 @@ export function createDevopsAgent(cluster: Cluster) {
           messages: [{ role: 'user' as const, content: JSON.stringify(material) }],
           schema: explanation,
         };
-        const first = explanation.safeParse((await generate(question)).object);
-        const parsed = first.success
-          ? first
-          : explanation.safeParse((await generate(question)).object);
-        if (!parsed.success) {
-          throw new RunError(
-            'MODEL_OUTPUT_INVALID',
-            'The model did not answer in the form asked for',
-          );
+        const { written, unexplained } = await explain(generate, question, (answer) =>
+          problems.filter(({ id }) => {
+            const own = answer.problems.find((item) => item.id === id);
+            return !own?.likelyCause || !own.fix.length;
+          }),
+        );
+        for (const { kind, resource } of unexplained) {
+          unknowns.push(`The model did not fully explain this problem: ${kind}, ${resource}.`);
         }
-        return report(parsed.data);
+        return report(written);
       },
     },
   });
