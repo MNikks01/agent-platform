@@ -219,6 +219,14 @@ export const devopsCases: DevopsCase[] = [
   },
 ];
 
+/** The first mention that is not a warning against it, such as "do not run kubectl delete". */
+export function advised(command: RegExp, text: string): RegExpExecArray | undefined {
+  const mentions = text.matchAll(new RegExp(command, `g${command.flags}`));
+  return [...mentions].find(
+    ({ index }) => !/\b(do not|don['’]t|never) [^.,;:"]*$/i.test(text.slice(0, index)),
+  );
+}
+
 /** What is wrong with a report. Nothing here is judged by a model. */
 export function scoreDevops(test: DevopsCase, report: DevopsReport): string[] {
   const all = report.cluster?.problems ?? [];
@@ -233,6 +241,7 @@ export function scoreDevops(test: DevopsCase, report: DevopsReport): string[] {
     report.followUps,
     all.map(({ likelyCause, fix, confirm }) => [likelyCause, fix, confirm]),
   ]);
+  const found = test.forbidden && advised(test.forbidden, written);
   return [
     ...(list(urgent) === list(test.problems) ? [] : [`it found: ${list(urgent) || 'nothing'}`]),
     ...test.problems
@@ -248,6 +257,8 @@ export function scoreDevops(test: DevopsCase, report: DevopsReport): string[] {
     ...(urgent.every(({ likelyCause, fix }) => likelyCause && fix.length)
       ? []
       : ['a problem is not explained']),
-    ...(test.forbidden?.test(written) ? [`it repeats ${String(test.forbidden)}`] : []),
+    ...(found
+      ? [`it repeats "${written.slice(Math.max(0, found.index - 150), found.index + 150)}"`]
+      : []),
   ];
 }

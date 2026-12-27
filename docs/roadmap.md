@@ -60,6 +60,11 @@ Each step is usable and tested before the next.
 The owner decided on 27 December 2026 to test all agents with real keys together, after everything is
 built. So 2.8, 3.1b, 3.2b, 3.3b, 3.4b and 3.5b stay open until then.
 
+First runs with a real model, on 2026-12-27, with the free `nvidia/nemotron-3.5-super-vl` through
+OpenRouter: Security Analyst 8 of 8 cases, Deep Research 6 of 6, DevOps 12 of 13. The failed DevOps case
+passes after a change to the agent and to the check itself; the full DevOps and Security sets have not run
+again since. This says nothing yet about the default model.
+
 Each needs its workflow, tools, one real integration, evaluation set, interface and stated limits.
 The web shell moves here from Phase 4, because the brief wants each agent finished with its interface.
 

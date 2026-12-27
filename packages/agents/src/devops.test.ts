@@ -186,6 +186,18 @@ describe('a cluster', () => {
     expect(JSON.stringify([report, requests.map((r) => r.messages)])).not.toContain('hunter2');
   });
 
+  it('asks again when a problem is left unexplained, and says so if it stays that way', async () => {
+    const bad = running({ ready: false, restartCount: 1, lastState: stopped(1, 1) });
+    const answer = { summary: 'Look here.', problems: [], planAdvice: [], followUps: [] };
+    const seen = await review(clusterOf({ ...base, pods: [pod(bad)] }), {}, [answer, answer]);
+    expect(seen.requests).toHaveLength(2);
+    expect(seen.report.summary).toBe('Look here.');
+    expect(seen.report.unknowns.join()).toContain('did not fully explain this problem: crashing');
+    // The second answer is of no use, so the first one stays.
+    const kept = await review(clusterOf({ ...base, pods: [pod(bad)] }), {}, [answer, 'nonsense']);
+    expect(kept.report.summary).toBe('Look here.');
+  });
+
   it('says what it may not read, and does not draw conclusions from it', async () => {
     const service = {
       metadata: { name: 'web', namespace: 'shop' },

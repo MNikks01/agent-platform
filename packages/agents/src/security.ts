@@ -8,6 +8,7 @@ import {
 } from '@platform/contracts';
 import { z } from 'zod';
 import { assess, correlate, detect, TITLES, type Finding, type Importance } from './detections.ts';
+import { explain } from './explain.ts';
 import type { Monitoring, MonitoringContext } from './incident.ts';
 import {
   eventFromAudit,
@@ -386,7 +387,8 @@ export function createSecurityAgent(sources: SecuritySources) {
       },
 
       async explain({ state, generate }) {
-        const { window, findings, incidents, unknowns } = state;
+        const { window, findings, incidents } = state;
+        const unknowns = [...state.unknowns];
         const base = {
           description: state.input.description,
           window: { from: iso(window.start), to: iso(window.to), baselineFrom: iso(window.from) },
@@ -431,19 +433,17 @@ export function createSecurityAgent(sources: SecuritySources) {
           messages: [{ role: 'user' as const, content: JSON.stringify(material) }],
           schema: explanation,
         };
-        const first = explanation.safeParse((await generate(request)).object);
-        const parsed = first.success
-          ? first
-          : explanation.safeParse((await generate(request)).object);
-        if (!parsed.success) {
-          throw new RunError(
-            'MODEL_OUTPUT_INVALID',
-            'The model did not answer in the form asked for',
-          );
+        const { written, unexplained } = await explain(generate, request, (answer) =>
+          incidents.filter(
+            ({ id }) => !answer.incidents.find((item) => item.id === id)?.explanation,
+          ),
+        );
+        for (const { title } of unexplained) {
+          unknowns.push(`The model did not explain this incident: ${title}.`);
         }
         const show = (texts: string[]) => texts.slice(0, 10).map(aliases.show);
         const explained = incidents.map((item): SecurityIncident => {
-          const own = parsed.data.incidents.find(({ id }) => id === item.id);
+          const own = written.incidents.find(({ id }) => id === item.id);
           return {
             ...item,
             explanation: aliases.show(own?.explanation ?? ''),
@@ -455,9 +455,9 @@ export function createSecurityAgent(sources: SecuritySources) {
         return {
           done: {
             ...base,
-            summary: aliases.show(parsed.data.summary),
+            summary: aliases.show(written.summary),
             incidents: explained,
-            followUps: show(parsed.data.followUps),
+            followUps: show(written.followUps),
           },
         };
       },
