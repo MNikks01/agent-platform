@@ -76,7 +76,9 @@ The web shell moves here from Phase 4, because the brief wants each agent finish
 
 ## Phase 6: Deployment
 
-- [ ] Target environment, infrastructure code, alerts, backups with a tested restore, runbooks
+- [x] 6a Setup for one server: HTTPS, deploy with return to the old version, encrypted backups, alerts, runbook. _Rehearsed on a Mac and in CI, including a lost database. [How](deployment.md)_
+- [ ] 6b The owner chooses where it runs. Then: rent, deploy, copy backups elsewhere, measure again
+- [ ] 6c Before going live: a Caddy image without known holes, audit entries in write-once storage, a decision on a key service
 
 ## Risks
 

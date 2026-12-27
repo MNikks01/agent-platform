@@ -84,6 +84,11 @@ jobs:
           semgrep/semgrep@sha256:2408c330d17e5454690bb878ecbe48161ca20dca131c763128f0dc4b01e27d40
           semgrep scan --error --metrics off
           --config p/typescript --config p/nodejs --config p/security-audit --config p/dockerfile
+      - name: Shell scripts
+        run: >
+          docker run --rm -v "$PWD:/repo" -w /repo
+          koalaman/shellcheck@sha256:c9a9cafadb136460fb5a362f6d111427486be1762adb3493d80a56a53c1cc00f
+          deploy/platform.sh deploy/rehearse.sh
       - name: Workflow files
         run: >
           docker run --rm -v "$PWD:/repo" -w /repo
@@ -143,6 +148,11 @@ jobs:
         env:
           MAX_ACTIVE_RUNS: 100
         run: node load/failures.ts
+      - name: Install, update, break and restore a server
+        # The development stack is no longer needed, and this wants its memory.
+        run: |
+          docker compose --profile app down
+          bash deploy/rehearse.sh
       - name: Known vulnerabilities with a fix available
         run: |
           for image in agent-platform-api agent-platform-web; do

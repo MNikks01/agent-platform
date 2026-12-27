@@ -14,8 +14,8 @@ why each gives equal safety for less work. Any of them can be reversed; the last
 | 12 lifecycle states | 7 statuses plus a step name | PLANNING, EXECUTING and EVALUATING describe where a run is, not what may happen to it. Mixing the two multiplies transitions | — |
 | Prometheus, Grafana and Langfuse as separate services | One OTLP export; one all-in-one Grafana container in development | Same signals, one integration. AI spans follow the OpenTelemetry GenAI conventions, which Langfuse also accepts | Prompt-level review becomes a daily activity |
 | `.env.development` and `.env.test` files | One `.env.example`, one `.env.production.example`; tests build their own config | Committed environment files drift and attract secrets | — |
-| 16 documents | 5, plus ADRs. Runbooks, disaster recovery and cost documents come with the thing they describe | A runbook for a system that is not deployed is fiction | Phase 6 |
-| Terraform directory | None yet | No cloud account or target exists to describe | Phase 6 |
+| 16 documents | 7, plus ADRs. The runbook and disaster recovery are part of the deployment document | Someone in trouble should have to find one page | — |
+| Terraform directory | A Compose file and one script for a single server | One server needs no state to keep | A cloud provider is chosen |
 | All integrations designed up front | One real integration per agent first, then others | An adapter interface drawn from one real case plus one planned case is better than one drawn from ten imagined cases | Each agent's milestone |
 | shadcn/ui | Native `<dialog>`, `<select>` and form controls, styled with Tailwind | The browser already handles focus, keyboard and phones for them, and they run under a strict content policy | A screen needs a control the browser lacks, such as a searchable list |
 
