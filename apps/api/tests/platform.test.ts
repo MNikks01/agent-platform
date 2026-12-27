@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import Fastify from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
 import { registerAccessControl } from '../src/common/access.ts';
@@ -85,7 +86,8 @@ describe('rate limits', () => {
       url: '/api/v1/auth/sign-in/email',
       remoteAddress,
       headers: { origin: WEB_ORIGIN, 'x-forwarded-for': forwardedFor },
-      payload: { email: 'nobody@example.com', password: 'wrong password' },
+      // Another account each time, or the limit for one account would interfere.
+      payload: { email: `${randomUUID()}@example.com`, password: 'wrong password' },
     });
 
   it('limits password guessing, and a spoofed forwarding header does not help', async () => {
@@ -95,6 +97,40 @@ describe('rate limits', () => {
       statuses.push((await signIn('192.0.2.1', `203.0.113.${i}`)).statusCode);
     }
     expect(statuses).toEqual([401, 401, 401, 429, 429]);
+  });
+
+  it('limits guesses for one account, from however many addresses they come', async () => {
+    t = await startApp();
+    const { email } = await t.createUser('target');
+    const other = await t.createUser('other');
+    const guess = (index: number, address = email) =>
+      t.app.inject({
+        method: 'POST',
+        url: '/api/v1/auth/sign-in/email',
+        remoteAddress: `192.0.2.${100 + index}`,
+        headers: { origin: WEB_ORIGIN },
+        payload: { email: address, password: 'wrong password' },
+      });
+    // All at once, and in another spelling: neither gives more attempts.
+    const all = await Promise.all(
+      Array.from({ length: 14 }, (_, i) => guess(i, i % 2 ? email : email.toUpperCase())),
+    );
+    expect(all.map(({ statusCode }) => statusCode).sort()).toEqual([
+      ...Array<number>(10).fill(401),
+      ...Array<number>(4).fill(429),
+    ]);
+    // The right password does not help either, or the limit would say when a guess was right.
+    expect((await t.signIn(email)).response.statusCode).toBe(429);
+    expect((await t.signIn(other.email)).response.statusCode).toBe(200);
+  });
+
+  it('forgets wrong attempts after a right one', async () => {
+    t = await startApp();
+    const { email } = await t.createUser('clumsy');
+    for (let round = 0; round < 3; round++) {
+      for (let i = 0; i < 8; i++) await t.signIn(email, 'wrong password');
+      expect((await t.signIn(email)).response.statusCode).toBe(200);
+    }
   });
 
   it('limits invitation mail more tightly than ordinary requests', async () => {

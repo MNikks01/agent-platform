@@ -82,6 +82,7 @@ Redis containers, so Docker must be running; they never touch the development da
 ```bash
 docker compose --profile app up -d --build --wait
 pnpm --filter @platform/web test:e2e
+# Load and failure tests: docs/load-tests.md
 ```
 
 That drives the web app in a browser, on desktop and phone sizes, with accessibility checks in both
