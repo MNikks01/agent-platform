@@ -53,3 +53,24 @@ export const dollars = (value: number | null) =>
 
 /** Only paths on this site: a full URL here would let a link send people elsewhere after sign-in. */
 export const safePath = (path: string | null) => (path && /^\/(?![/\\])/.test(path) ? path : '/');
+
+/** A rough name for a browser, from what it says about itself. Null when it says nothing known. */
+export function deviceName(userAgent: string | null): string | null {
+  const find = (names: [RegExp, string][]) =>
+    names.find(([pattern]) => userAgent && pattern.test(userAgent))?.[1];
+  // Order matters: Edge also calls itself Chrome, Chrome also calls itself Safari.
+  const browser = find([
+    [/Edg/, 'Edge'],
+    [/Firefox|FxiOS/, 'Firefox'],
+    [/Chrome|CriOS/, 'Chrome'],
+    [/Safari/, 'Safari'],
+  ]);
+  const system = find([
+    [/iPhone|iPad/, 'iOS'],
+    [/Android/, 'Android'],
+    [/Windows/, 'Windows'],
+    [/Mac OS/, 'macOS'],
+    [/Linux/, 'Linux'],
+  ]);
+  return browser && system ? `${browser} on ${system}` : (browser ?? system ?? null);
+}

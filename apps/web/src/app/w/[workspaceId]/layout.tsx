@@ -110,6 +110,9 @@ function Header() {
         })}
       </nav>
       <div className="flex gap-5 text-soft sm:ml-auto lg:mt-auto lg:ml-0 lg:flex-col lg:items-start lg:gap-0">
+        <Link href="/account" className="py-2 hover:text-ink">
+          Your account
+        </Link>
         <button type="button" className="py-2 hover:text-ink" onClick={switchTheme}>
           Switch theme
         </button>

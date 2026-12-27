@@ -12,6 +12,7 @@ export type Access = 'public' | 'session' | Permission;
 export interface Actor {
   userId: string;
   email: string;
+  sessionId: string;
 }
 export interface Tenant {
   workspaceId: string;
@@ -64,7 +65,8 @@ export function registerAccessControl(app: FastifyInstance, auth: Auth, db: Data
     if (!response) throw new AppError('UNAUTHENTICATED', 'Sign in to continue');
     // Better Auth extends active sessions; the browser must get the refreshed cookie.
     for (const cookie of headers.getSetCookie()) reply.header('set-cookie', cookie);
-    request.actor = { userId: response.user.id, email: response.user.email };
+    const { user, session } = response;
+    request.actor = { userId: user.id, email: user.email, sessionId: session.id };
     if (access === 'session') return;
     if (!access) throw new Error('Route has no access rule');
 
