@@ -226,6 +226,11 @@ local container stands in for the service. It runs only the repositories in this
 
 It cannot push yet. That needs the GitHub App, and approval of the exact change.
 
+**Review.** Asked for a review, the agent gets only search and read; edit, write and test are refused by code
+even if the model asks for them, and nothing of the repository is run or installed. With a branch to compare
+with, it judges what changed since the two split. A finding is kept only if the code it quotes stands in the
+file, and code adds the line and whether the change touched it. The report says which files were opened.
+
 ### Incident Response (*built for Prometheus and Loki, not yet run with a real model*)
 
 `overview` lists the metrics and log labels that exist, for the time examined and the same length of time
