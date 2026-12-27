@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { workspaceParams } from './api.ts';
 
-export const INTEGRATION_KINDS = ['prometheus', 'loki'] as const;
+export const INTEGRATION_KINDS = ['prometheus', 'loki', 'kubernetes'] as const;
 export type IntegrationKind = (typeof INTEGRATION_KINDS)[number];
 
 const secret = z.string().min(1).max(4_000);
@@ -12,6 +12,15 @@ export const integrationCredential = z.discriminatedUnion('type', [
     type: z.literal('bearer'),
     // Anything else would break the header it is sent in.
     token: secret.regex(/^[\x21-\x7e]+$/, 'Must be a token without spaces'),
+    /** Of a private certificate authority. Only what it signed is then trusted, for this system. */
+    certificate: z
+      .string()
+      .trim()
+      .max(20_000)
+      .regex(/^(-----BEGIN CERTIFICATE-----[\w\s+/=]+-----END CERTIFICATE-----\s*)*$/, {
+        error: 'Must be a certificate that starts with -----BEGIN CERTIFICATE-----',
+      })
+      .optional(),
   }),
 ]);
 export type IntegrationCredential = z.output<typeof integrationCredential>;

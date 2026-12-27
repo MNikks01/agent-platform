@@ -38,6 +38,15 @@ why each gives equal safety for less work. Any of them can be reversed; the last
 - **Geography and threat feeds.** Both need a data source with its own upkeep. A new address is noticed
   without them.
 
+## Left out of DevOps for now
+
+- **GitHub Actions**, although it was planned first. Reading logs needs the GitHub App, which the owner has
+  to create. Kubernetes and Terraform could be tested for real without any account.
+- **Helm charts.** Rendering one runs its templates, which belongs in the sandbox. What a chart installed is
+  seen in the cluster.
+- **Cloud costs.** See the proposal below.
+- **Changing anything.** The brief wants read-only access first.
+
 ## Decided by the owner
 
 - **Managed sandbox for generated code** (26 December 2026), on a free plan while in development, with a

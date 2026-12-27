@@ -10,6 +10,11 @@ import { Button, Confirm, controlClass, Failure, Field, Loading } from './ui.tsx
 const SYSTEMS: Record<IntegrationKind, { name: string; what: string; example: string }> = {
   prometheus: { name: 'Prometheus', what: 'metrics', example: 'https://prometheus.example.com' },
   loki: { name: 'Loki', what: 'logs', example: 'https://loki.example.com' },
+  kubernetes: {
+    name: 'Kubernetes',
+    what: 'pods and deployments',
+    example: 'https://203.0.113.10:6443',
+  },
 };
 const SIGN_IN: Record<Integration['credentialType'], string> = {
   none: 'without sign-in',
@@ -28,8 +33,8 @@ export function Connections() {
       <div className="space-y-2">
         <h2 id="connections">Connected systems</h2>
         <p className="text-soft">
-          Incident Response reads metrics and logs from here, and Security Analyst reads logs. They
-          never change anything in them.
+          Incident Response reads metrics and logs from here, Security Analyst reads logs, and
+          DevOps reads the cluster. They never change anything in them.
         </p>
       </div>
       <Failure error={error} />
@@ -140,7 +145,8 @@ function ConnectForm({
   onSaved: () => Promise<void>;
 }) {
   const { name, example } = SYSTEMS[kind];
-  const [type, setType] = useState<Integration['credentialType']>('none');
+  const isCluster = kind === 'kubernetes';
+  const [type, setType] = useState<Integration['credentialType']>(isCluster ? 'bearer' : 'none');
   const save = useMutation({
     mutationFn: (body: object) => api('PUT', `${path}/${kind}`, body),
     onSuccess: onSaved,
@@ -182,7 +188,14 @@ function ConnectForm({
           />
         )}
       </Field>
-      <Field label="Sign-in" hint="Use an account that can only read. It is stored encrypted.">
+      <Field
+        label="Sign-in"
+        hint={
+          isCluster
+            ? 'Use the token of a service account with the role “view”, which cannot read secrets. It is stored encrypted.'
+            : 'Use an account that can only read. It is stored encrypted.'
+        }
+      >
         {(ids) => (
           <select
             {...ids}
@@ -200,6 +213,23 @@ function ConnectForm({
       {type === 'basic' && text('User name', 'username', 'text')}
       {type === 'basic' && text('Password', 'password', 'password')}
       {type === 'bearer' && text('Token', 'token', 'password')}
+      {type === 'bearer' && (
+        <Field
+          label="CA certificate"
+          hint="Only needed if a private authority signed the certificate of this system, as is usual for Kubernetes."
+        >
+          {(ids) => (
+            <textarea
+              {...ids}
+              name="certificate"
+              rows={4}
+              maxLength={20_000}
+              spellCheck={false}
+              className={`${controlClass} font-mono text-sm`}
+            />
+          )}
+        </Field>
+      )}
       <Failure error={save.error} />
       <div className="flex flex-wrap gap-3">
         <Button type="submit" kind="primary" disabled={save.isPending}>

@@ -53,6 +53,21 @@ Open http://localhost:3100, sign up, follow the link in Mailpit, create a worksp
   workspace's audit log. Only owners, admins and security analysts can use it. Your request and the
   patterns found are sent to the model provider, without names, addresses or log lines.
 
+- **DevOps** finds out why workloads in your Kubernetes cluster fail, and points out what is dangerous in a
+  Terraform plan. It only reads. Your request, the problems found and the last log lines of failing
+  containers are sent to the model provider; what looks like a secret is removed first.
+
+  Create an account for it that can read, but not see secrets, then connect the cluster in Settings:
+
+  ```bash
+  kubectl create serviceaccount agent-reader -n default
+  kubectl create clusterrolebinding agent-reader --clusterrole=view --serviceaccount=default:agent-reader
+  kubectl create token agent-reader -n default --duration=720h
+  ```
+
+  `view` does not include nodes. Without them the report says so. The address and the CA certificate are in
+  `kubectl config view --raw --minify` (the certificate is base64 there).
+
 Each workspace has a monthly model budget, $50 unless changed in its settings.
 
 ## Check it
@@ -80,6 +95,7 @@ pnpm eval:research
 pnpm eval:engineering
 pnpm eval:incident
 pnpm eval:security
+pnpm eval:devops
 ```
 
 These give a real model the questions, broken repositories and incidents in `packages/agents/evals` and grade the

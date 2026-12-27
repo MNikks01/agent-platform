@@ -1,0 +1,144 @@
+import type { ClusterProblem, DevopsReport as Report, PlannedChange } from '@platform/contracts';
+import { when } from '../lib/format.ts';
+import { Bullets, Steps } from './ui.tsx';
+
+const LEVEL: Record<ClusterProblem['level'], string> = {
+  broken: 'Not working',
+  degraded: 'Partly working',
+  advice: 'Works, but at risk',
+};
+const ACTION: Record<PlannedChange['action'], string> = {
+  create: 'Create',
+  update: 'Change',
+  delete: 'Delete',
+  replace: 'Replace',
+  forget: 'Stop managing',
+};
+
+/** What code found comes first in each part. What the model made of it is named as such. */
+export function DevopsReport({ report }: { report: Report }) {
+  const { cluster, plan } = report;
+  return (
+    <div className="space-y-10">
+      <div className="max-w-prose space-y-3">
+        <p className="whitespace-pre-line">{report.summary}</p>
+        {cluster && (
+          <p className="text-sm text-soft">
+            Looked at {cluster.workloads} workloads and {cluster.pods} pods in{' '}
+            {cluster.namespace ? `the namespace ${cluster.namespace}` : 'the whole cluster'},{' '}
+            {when(cluster.checkedAt)}.
+          </p>
+        )}
+      </div>
+      {cluster?.problems.map((problem) => (
+        <Problem key={problem.id} problem={problem} />
+      ))}
+      {plan && <Plan plan={plan} />}
+      <Bullets title="Not known" items={report.unknowns} />
+      <Bullets title="Follow-up work" items={report.followUps} />
+    </div>
+  );
+}
+
+function Problem({ problem }: { problem: ClusterProblem }) {
+  const { id, title, level, resource, facts, log, likelyCause, fix, confirm } = problem;
+  return (
+    <section aria-labelledby={id} className="space-y-4 border-t border-line pt-6">
+      <div className="space-y-1">
+        <h3 id={id}>{title}</h3>
+        <p className="break-words">
+          <span className={`font-semibold ${level === 'advice' ? '' : 'text-bad'}`}>
+            {LEVEL[level]}
+          </span>
+          : {resource}
+        </p>
+      </div>
+      <div className="grid gap-x-12 gap-y-5 lg:grid-cols-2">
+        <div className="min-w-0 space-y-3">
+          <h4 className="font-semibold">What the cluster reports</h4>
+          <ul className="list-disc space-y-1 pl-5">
+            {facts.map((fact) => (
+              <li key={fact} className="break-words">
+                {fact}
+              </li>
+            ))}
+          </ul>
+          {log && log.lines.length > 0 && (
+            <details className="text-sm">
+              <summary className="cursor-pointer text-soft">Last log lines</summary>
+              <div
+                role="region"
+                tabIndex={0}
+                aria-label={`Log of ${log.container}`}
+                className="mt-2 max-h-72 overflow-auto rounded-md bg-panel p-3 font-mono"
+              >
+                {log.lines.map((line, index) => (
+                  <p key={index} className="break-words">
+                    {line}
+                  </p>
+                ))}
+              </div>
+            </details>
+          )}
+        </div>
+        {likelyCause && (
+          <div className="min-w-0 max-w-prose space-y-3 break-words">
+            <p>
+              <span className="font-semibold">Likely cause: </span>
+              {likelyCause}
+            </p>
+            {confirm && (
+              <p>
+                <span className="font-semibold">To be sure: </span>
+                {confirm}
+              </p>
+            )}
+            <Steps title="What to do" items={fix} />
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function Plan({ plan }: { plan: NonNullable<Report['plan']> }) {
+  const { counts, changes, left, drift, advice } = plan;
+  const total = Object.values(counts).reduce((sum, count) => sum + count, 0);
+  const critical = changes.filter(({ level }) => level === 'critical').length;
+  return (
+    <section aria-labelledby="plan" className="space-y-5 border-t border-line pt-6">
+      <div className="space-y-1">
+        <h3 id="plan">Terraform plan</h3>
+        <p className={critical ? 'font-semibold text-bad' : ''}>
+          {critical
+            ? `${critical} of ${total} planned changes ${critical === 1 ? 'is' : 'are'} critical.`
+            : `None of the ${total} planned changes matches a known danger. That is no proof that it is safe.`}
+        </p>
+      </div>
+      <Steps title="Before you apply it" items={advice} />
+      <ul className="space-y-4">
+        {changes.map(({ address, action, level, risks, changed }) => (
+          <li key={address} className="space-y-1">
+            <p className="break-words">
+              <span className={`font-semibold ${level === 'critical' ? 'text-bad' : ''}`}>
+                {ACTION[action]}
+              </span>{' '}
+              <span className="font-mono text-sm">{address}</span>
+            </p>
+            {risks.length > 0 && <p>{risks.join(' ')}</p>}
+            {changed.length > 0 && (
+              <p className="break-words text-sm text-soft">Changes: {changed.join(', ')}</p>
+            )}
+          </li>
+        ))}
+      </ul>
+      {left > 0 && <p>{left} less risky changes are not listed.</p>}
+      <Bullets
+        title="Changed outside Terraform"
+        items={drift.map(({ address, changed }) =>
+          changed.length ? `${address}: ${changed.join(', ')}` : address,
+        )}
+      />
+    </section>
+  );
+}
