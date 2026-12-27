@@ -571,6 +571,7 @@ test('the overview, usage, agent and audit screens show what really happened', a
   await inspect(page, 'agents');
   await page.getByRole('link', { name: 'DevOps' }).click();
   await expect(page.getByText('It has not run here yet.')).toBeVisible();
+  await expect(page.getByText('Changing the cluster or applying a plan')).toBeVisible();
   await inspect(page, 'agent');
   await page.getByRole('link', { name: 'Agents', exact: true }).click();
   await page.getByRole('link', { name: 'Diagnostic' }).click();

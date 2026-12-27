@@ -609,6 +609,17 @@ export function createIncidentAgent(monitoring: Monitoring) {
     name: 'Incident Response',
     description:
       'Investigates an incident from your metrics and logs: what changed, when, and the likely cause. It only reads, and recommends what to do.',
+    isFor: [
+      'Finding what changed around the time of an incident, and when',
+      'Weighing possible causes, with the evidence for and against each',
+      'A draft of the postmortem',
+    ],
+    isNotFor: [
+      'Noticing incidents by itself. A person starts it',
+      'Carrying out a fix, or saying that an incident is over',
+      'The state of a Kubernetes cluster. That is for DevOps',
+      'Signs of an attack. That is for the Security Analyst',
+    ],
     input,
     state,
     output: incidentReport,

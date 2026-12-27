@@ -82,6 +82,8 @@ export const diagnosticAgent = defineAgent({
   version: '1',
   name: 'Diagnostic',
   description: 'Checks that this installation can run agents. It changes nothing.',
+  isFor: ['Trying out runs, approvals, limits and the connection to a model'],
+  isNotFor: ['Any real work'],
   input,
   state: z.object({ input, notes: z.array(z.string()) }),
   output: z.object({ notes: z.array(z.string()) }),

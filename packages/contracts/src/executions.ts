@@ -62,6 +62,8 @@ export const agentSummary = z.object({
   version: z.string(),
   name: z.string(),
   description: z.string(),
+  isFor: z.array(z.string()),
+  isNotFor: z.array(z.string()),
   /** What a role needs to start it and to see its runs. */
   readPermission: z.enum(PERMISSIONS),
   /** JSON Schema of the input the agent accepts. */

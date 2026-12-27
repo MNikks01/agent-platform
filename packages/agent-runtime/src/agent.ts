@@ -63,6 +63,9 @@ export interface AgentDefinition<I extends JsonObject, S extends JsonObject, O e
   version: string;
   name: string;
   description: string;
+  /** Its duties and its limits, for people. What it can reach is decided by `tools` alone. */
+  isFor: string[];
+  isNotFor: string[];
   input: I;
   state: S;
   output: O;
@@ -80,6 +83,8 @@ export interface Agent {
   version: string;
   name: string;
   description: string;
+  isFor: string[];
+  isNotFor: string[];
   input: z.ZodType;
   tools: ToolDefinition[];
   readPermission: Permission;
@@ -97,6 +102,8 @@ export function defineAgent<I extends JsonObject, S extends JsonObject, O extend
     version,
     name,
     description,
+    isFor: definition.isFor,
+    isNotFor: definition.isNotFor,
     input,
     tools,
     readPermission: definition.readPermission ?? 'execution:read',

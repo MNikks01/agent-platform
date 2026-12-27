@@ -135,4 +135,4 @@ docs                design, threat model, roadmap, decisions
   `pnpm db:generate --name <change>`. A new table also needs a policy and an explicit grant.
 
 Design documents: [architecture](docs/architecture.md), [database](docs/database-design.md),
-[threat model](docs/threat-model.md), [deployment and runbook](docs/deployment.md), [scope decisions](docs/scope.md), [ADRs](docs/adr).
+[threat model](docs/threat-model.md), [deployment and runbook](docs/deployment.md), [what is verified](docs/verification/requirements.md), [scope decisions](docs/scope.md), [ADRs](docs/adr).
