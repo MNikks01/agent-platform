@@ -85,7 +85,7 @@ cd /opt/platform && docker compose --project-name platform logs --tail 100 api w
 | `api` or `worker` keeps restarting  | A setting is missing or wrong; its log names it | Correct `.env`, then `deploy` the same version                                |
 | The site does not answer over HTTPS | DNS, the firewall, or no certificate            | Read the log of `caddy`; ports 80 and 443 must be open                        |
 | Runs stay queued                    | The worker is down or busy                      | Look at its log; raise `WORKER_CONCURRENCY`. No accepted run is lost          |
-| Runs fail with MODEL_UNAVAILABLE    | No key, or no credit at the provider            | Check the account, then set the key and `deploy` the same version             |
+| Runs fail with a code MODEL_…       | No key, a rejected key, or no credit            | The run says which. Correct it, then `deploy` the same version                |
 | No mail arrives                     | The mail service refuses                        | The worker's log says why. Mail is retried eight times                        |
 | The disk is nearly full             | Old images                                      | `docker image prune --all --filter until=720h`                                |
 | A secret has leaked                 |                                                 | Replace it in `.env` and `deploy` the same version. See below for two of them |
