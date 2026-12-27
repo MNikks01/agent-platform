@@ -1,0 +1,25 @@
+import { z } from 'zod';
+
+/** One evaluation of an agent with a real model, on invented data. Written by `pnpm eval:…`. */
+export const evaluationRun = z.strictObject({
+  agentId: z.string(),
+  agentVersion: z.string(),
+  model: z.string(),
+  finishedAt: z.iso.datetime(),
+  /** The code that was tested, from `git describe`. "-dirty" means it had uncommitted changes. */
+  commit: z.string(),
+  /** Null when it was not measured, or when the model's price is not known. */
+  tokens: z.number().int().min(0).nullable(),
+  costMicroUsd: z.number().int().min(0).nullable(),
+  /** A case without problems passed. */
+  cases: z.array(z.strictObject({ name: z.string(), problems: z.array(z.string()) })).min(1),
+});
+export type EvaluationRun = z.infer<typeof evaluationRun>;
+
+/** `runs` holds the newest first. */
+export const agentEvaluations = z.object({
+  agentId: z.string(),
+  name: z.string(),
+  runs: z.array(evaluationRun),
+});
+export type AgentEvaluations = z.infer<typeof agentEvaluations>;

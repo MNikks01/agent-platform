@@ -131,11 +131,13 @@ erDiagram
   workspace ||--o{ knowledge_document : owns
   knowledge_document ||--o{ knowledge_chunk : contains
   workspace ||--o{ memory : keeps
-  evaluation_run ||--o{ evaluation_result : produces
 ```
 
 Differences from the brief's list of models:
 
+- **EvaluationRun and EvaluationResult are a file**, `packages/agents/src/evaluation-results.json`. They
+  describe the code, not a workspace, and are the same in every installation. A server could not make them
+  itself. The limit is a file that grows by a few kilobytes per evaluation.
 - **Agent, Tool and EvaluationDataset are code, not tables.** They change with a deploy and need review
   like code. Rows store the id and version they used. A table would allow a tool to exist in the
   database but not in the program.

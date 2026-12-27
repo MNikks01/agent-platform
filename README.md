@@ -105,7 +105,9 @@ pnpm eval:devops
 ```
 
 These give a real model the questions, broken repositories and incidents in `packages/agents/evals` and grade the
-results in code. They need a model key and cost money.
+results in code. They need a model key and cost money, except with a free model. `--model provider/name`
+chooses the model and `--case text` runs only matching cases. A complete evaluation is added to
+`packages/agents/src/evaluation-results.json`; once committed, it appears under "Test results".
 
 ## Find your way
 

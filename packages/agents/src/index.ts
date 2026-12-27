@@ -73,6 +73,7 @@ export {
   createResearchAgent,
   diagnosticAgent,
 };
+export { evaluationResults } from './evaluation-results.ts';
 export type { Page, ResearchAdapters, SearchResult } from './research.ts';
 export type { SandboxAdapter } from './repository.ts';
 export type { LogQuery, MetricQuery, Monitoring, MonitoringContext, Span } from './incident.ts';

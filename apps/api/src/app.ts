@@ -21,6 +21,7 @@ import { accountRoutes } from './modules/account.ts';
 import { approvalRoutes } from './modules/approvals.ts';
 import { auditRoutes } from './modules/audit.ts';
 import { createAuth, registerAuthRoutes } from './modules/auth.ts';
+import { evaluationRoutes } from './modules/evaluations.ts';
 import { executionRoutes } from './modules/executions.ts';
 import { registerHealthRoutes } from './modules/health.ts';
 import { integrationRoutes } from './modules/integrations.ts';
@@ -100,6 +101,7 @@ export async function buildApp({
         await v1.register(invitationRoutes(db, config));
         await v1.register(auditRoutes(db));
         await v1.register(integrationRoutes(db, config));
+        await v1.register(evaluationRoutes(agents));
         await v1.register(executionRoutes(runtime));
         await v1.register(approvalRoutes(runtime));
         await v1.register(streamRoutes(db, redis, agents));
