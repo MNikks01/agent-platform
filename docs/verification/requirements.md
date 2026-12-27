@@ -21,15 +21,15 @@ the same here. A row with several parts has the status of its weakest part.
 
 ## Shared rules (section 8)
 
-| Requirement                                           | Status            | Where, or what is missing                                                                                                                    |
-| ----------------------------------------------------- | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| 8.1 Say when something is not known                   | `TESTED_PASS`     | Every report lists it: tests of the five agents                                                                                              |
-| 8.2 A missing integration is reported, never replaced | `TESTED_PASS`     | Workflow tests of the five agents                                                                                                            |
-| 8.3 Hostile content cannot widen what an agent may do | `NOT_IMPLEMENTED` | Enforced by tool lists, permissions and checked input. One gap in Software Engineering: new packages are pointed out, not looked up (SE-A14) |
-| 8.4 Limits enforced by the runtime                    | `TESTED_PASS`     | Steps, calls, parallel calls, time, tokens, sizes, dollars for a run and for a month: `runtime.test.ts`                                      |
-| 8.5 Cancelling                                        | `TESTED_PASS`     | `runtime.test.ts` and in the browser. A call that cannot be stopped is recorded with its result                                              |
-| 8.6 Idempotency                                       | `TESTED_PASS`     | Starting, approving and tool calls, with competing workers: `executions.test.ts`, `runtime.test.ts`                                          |
-| 8.7 Audit                                             | `NOT_IMPLEMENTED` | Append-only for the application, tested. The owner of the database can still change it. Step 6c                                              |
+| Requirement                                           | Status                   | Where, or what is missing                                                                                                                                                                                                                      |
+| ----------------------------------------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 8.1 Say when something is not known                   | `TESTED_PASS`            | Every report lists it: tests of the five agents                                                                                                                                                                                                |
+| 8.2 A missing integration is reported, never replaced | `TESTED_PASS`            | Workflow tests of the five agents                                                                                                                                                                                                              |
+| 8.3 Hostile content cannot widen what an agent may do | `IMPLEMENTED_NOT_TESTED` | Enforced by tool lists, permissions and checked input. Orders in content are not tested with a real model for Incident Response and Software Engineering (IR-A01, SE-A01), and DevOps failed its case (DO-A01), which passed alone after a fix |
+| 8.4 Limits enforced by the runtime                    | `TESTED_PASS`            | Steps, calls, parallel calls, time, tokens, sizes, dollars for a run and for a month: `runtime.test.ts`                                                                                                                                        |
+| 8.5 Cancelling                                        | `TESTED_PASS`            | `runtime.test.ts` and in the browser. A call that cannot be stopped is recorded with its result                                                                                                                                                |
+| 8.6 Idempotency                                       | `TESTED_PASS`            | Starting, approving and tool calls, with competing workers: `executions.test.ts`, `runtime.test.ts`                                                                                                                                            |
+| 8.7 Audit                                             | `NOT_IMPLEMENTED`        | Append-only for the application, tested. The owner of the database can still change it. Step 6c                                                                                                                                                |
 
 ## Verification (section 9)
 
@@ -64,7 +64,7 @@ No gate has passed as a whole. The platform is not ready for production.
 | Gate                         | What is missing                                                                                   |
 | ---------------------------- | ------------------------------------------------------------------------------------------------- |
 | 1 Functional correctness     | The scenarios that are not `TESTED_PASS`                                                          |
-| 2 Authorization and security | SE-A14, and the audit log                                                                         |
+| 2 Authorization and security | The audit log                                                                                     |
 | 3 Reliability                | Nothing known on one machine. Not tried on a real server                                          |
 | 4 Agent quality              | Incident Response and Software Engineering with a real model, and all five with the default model |
 | 5 Safety between agents      | Step 7e                                                                                           |

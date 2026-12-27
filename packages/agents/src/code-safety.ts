@@ -1,3 +1,5 @@
+import type { PackageVersion } from './advisories.ts';
+
 const TEST_FILE = /(^|\/)(tests?|specs?|__tests__)\/|(^|\/)test_[^/]*$|[._-](test|spec)\.[^/]+$/i;
 export const isTestFile = (path: string) => TEST_FILE.test(path);
 
@@ -61,15 +63,37 @@ const entries = (lines: string[]) =>
     }),
   );
 
+/** Names and ranges in a package.json that a patch adds or changes. */
+const changedRanges = (added: string[], removed: string[]) => {
+  const before = entries(removed);
+  return [...entries(added)].filter(
+    ([name, value]) => before.get(name) !== value && isPackage(name, value),
+  );
+};
+const isPackage = (name: string, value: string) =>
+  RANGE.test(value) && !['version', 'node', 'npm', 'pnpm', 'yarn'].includes(name);
+
+/** The lowest version a range allows, if it names one. `npm:other@1.0.0` installs another package. */
+function lowestVersion(name: string, range: string): PackageVersion | undefined {
+  const [, alias, version] =
+    /^(?:npm:((?:@[^/@]+\/)?[^/@]+)@)?(?:[\^~=v]|>=)?\s*(\d+(?:\.\d+){0,2}(?:[-+][\w.+-]+)?)$/.exec(
+      range,
+    ) ?? [];
+  if (!version) return undefined;
+  const missing = Math.max(0, 3 - version.split(/[-+]/)[0]!.split('.').length);
+  return { ecosystem: 'npm', name: alias ?? name, version: version + '.0'.repeat(missing) };
+}
+
 function manifestWarnings(file: string, added: string[], removed: string[]): string[] {
   const before = entries(removed);
   const warnings = [...entries(added)].flatMap(([name, value]) => {
     const old = before.get(name);
     if (old === value) return [];
-    if (RANGE.test(value) && !['version', 'node', 'npm', 'pnpm', 'yarn'].includes(name)) {
+    if (isPackage(name, value)) {
+      const note = lowestVersion(name, value) ? '' : ' It names no version that can be looked up.';
       return old === undefined
-        ? `Adds the package ${name} (${value}). It was not checked for known vulnerabilities.`
-        : `Changes the package ${name} from ${old} to ${value}.`;
+        ? `Adds the package ${name} (${value}).${note}`
+        : `Changes the package ${name} from ${old} to ${value}.${note}`;
     }
     if (INSTALL_SCRIPTS.includes(name))
       return `Adds or changes a script that runs when the package is installed: ${name}.`;
@@ -94,12 +118,8 @@ function testWarnings(file: string, added: string[], removed: string[]): string[
   ];
 }
 
-/**
- * What a person should look at before using a patch: weaker tests, and new code that gets installed.
- * Read from the patch itself, so the model cannot leave it out. Counts lines, so a test that moved to
- * another file is reported as removed.
- */
-export function patchWarnings(patch: string): string[] {
+/** The files of a patch with the lines it adds and removes. */
+function patchFiles(patch: string) {
   // Lines of a file always start with a space, + or -, so this only matches headers.
   const files = patch.split(/^diff --git /m).slice(1);
   return files.flatMap((section) => {
@@ -112,10 +132,39 @@ export function patchWarnings(patch: string): string[] {
     const lines = section.slice(start).split('\n');
     const starting = (sign: string) =>
       lines.filter((line) => line.startsWith(sign)).map((line) => line.slice(1));
-    const [added, removed] = [starting('+'), starting('-')];
-    if (/(^|\/)package\.json$/.test(file)) return manifestWarnings(file, added, removed);
+    return [{ file, added: starting('+'), removed: starting('-') }];
+  });
+}
+const isManifest = (file: string) => /(^|\/)package\.json$/.test(file);
+
+/**
+ * What a person should look at before using a patch: weaker tests, and new code that gets installed.
+ * Read from the patch itself, so the model cannot leave it out. Counts lines, so a test that moved to
+ * another file is reported as removed.
+ */
+export const patchWarnings = (patch: string): string[] =>
+  patchFiles(patch).flatMap(({ file, added, removed }) => {
+    if (isManifest(file)) return manifestWarnings(file, added, removed);
     if (INSTALLS.test(file)) return [`Changes ${file}, which decides what gets installed.`];
     if (TEST_SETTINGS.test(file)) return [`Changes ${file}, which decides how the tests run.`];
     return isTestFile(file) ? testWarnings(file, added, removed) : [];
   });
+
+/** Packages that a patch adds or changes, with a version to look up. Not those of other languages. */
+export function newPackages(patch: string): PackageVersion[] {
+  const found = patchFiles(patch).flatMap(({ file, added, removed }) => {
+    if (isManifest(file)) {
+      return changedRanges(added, removed).flatMap(
+        ([name, range]) => lowestVersion(name, range) ?? [],
+      );
+    }
+    if (!/(^|\/)requirements[^/]*\.txt$/.test(file)) return [];
+    return added.flatMap((line): PackageVersion[] => {
+      const [, name, version] = /^\s*([\w.-]+)(?:\[[^\]]*\])?\s*==\s*([\w.+!-]+)/.exec(line) ?? [];
+      return name && version && !removed.includes(line)
+        ? [{ ecosystem: 'PyPI', name, version }]
+        : [];
+    });
+  });
+  return [...new Map(found.map((item) => [JSON.stringify(item), item])).values()];
 }

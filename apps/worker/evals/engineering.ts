@@ -1,4 +1,5 @@
 import { createEngineeringAgent } from '@platform/agents';
+import { createOsvAdvisories } from '../src/advisories.ts';
 import {
   createDockerSandbox,
   engineeringCases,
@@ -15,7 +16,7 @@ await main(
     name: test.name,
     judge: async (run) => {
       const input = { repository: `https://github.com/${test.repository}`, task: test.task };
-      const report = await run(createEngineeringAgent(adapter), input);
+      const report = await run(createEngineeringAgent(adapter, createOsvAdvisories()), input);
       return scoreEngineering(test, report as EngineeringReport, adapter);
     },
   })),

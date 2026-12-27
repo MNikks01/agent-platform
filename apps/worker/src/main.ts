@@ -17,6 +17,7 @@ import { loadConfig } from './config.ts';
 import { createSmtpMailer } from './mailer.ts';
 import { configuredProviders, createLanguageModel } from './model.ts';
 import { createPageReader } from './web/read-page.ts';
+import { createOsvAdvisories } from './advisories.ts';
 import { createTavilySearch } from './web/search.ts';
 import { createE2bSandbox } from './sandbox.ts';
 import { startWorker } from './worker.ts';
@@ -41,6 +42,7 @@ const systems: Parameters<typeof createMonitoring>[0] = {
 };
 const agents = createAgents({
   readPage: createPageReader(),
+  advisories: createOsvAdvisories(),
   audit: createAuditSource(database.db),
   monitoring: createMonitoring(systems),
   cluster: createCluster(systems),

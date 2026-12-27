@@ -209,7 +209,8 @@ Decided in code:
 - What looks like a secret is hidden from files, search results and test output before the model or the
   record of the call sees it. The model cannot write the placeholder back over the real value.
 - `warnings` are read from the patch by code: removed or skipped tests, changed test settings, new packages
-  and install scripts. New packages are pointed out, not looked up in a list of known vulnerabilities.
+  and install scripts. npm packages and pinned Python packages are looked up at osv.dev, at the lowest
+  version allowed. If that fails, the report says so.
 
 A run that ends early leaves its sandbox to end by itself, within an hour. In tests and evaluations a
 local container stands in for the service. It runs only the repositories in this codebase.
