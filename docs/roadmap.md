@@ -92,7 +92,7 @@ and what exists is compared in [general requirements](verification/requirements.
 [use cases](verification/use-cases.md). Safety comes first, then what needs no new account.
 
 - [x] 7a Every agent declares what it is for and what it is not for, shown from the code.
-- [ ] 7b Settings for each agent and workspace: on or off, model, limits, cost of one run. Versioned and audited. A warning before the monthly limit. Each run records the commit it ran on, which fixes its prompts, tools and workflow.
+- [x] 7b Settings for each agent and workspace: on or off, model, tokens, minutes, dollars for one run. Versioned and audited. A mail at 80% of the monthly budget. Each run records its settings and the release it ran on, which fixes its prompts, tools and workflow.
 - [x] 7c Close the gaps in Software Engineering: secrets in files, removed tests, new packages pointed out (SE-A02, SE-A13).
 - [ ] 7d Scenarios that need no new connection: slow climbs, stale data, earlier incidents, checking that a fix worked, publication dates, PDFs, export of a report, reviewing a repository or a change, looking up new packages in a list of known vulnerabilities (SE-A14).
 - [ ] 7e One agent asks another for help, with its own permission check, depth, time and cost limits.

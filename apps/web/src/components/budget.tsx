@@ -23,14 +23,16 @@ export function Budget({ spent }: { spent: number }) {
         className="mt-2 h-2 overflow-hidden rounded-sm bg-line"
       >
         <div
-          className={`h-full ${share >= 100 ? 'bg-bad' : 'bg-ink'}`}
+          className={`h-full ${share >= 100 ? 'bg-bad' : share >= 80 ? 'bg-wait' : 'bg-ink'}`}
           style={{ width: `${share}%` }}
         />
       </div>
       <p className="mt-2 text-sm text-soft">
         {share >= 100
           ? 'It is used up, so runs that need a model stop.'
-          : 'An estimate from list prices, not a bill. Models without a known price are left out.'}
+          : share >= 80
+            ? 'Most of it is used. Owners were told by mail. Runs that need a model stop at the limit.'
+            : 'An estimate from list prices, not a bill. Models without a known price are left out.'}
       </p>
     </section>
   );

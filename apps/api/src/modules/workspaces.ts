@@ -172,7 +172,11 @@ export const workspaceRoutes =
         const row = await withContext(db, tenant, async (tx) => {
           const rows = await tx
             .update(workspace)
-            .set(request.body)
+            // A new budget deserves its own warning.
+            .set({
+              ...request.body,
+              ...(request.body.monthlyBudgetUsd !== undefined && { budgetWarnedFor: null }),
+            })
             .where(eq(workspace.id, workspaceId))
             .returning();
           await recordAudit(tx, request, {

@@ -13,6 +13,7 @@ import { sql, type SQL } from 'drizzle-orm';
 import {
   bigint,
   boolean,
+  doublePrecision,
   index,
   integer,
   jsonb,
@@ -156,6 +157,8 @@ export const workspace = pgTable(
     allowSelfApproval: boolean('allow_self_approval').notNull().default(true),
     /** Whole US dollars of estimated model cost per calendar month, UTC. */
     monthlyBudgetUsd: integer('monthly_budget_usd').notNull().default(50),
+    /** The month (UTC) whose budget owners were warned about, such as 2026-12. */
+    budgetWarnedFor: text('budget_warned_for'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -271,6 +274,8 @@ export const agentExecution = pgTable(
       .references(() => user.id),
     agentId: text('agent_id').notNull(),
     agentVersion: text('agent_version').notNull(),
+    /** The version of the workspace's settings it runs under. 0 if nothing was set. */
+    settingsVersion: integer('settings_version').notNull().default(0),
     status: executionStatus('status').notNull().default('QUEUED'),
     input: jsonb('input').$type<unknown>().notNull(),
     currentStep: text('current_step').notNull(),
@@ -418,6 +423,30 @@ export const usageRecord = pgTable(
     index('usage_record_execution_idx').on(t.executionId),
     policy('usage_select', 'select', inWorkspace(sql`workspace_id`)),
     policy('usage_insert', 'insert', inWorkspace(sql`workspace_id`)),
+  ],
+);
+
+/** One row for each change, never updated, so a run can always say what applied to it. */
+export const agentSettings = pgTable(
+  'agent_settings',
+  {
+    workspaceId: workspaceId(),
+    agentId: text('agent_id').notNull(),
+    version: integer('version').notNull(),
+    enabled: boolean('enabled').notNull(),
+    model: text('model'),
+    maxTokens: integer('max_tokens'),
+    maxMinutes: integer('max_minutes'),
+    maxCostUsd: doublePrecision('max_cost_usd'),
+    changedBy: uuid('changed_by')
+      .notNull()
+      .references(() => user.id),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.workspaceId, t.agentId, t.version] }),
+    policy('agent_settings_select', 'select', inWorkspace(sql`workspace_id`)),
+    policy('agent_settings_insert', 'insert', inWorkspace(sql`workspace_id`)),
   ],
 );
 

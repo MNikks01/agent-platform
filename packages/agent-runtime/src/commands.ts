@@ -2,6 +2,7 @@ import { AppError, roleHasPermission } from '@platform/contracts';
 import { schema, withContext, writeAudit, type Database } from '@platform/database';
 import { and, count, eq, inArray, sql } from 'drizzle-orm';
 import type { Agent } from './agent.ts';
+import { findSettings } from './settings.ts';
 import { canonicalJson, sha256, storable } from './json.ts';
 import {
   currentRole,
@@ -18,6 +19,9 @@ interface Caller {
   workspaceId: string;
   requestId: string;
 }
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
 
 /** What people do to runs. Each returns what must be queued; the caller queues it after commit. */
 
@@ -69,7 +73,15 @@ export async function createExecution(
     if (active!.total >= request.maxActivePerWorkspace) {
       throw new AppError('CONFLICT', 'Too many runs are active in this workspace');
     }
-    const { next, state } = agent.start(input);
+    const settings = await findSettings(tx, workspaceId, agent.id);
+    if (settings?.enabled === false) {
+      throw new AppError('CONFLICT', `${agent.name} is turned off in this workspace`);
+    }
+    const applied =
+      settings?.model && isObject(input) && 'model' in input
+        ? { ...input, model: settings.model }
+        : input;
+    const { next, state } = agent.start(applied);
     const [execution] = await tx
       .insert(agentExecution)
       .values({
@@ -77,7 +89,8 @@ export async function createExecution(
         initiatedBy: userId,
         agentId: agent.id,
         agentVersion: agent.version,
-        input,
+        settingsVersion: settings?.version ?? 0,
+        input: applied,
         currentStep: next,
         state: storable(state),
         lastSequence: 1,
@@ -96,7 +109,7 @@ export async function createExecution(
       actorUserId: userId,
       action: 'execution.started',
       target: ['execution', execution!.id],
-      metadata: { agent: agent.id, version: agent.version },
+      metadata: { agent: agent.id, version: agent.version, settings: settings?.version ?? 0 },
     });
     return { execution: execution!, created: true };
   });

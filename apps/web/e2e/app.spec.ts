@@ -527,6 +527,29 @@ test('a DevOps report shows problems with their evidence, and a dangerous plan',
   await inspect(page, 'devops');
 });
 
+test('an admin turns an agent off, and sets a model for every run', async ({ page }) => {
+  await signIn(page, await signUp(page, 'Vera'));
+  await newWorkspace(page);
+  await page.getByRole('link', { name: 'Agents' }).click();
+  await page.getByRole('link', { name: 'DevOps' }).click();
+  const settings = page.getByRole('form', { name: 'Settings of DevOps' });
+  await settings.getByLabel('Model for every run').fill('openrouter/some/model');
+  await settings.getByLabel('Most dollars for one run').fill('0.5');
+  await settings.getByRole('button', { name: 'Save settings' }).click();
+  await expect(settings.getByText(/^Version 1, saved/)).toBeVisible();
+  await expect(page.getByText('It uses openrouter/some/model')).toBeVisible();
+  await expect(page.getByLabel('Model', { exact: true })).toHaveCount(0);
+  await inspect(page, 'agent-settings');
+
+  await settings.getByLabel('Turned on').uncheck();
+  await settings.getByRole('button', { name: 'Save settings' }).click();
+  await expect(page.getByText('DevOps is turned off in this workspace.')).toBeVisible();
+  await page.reload();
+  await expect(settings.getByLabel('Most dollars for one run')).toHaveValue('0.5');
+  await expect(settings.getByLabel('Turned on')).not.toBeChecked();
+  await expect(page.getByRole('button', { name: 'Start run' })).toHaveCount(0);
+});
+
 test('the overview, usage, agent and audit screens show what really happened', async ({ page }) => {
   await signIn(page, await signUp(page, 'Uma'));
   await newWorkspace(page);

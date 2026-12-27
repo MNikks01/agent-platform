@@ -23,18 +23,19 @@ export interface WorkerOptions {
   log: Logger;
   concurrency: number;
   leaseMs: number;
+  release: string;
 }
 
 /** Runs queued executions, recovers lost ones, sends mail and removes expired rows. */
 export function startWorker(options: WorkerOptions) {
-  const { db, agents, model, mailer, log, leaseMs } = options;
+  const { db, agents, model, mailer, log, leaseMs, release } = options;
   // BullMQ blocks on this connection, so its commands must wait instead of failing.
   const redis = new Redis(options.redisUrl, { maxRetriesPerRequest: null });
   redis.on('error', (err: Error) => log.error({ err }, 'redis connection failed'));
   const queue = createQueue(redis);
   const notifier = createNotifier(queue, redis);
   const heartbeatMs = Math.min(2_000, leaseMs / 5);
-  const runtime = { db, agents, model, notifier, log, leaseMs, heartbeatMs };
+  const runtime = { db, agents, model, notifier, log, leaseMs, heartbeatMs, release };
   const shutdown = new AbortController();
 
   const worker = new Worker<ExecutionJob>(

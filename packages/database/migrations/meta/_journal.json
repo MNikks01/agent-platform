@@ -64,6 +64,13 @@
       "when": 1798345581973,
       "tag": "0008_delete_workspace",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798370284896,
+      "tag": "0009_agent_settings",
+      "breakpoints": true
     }
   ]
 }

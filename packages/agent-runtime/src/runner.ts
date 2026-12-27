@@ -1,16 +1,26 @@
 import { metrics, SpanStatusCode, trace, type Span } from '@opentelemetry/api';
 import type { ExecutionStatus } from '@platform/contracts';
-import { schema, withContext, type Database, type Transaction } from '@platform/database';
+import {
+  queueEmail,
+  schema,
+  withContext,
+  type Database,
+  type Transaction,
+} from '@platform/database';
 import { and, count, eq, gt, gte, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
-import type { Agent, AgentRegistry, StepResult } from './agent.ts';
+import type { Agent, AgentRegistry, Limits, StepResult } from './agent.ts';
 import { InfrastructureError, RunError, RunStopped, toFailure, ToolError } from './errors.ts';
 import { storable } from './json.ts';
 import type { LanguageModel, ModelRequest, ModelResponse } from './model.ts';
+import { findSettings, tighten } from './settings.ts';
 import { updateExecution, type Execution, type ExecutionRef, type NewEvent } from './store.ts';
 import { createToolCaller, untilAborted } from './tool-caller.ts';
 
-const { agentExecution, approval, usageRecord, workspace } = schema;
+const { agentExecution, approval, usageRecord, user, workspace, workspaceMember } = schema;
+
+/** Owners get a mail when this share of the monthly budget is used. */
+const WARN_AT = 0.8;
 
 const tracer = trace.getTracer('agent-runtime');
 const meter = metrics.getMeter('agent-runtime');
@@ -38,6 +48,8 @@ export interface RuntimeDependencies {
   log: RuntimeLogger;
   leaseMs: number;
   heartbeatMs: number;
+  /** Which build this is. Recorded with each run, since it fixes prompts, tools and workflows. */
+  release: string;
 }
 
 const MAX_CRASHES = 5;
@@ -63,7 +75,7 @@ export async function runExecution(
         leaseExpiresAt: leaseUntil(deps),
         startedAt: sql`coalesce(started_at, now())`,
       },
-      events: [{ type: 'execution.started' }],
+      events: [{ type: 'execution.started', payload: { release: deps.release } }],
     }),
   );
   // Delivered twice, cancelled meanwhile, or already taken: all normal.
@@ -101,6 +113,9 @@ class Run {
   private readonly span: Span;
   private execution: Execution;
   private readonly controller = new AbortController();
+  /** The agent's own limits, made tighter by the settings this run started under. */
+  private limits!: Limits;
+  private maxCostUsd: number | null = null;
   /** Active time is counted from here and saved with each step. */
   private countedUntil = performance.now();
 
@@ -133,9 +148,15 @@ class Run {
           'The agent was updated while this run was in progress. Start it again',
         );
       }
+      const { settingsVersion, workspaceId } = this.execution;
+      const settings = await this.transaction((tx) =>
+        findSettings(tx, workspaceId, agent.id, settingsVersion),
+      );
+      this.limits = tighten(agent.limits, settings);
+      this.maxCostUsd = settings?.maxCostUsd ?? null;
       timer = setTimeout(
         () => stop(new RunStopped('timed_out')),
-        Math.max(0, agent.limits.maxActiveMs - this.execution.activeMs),
+        Math.max(0, this.limits.maxActiveMs - this.execution.activeMs),
       );
       let output: { done: unknown } | undefined;
       while (!output) {
@@ -189,7 +210,7 @@ class Run {
 
   private async step(agent: Agent): Promise<{ done: unknown } | undefined> {
     const { stepsUsed, currentStep } = this.execution;
-    const { limits } = agent;
+    const { limits } = this;
     if (stepsUsed >= limits.maxSteps) {
       throw new RunError('STEP_LIMIT', `Reached the limit of ${limits.maxSteps} steps`);
     }
@@ -317,6 +338,55 @@ class Run {
         `This workspace has used its model budget of $${budget} for this month`,
       );
     }
+    if (spent >= budget * WARN_AT) await this.warnOwners(spent, budget);
+  }
+
+  /** Like the monthly budget: checked before each call, so the last call can pass it. */
+  private async checkRunCost(): Promise<void> {
+    const { maxCostUsd } = this;
+    if (maxCostUsd === null) return;
+    const [run] = await this.transaction((tx) =>
+      tx
+        .select({ spent: sql<string>`coalesce(sum(${usageRecord.costMicroUsd}), 0)` })
+        .from(usageRecord)
+        .where(eq(usageRecord.executionId, this.ref.executionId)),
+    );
+    if (Number(run!.spent) / 1_000_000 >= maxCostUsd) {
+      throw new RunError('COST_LIMIT', `This run reached its limit of $${maxCostUsd}`);
+    }
+  }
+
+  /** Once a month, however many runs notice at the same time. */
+  private async warnOwners(spent: number, budget: number): Promise<void> {
+    const { workspaceId } = this.ref;
+    await this.transaction(async (tx) => {
+      const month = sql`to_char(now() at time zone 'UTC', 'YYYY-MM')`;
+      const [warned] = await tx
+        .update(workspace)
+        .set({ budgetWarnedFor: month })
+        .where(
+          and(
+            eq(workspace.id, workspaceId),
+            sql`${workspace.budgetWarnedFor} is distinct from ${month}`,
+          ),
+        )
+        .returning({ name: workspace.name });
+      if (!warned) return;
+      const owners = await tx
+        .select({ email: user.email })
+        .from(workspaceMember)
+        .innerJoin(user, eq(user.id, workspaceMember.userId))
+        .where(
+          and(eq(workspaceMember.workspaceId, workspaceId), eq(workspaceMember.role, 'OWNER')),
+        );
+      for (const { email } of owners) {
+        await queueEmail(tx, {
+          to: email,
+          subject: 'Most of the model budget is used',
+          text: `The workspace "${warned.name}" has used about $${spent.toFixed(2)} of its $${budget} model budget for this month. Runs that need a model stop when it is used up. An owner or admin can change it under Settings.`,
+        });
+      }
+    });
   }
 
   private async generate(
@@ -329,6 +399,7 @@ class Run {
     if (remaining <= 0)
       throw new RunError('TOKEN_LIMIT', `Reached the limit of ${maxTokens} tokens`);
     await this.checkMonthlyBudget();
+    await this.checkRunCost();
     const maxOutputTokens = Math.min(request.maxOutputTokens ?? 8_192, remaining);
     return tracer.startActiveSpan(
       `chat ${request.model}`,
