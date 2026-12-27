@@ -43,6 +43,11 @@ took 560 ms and writes 713 ms. The test now lets people arrive within five secon
 after the rest has ended. So one API process is comfortable at the target, but not at three times the
 target: its single processor core is the limit, and more processes are the answer.
 
+**Measured again in the evening of the same day**, for one minute and with other programs using about four cores of
+the Mac: reads took 0.95 s and 2.26 s, writes 1.15 s and 3.32 s. The code from before that day's changes was as
+slow (2.53 s and 2.62 s). Nothing failed and no run was lost. Measure on a quiet machine, or the numbers say more
+about the machine than about the code.
+
 ## Failures
 
 `load/failures.ts` takes parts away while runs are in progress. CI runs it on every pull request.
