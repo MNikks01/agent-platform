@@ -32,6 +32,8 @@ export interface Tokens {
 
 /** `input` excludes cached tokens. Dollars per million tokens equal micro-dollars per token. */
 export function costMicroUsd(model: string, tokens: Tokens): number | null {
+  // OpenRouter marks the models it charges nothing for in their names.
+  if (model.startsWith('openrouter/') && model.endsWith(':free')) return 0;
   const entry = Object.hasOwn(PRICES, model) ? PRICES[model] : undefined;
   if (!entry) return null;
   const prompt = tokens.input + tokens.cacheWrite + tokens.cacheRead;

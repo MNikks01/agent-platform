@@ -32,17 +32,22 @@ For traces and metrics, uncomment `OTEL_EXPORTER_OTLP_ENDPOINT` in `.env` and ru
 
 ## Run an agent
 
+A model key is `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or `OPENROUTER_API_KEY` in `.env`. Anthropic's models
+are the default. [OpenRouter](https://openrouter.ai) has free ones, such as
+`openrouter/z-ai/glm-5.3:free`: enter that as the model of a run, or pass it to an evaluation with
+`--model`. They allow few requests a day and their providers may keep what is sent, so use them only for
+tests without private data.
+
 Open http://localhost:3100, sign up, follow the link in Mailpit, create a workspace and start a run.
 
 - **Diagnostic** checks the installation and changes nothing. It needs no key, except for its model
   check.
-- **Deep Research** answers a question from public web pages. It needs `ANTHROPIC_API_KEY` or
-  `OPENAI_API_KEY`, and `TAVILY_API_KEY` for web search, in `.env`. The question is sent to both
+- **Deep Research** answers a question from public web pages. It needs a model key, and `TAVILY_API_KEY` for web search, in `.env`. The question is sent to both
   services. Without a key a run stops and says which service is missing.
 
 - **Software Engineering** fixes a bug in a public GitHub repository and returns a tested patch. It
-  pushes nothing. It needs a model key and `E2B_API_KEY`; the free plan of [E2B](https://e2b.dev) needs
-  no card. The task and parts of the code are sent to the model provider, and the code runs at E2B.
+  pushes nothing. It needs a model key and `E2B_API_KEY`; [E2B](https://e2b.dev) has a free plan,
+  but asks some accounts for 5 dollars once. The task and parts of the code are sent to the model provider, and the code runs at E2B.
 
 - **Incident Response** investigates what went wrong from your Prometheus metrics and Loki logs. It only
   reads. It needs a model key, and an owner or admin connects the two systems under Settings. Your

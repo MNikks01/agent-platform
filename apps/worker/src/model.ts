@@ -24,13 +24,23 @@ import { costMicroUsd } from './prices.ts';
 
 type Provider = (modelId: string) => SdkModel;
 
-export function configuredProviders(config: Config): Map<string, Provider> {
+type Keys = Pick<Config, 'ANTHROPIC_API_KEY' | 'OPENAI_API_KEY' | 'OPENROUTER_API_KEY'>;
+
+export function configuredProviders(config: Keys): Map<string, Provider> {
   const providers = new Map<string, Provider>();
   if (config.ANTHROPIC_API_KEY) {
     providers.set('anthropic', createAnthropic({ apiKey: config.ANTHROPIC_API_KEY }));
   }
   if (config.OPENAI_API_KEY) {
     providers.set('openai', createOpenAI({ apiKey: config.OPENAI_API_KEY }));
+  }
+  if (config.OPENROUTER_API_KEY) {
+    const openrouter = createOpenAI({
+      name: 'openrouter',
+      baseURL: 'https://openrouter.ai/api/v1',
+      apiKey: config.OPENROUTER_API_KEY,
+    });
+    providers.set('openrouter', (modelId) => openrouter.chat(modelId));
   }
   return providers;
 }
