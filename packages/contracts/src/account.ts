@@ -1,5 +1,8 @@
 import { z } from 'zod';
 
+/** Asked again, because deletion cannot be undone. */
+export const accountDeletion = z.object({ password: z.string().min(1).max(128) });
+
 export const accountDetail = z.object({
   name: z.string(),
   email: z.string(),

@@ -1,17 +1,20 @@
 import {
+  AppError,
   dataOf,
   pageOf,
   pageQuery,
   workspace as workspaceSchema,
+  workspaceDeletion,
   workspaceInput,
   workspaceParams,
   workspacePatch,
   type Role,
 } from '@platform/contracts';
 import { schema, withContext, type Database } from '@platform/database';
-import { and, asc, eq, gt } from 'drizzle-orm';
+import { and, asc, eq, gt, sql } from 'drizzle-orm';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
 import { actorOf, tenantOf } from '../common/access.ts';
 import { recordAudit } from './audit.ts';
 
@@ -111,6 +114,44 @@ export const workspaceRoutes =
           tx.select().from(workspace).where(eq(workspace.id, tenant.workspaceId)),
         );
         return { data: present(rows[0]!, tenant.role) };
+      },
+    );
+
+    app.delete(
+      '/workspaces/:workspaceId',
+      {
+        config: { access: 'workspace:delete' },
+        schema: {
+          tags: ['Workspaces'],
+          description:
+            'Deletes the workspace with its runs, connections and audit log. Needs its exact name. Cannot be undone.',
+          params: workspaceParams,
+          body: workspaceDeletion,
+          response: { 204: z.null() },
+        },
+      },
+      async (request, reply) => {
+        const tenant = tenantOf(request);
+        const { userId, workspaceId } = tenant;
+        await withContext(db, tenant, async (tx) => {
+          const [found] = await tx.select().from(workspace).where(eq(workspace.id, workspaceId));
+          if (found?.name !== request.body.name) {
+            throw new AppError('BAD_REQUEST', 'That is not the name of this workspace');
+          }
+          const { rows } = await tx.execute<{ outcome: string }>(
+            sql`select delete_workspace(${workspaceId}) as outcome`,
+          );
+          const outcome = rows[0]!.outcome;
+          if (outcome === 'active') {
+            throw new AppError('CONFLICT', 'Runs are in progress. Cancel them first');
+          }
+          if (outcome !== 'deleted') {
+            throw new AppError('FORBIDDEN', 'Only an owner can delete a workspace');
+          }
+        });
+        // Its audit log is gone with it, so this line is the only record.
+        request.log.warn({ userId, workspaceId }, 'workspace deleted');
+        return reply.status(204).send(null);
       },
     );
 

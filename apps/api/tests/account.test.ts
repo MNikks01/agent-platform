@@ -1,6 +1,7 @@
-import { schema } from '@platform/database';
-import { eq } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { schema, withContext } from '@platform/database';
+import { eq, sql } from 'drizzle-orm';
+import pg from 'pg';
+import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { PASSWORD, startApp, WEB_ORIGIN } from './harness.ts';
 import { codeFor } from './totp.ts';
 
@@ -145,5 +146,93 @@ describe('signed-in devices', () => {
       const response = await t.app.inject({ url: `/api/v1/auth/${path}`, headers: { cookie } });
       expect(response.statusCode, path).toBe(404);
     }
+  });
+});
+
+describe('deleting an account', () => {
+  it('needs the password, and removes the person but not what they did', async () => {
+    const owner = await t.createUser('owner');
+    const id = await t.createWorkspace(owner);
+    const leaver = await t.addMember(owner, id, 'ENGINEER');
+    const wrong = await leaver.call('DELETE', '/account', { password: 'wrong password' });
+    expect(wrong.statusCode).toBe(403);
+    expect((await leaver.call('DELETE', '/account', { password: PASSWORD })).statusCode).toBe(204);
+
+    expect(await isSignedIn(leaver.cookie)).toBe(false);
+    expect((await t.signIn(leaver.email)).response.statusCode).toBe(401);
+    const [row] = await t.db.select().from(schema.user).where(eq(schema.user.id, leaver.id));
+    expect(JSON.stringify(row)).not.toContain(leaver.email);
+    const audit = await owner.call('GET', `/workspaces/${id}/audit-logs`);
+    const entries = audit.json<{ data: { action: string; actorName: string }[] }>().data;
+    expect(entries[0]).toMatchObject({ action: 'member.removed', actorName: 'Deleted person' });
+    const members = await owner.call('GET', `/workspaces/${id}/members`);
+    expect(members.json<{ data: unknown[] }>().data).toHaveLength(1);
+  });
+
+  it('is refused while the person owns a workspace', async () => {
+    const owner = await t.createUser('sole-owner');
+    await t.createWorkspace(owner);
+    expect((await owner.call('DELETE', '/account', { password: PASSWORD })).statusCode).toBe(409);
+    expect(await isSignedIn(owner.cookie)).toBe(true);
+  });
+});
+
+describe('deleting a workspace', () => {
+  const rowsOf = async (workspaceId: string) => {
+    const admin = new pg.Client(inject('adminUrl'));
+    await admin.connect();
+    const { rows: tables } = await admin.query<{ name: string }>(
+      `select table_name as name from information_schema.columns
+       where column_name = 'workspace_id' and table_schema = 'public'`,
+    );
+    const counts: Record<string, number> = {};
+    for (const { name } of tables) {
+      const { rows } = await admin.query<{ n: number }>(
+        `select count(*)::int as n from "${name}" where workspace_id = $1`,
+        [workspaceId],
+      );
+      if (rows[0]!.n) counts[name] = rows[0]!.n;
+    }
+    await admin.end();
+    return counts;
+  };
+
+  it('is for owners who type its name, and leaves nothing behind', async () => {
+    const owner = await t.createUser('owner');
+    const id = await t.createWorkspace(owner, 'Old project');
+    const neighbour = await t.createWorkspace(owner, 'Neighbour');
+    const admin = await t.addMember(owner, id, 'ADMIN');
+    const remove = (person: Person, name: string) =>
+      person.call('DELETE', `/workspaces/${id}`, { name });
+    expect((await remove(admin, 'Old project')).statusCode).toBe(403);
+    expect((await remove(owner, 'old project')).statusCode).toBe(400);
+
+    const started = await owner.call('POST', `/workspaces/${id}/executions`, {
+      agentId: 'diagnostic',
+      input: { scenario: 'ok' },
+    });
+    expect(started.statusCode, started.body).toBe(201);
+    expect((await remove(owner, 'Old project')).statusCode).toBe(409);
+    const run = started.json<{ data: { id: string } }>().data.id;
+    await owner.call('POST', `/workspaces/${id}/executions/${run}/cancel`);
+
+    const before = await rowsOf(neighbour);
+    expect(Object.keys(await rowsOf(id))).toContain('audit_log');
+    const gone = await remove(owner, 'Old project');
+    expect(gone.statusCode, gone.body).toBe(204);
+    expect(await rowsOf(id)).toEqual({});
+    expect(await rowsOf(neighbour)).toEqual(before);
+    expect((await owner.call('GET', `/workspaces/${id}`)).statusCode).toBe(404);
+  });
+
+  it('is refused by the database itself to anyone but an owner', async () => {
+    const owner = await t.createUser('owner');
+    const stranger = await t.createUser('stranger');
+    const id = await t.createWorkspace(owner);
+    const outcome = await withContext(t.db, { userId: stranger.id, workspaceId: id }, (tx) =>
+      tx.execute<{ outcome: string }>(sql`select delete_workspace(${id}) as outcome`),
+    );
+    expect(outcome.rows[0]!.outcome).toBe('not_owner');
+    expect((await owner.call('GET', `/workspaces/${id}`)).statusCode).toBe(200);
   });
 });
