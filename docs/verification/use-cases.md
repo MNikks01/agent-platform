@@ -16,13 +16,13 @@ a test really covers its scenario.
 
 |                      | `TESTED_PASS` | `TESTED_FAIL` | `IMPLEMENTED_NOT_TESTED` | `NOT_IMPLEMENTED` | `BLOCKED` | `NOT_APPLICABLE` |
 | -------------------- | ------------: | ------------: | -----------------------: | ----------------: | --------: | ---------------: |
-| Incident Response    |            12 |             0 |                       13 |                 5 |         0 |                0 |
+| Incident Response    |            13 |             0 |                       13 |                 4 |         0 |                0 |
 | Software Engineering |            11 |             0 |                        4 |                13 |         3 |                3 |
 | Deep Research        |            20 |             0 |                       10 |                 2 |         0 |                0 |
 | Security Analyst     |            17 |             0 |                        5 |                 7 |         2 |                1 |
 | DevOps               |            18 |             1 |                        1 |                 5 |         4 |                3 |
 | Working together     |             0 |             0 |                        0 |                12 |         0 |                0 |
-| **All**              |        **78** |         **1** |                   **33** |            **44** |     **9** |            **7** |
+| **All**              |        **79** |         **1** |                   **33** |            **43** |     **9** |            **7** |
 
 ## Incident Response
 
@@ -44,7 +44,7 @@ a test really covers its scenario.
 | IR-14  | Conflicting metrics                                             | `IMPLEMENTED_NOT_TESTED` | Evidence against a cause weakens it and is shown. No case with conflicting metrics.                                                                                                                                                                                                                    |
 | IR-15  | Monitoring provider unavailable                                 | `TESTED_PASS`            | [incident.test.ts](../../packages/agents/src/incident.test.ts): “keeps what it found when a later query fails”<br>[incident.test.ts](../../packages/agents/src/incident.test.ts): “fails when nothing can be read at all”                                                                              |
 | IR-16  | Incident resolved                                               | `TESTED_PASS`            | [incident.test.ts](../../packages/agents/src/incident.test.ts): “says that it recovered when every measurement is back, without asking a model”<br>[incident.test.ts](../../packages/agents/src/incident.test.ts): “does not call it over while one change is left, or while measurements are missing” |
-| IR-17  | Recurring incident                                              | `NOT_IMPLEMENTED`        | It does not know earlier incidents.                                                                                                                                                                                                                                                                    |
+| IR-17  | Recurring incident                                              | `TESTED_PASS`            | [incident.test.ts](../../packages/agents/src/incident.test.ts): “are pointed out when mostly the same things changed”<br>[incident.test.ts](../../packages/agents/src/incident.test.ts): “are not claimed from one sign, unchanged things, a release, or the same time”                                |
 | IR-18  | Incomplete incident data                                        | `TESTED_PASS`            | [incident.test.ts](../../packages/agents/src/incident.test.ts): “goes on without logs, and says so”                                                                                                                                                                                                    |
 | IR-19  | False alarm                                                     | `TESTED_PASS`            | [incident.test.ts](../../packages/agents/src/incident.test.ts): “asks the model for no explanation when nothing changed”                                                                                                                                                                               |
 | IR-20  | Incident postmortem                                             | `TESTED_PASS`            | [evidence.test.ts](../../apps/web/src/lib/evidence.test.ts): “drafts a postmortem in which log lines cannot become links or pictures”                                                                                                                                                                  |

@@ -16,7 +16,14 @@ import {
   type Monitoring,
   type Span,
 } from './monitoring.ts';
-import { judge, recheckTools, SIGNALS, summarise, type Reports } from './recheck.ts';
+import {
+  judge,
+  recheckTools,
+  SIGNALS,
+  similarIncidents,
+  summarise,
+  type Reports,
+} from './recheck.ts';
 import {
   compare,
   logPatterns,
@@ -602,7 +609,7 @@ export function createIncidentAgent(monitoring: Monitoring, reports: Reports) {
 
   return defineAgent({
     id: 'incident-response',
-    version: '3',
+    version: '4',
     name: 'Incident Response',
     description:
       'Investigates an incident from your metrics and logs: what changed, when, and the likely cause. It only reads, and recommends what to do.',
@@ -610,6 +617,7 @@ export function createIncidentAgent(monitoring: Monitoring, reports: Reports) {
       'Finding what changed around the time of an incident, and when',
       'Weighing possible causes, with the evidence for and against each',
       'A draft of the postmortem',
+      'Pointing out earlier incidents in which the same things changed',
       'Checking later whether the measurements are back to what they were',
     ],
     isNotFor: [
@@ -881,6 +889,15 @@ ${QUERY_HELP}`,
             },
           };
         }
+        // Useful, but not worth failing an investigation for.
+        const gaps = [...state.gaps];
+        const earlier = await context.call(tools.past, {}).then(
+          ({ incidents }) => similarIncidents(evidence, window, incidents),
+          (error: unknown) => {
+            gaps.push(`Earlier incidents could not be compared: ${messageOf(error)}.`);
+            return [];
+          },
+        );
         const answer = await ask(
           context,
           `Explain the incident from the evidence, and refer to evidence by id.
@@ -899,7 +916,7 @@ Do not put ids in the text, and do not state numbers that are not in the evidenc
             incident: state.input.description,
             window: windowText(window),
             evidence: shown(evidence),
-            problems: state.gaps,
+            problems: gaps,
           },
         );
         const ids = new Set(evidence.map((item) => item.id));
@@ -924,8 +941,9 @@ Do not put ids in the text, and do not state numbers that are not in the evidenc
             causes: causes.sort(
               (a, b) => Number(b.strength === 'strong') - Number(a.strength === 'strong'),
             ),
-            unknowns: [...answer.unknowns.slice(0, 10), ...state.gaps],
+            unknowns: [...answer.unknowns.slice(0, 10), ...gaps],
             followUps: answer.followUps.slice(0, 10),
+            earlier,
           },
         };
       },

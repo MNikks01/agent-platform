@@ -22,7 +22,10 @@ await main(
           isInternal: parseNetworks('127.0.0.0/8'),
         });
         const report = await run(
-          createIncidentAgent(monitoring, () => Promise.reject(new Error('unused'))),
+          createIncidentAgent(monitoring, {
+            read: () => Promise.reject(new Error('unused')),
+            recent: () => Promise.resolve([]),
+          }),
           {
             description: test.description,
           },

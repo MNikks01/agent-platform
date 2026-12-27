@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { drive } from '../evals/drive.ts';
 import { createIncidentAgent, weigh } from './incident.ts';
 import type { Monitoring } from './monitoring.ts';
-import { judge, summarise } from './recheck.ts';
+import { judge, similarIncidents, summarise, type PastIncident } from './recheck.ts';
 import type { Point } from './signals.ts';
 
 type Reply = (material: never) => unknown;
@@ -77,9 +77,13 @@ const investigate = async (
   replies: Parameters<typeof scripted>[0],
   input: object = {},
   earlier?: unknown,
+  past: PastIncident[] = [],
 ) => {
   const { model, requests } = scripted(replies);
-  const agent = createIncidentAgent(monitoring, () => Promise.resolve(earlier));
+  const agent = createIncidentAgent(monitoring, {
+    read: () => Promise.resolve(earlier),
+    recent: () => Promise.resolve(past),
+  });
   const description = 'Checkout is failing for everyone';
   const { output } = await drive(agent, { description, ...input }, model);
   return { report: output as IncidentReport, requests };
@@ -247,7 +251,10 @@ describe('an investigation', () => {
   });
 
   it('examines the time that was asked for', () => {
-    const agent = createIncidentAgent(fake({}).monitoring, () => Promise.resolve(undefined));
+    const agent = createIncidentAgent(fake({}).monitoring, {
+      read: () => Promise.resolve(undefined),
+      recent: () => Promise.resolve([]),
+    });
     const windowOf = (input: object) => {
       const parsed = agent.input.parse({ description: 'It is broken', ...input });
       return (agent.start(parsed).state as { window: { from: number; to: number } }).window;
@@ -447,5 +454,63 @@ describe('checking whether it is over', () => {
     const quiet = { title: '', was: '', text: '', verdict: 'back' as const };
     expect(summarise([quiet], [{ kind: 'log' }], 15).outcome).toBe('unclear');
     expect(summarise([quiet], [{ kind: 'metric' }], 15).outcome).toBe('recovered');
+  });
+});
+
+describe('incidents seen before', () => {
+  const past = (id: number, signals: string[], more: object = {}): PastIncident => ({
+    executionId: `019b0000-0000-7000-8000-00000000000${id}`,
+    description: `Incident ${id}`,
+    from: '2026-01-01T10:00:00.000Z',
+    to: '2026-01-01T11:00:00.000Z',
+    signals,
+    cause: null,
+    ...more,
+  });
+
+  it('are pointed out when mostly the same things changed', async () => {
+    const { monitoring } = fake({ errors: jumpAt(0.75), queue: jumpAt(0.7) });
+    const { report } = await investigate(
+      monitoring,
+      {
+        queries: [() => ({ metrics: ['errors', 'queue'].map((name) => metric(name)), logs: [] })],
+        conclusion: conclusion({}),
+      },
+      {},
+      undefined,
+      [past(1, ['errors', 'queue', 'cpu'], { cause: 'Too few workers' }), past(2, ['disk'])],
+    );
+    expect(report.earlier).toEqual([
+      {
+        executionId: past(1, []).executionId,
+        at: '2026-01-01T10:00:00.000Z',
+        description: 'Incident 1',
+        shared: ['errors', 'queue'],
+        cause: 'Too few workers',
+      },
+    ]);
+  });
+
+  it('are not claimed from one sign, unchanged things, a release, or the same time', () => {
+    const item = (title: string, more: object = {}) => ({
+      title,
+      kind: 'metric' as const,
+      state: 'up' as const,
+      ...more,
+    });
+    const now = [
+      item('errors'),
+      item('queue'),
+      item('calm', { state: 'normal' }),
+      item('Release 2', { kind: 'change' }),
+    ];
+    const window = { from: Date.parse('2026-01-01T12:00:00Z') / 1000 };
+    const found = (...incidents: PastIncident[]) =>
+      similarIncidents(now, window, incidents).map(({ description }) => description);
+    expect(found(past(1, ['errors']))).toEqual([]);
+    expect(found(past(1, ['errors', 'calm', 'Release 2']))).toEqual([]);
+    const same = ['errors', 'queue'];
+    expect(found(past(1, same, { to: '2026-01-01T12:30:00.000Z' }))).toEqual([]);
+    expect(found(past(1, same), past(2, same), past(3, same), past(4, same))).toHaveLength(3);
   });
 });

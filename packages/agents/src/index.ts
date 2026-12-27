@@ -39,8 +39,9 @@ const monitoringNotConfigured: Monitoring = {
   logLines: noMonitoring,
 };
 
-const reportsNotConfigured: Reports = () =>
+const noReports = () =>
   Promise.reject(new ToolError('NOT_CONFIGURED', 'Earlier reports cannot be read here'));
+const reportsNotConfigured: Reports = { read: noReports, recent: noReports };
 
 const auditNotConfigured: AuditSource = () =>
   Promise.reject(new ToolError('NOT_CONFIGURED', 'No audit log is set up here'));
@@ -91,7 +92,7 @@ export type { Page, ResearchAdapters, SearchResult } from './research.ts';
 export type { Advisories } from './advisories.ts';
 export type { SandboxAdapter } from './repository.ts';
 export type { LogQuery, MetricQuery, Monitoring, MonitoringContext, Span } from './monitoring.ts';
-export type { Reports } from './recheck.ts';
+export type { PastIncident, Reports } from './recheck.ts';
 export type { Cluster } from './devops.ts';
 export type { ClusterKind } from './cluster.ts';
 export type { Point } from './signals.ts';

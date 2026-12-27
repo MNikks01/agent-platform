@@ -66,6 +66,18 @@ export const incidentReport = z.object({
   timeline: z.array(z.object({ at: time, text: z.string(), evidence: z.string() })),
   unknowns: z.array(z.string()),
   followUps: z.array(z.string()),
+  /** Incidents examined before in which mostly the same things changed. */
+  earlier: z
+    .array(
+      z.object({
+        executionId: z.uuid(),
+        at: z.iso.datetime(),
+        description: z.string(),
+        shared: z.array(z.string()),
+        cause: z.string().nullable(),
+      }),
+    )
+    .optional(),
   /** Only when an earlier run was checked again. */
   check: z
     .object({

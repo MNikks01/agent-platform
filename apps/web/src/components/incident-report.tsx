@@ -33,6 +33,7 @@ export function IncidentReport({ report }: { report: Report }) {
 }
 
 function Investigation({ report }: { report: Report }) {
+  const { workspaceId } = useParams<{ workspaceId: string }>();
   const { window, causes, unknowns, followUps } = report;
   const { changed, normal } = sortEvidence(report.evidence);
   const numbers = new Map([...changed, ...normal].map(({ id }, index) => [id, index + 1]));
@@ -96,6 +97,32 @@ function Investigation({ report }: { report: Report }) {
               </li>
             ))}
           </ol>
+        </section>
+      )}
+
+      {report.earlier && report.earlier.length > 0 && (
+        <section className="max-w-prose">
+          <h3>Seen before</h3>
+          <p className="mt-1 mb-4 text-sm text-soft">
+            Mostly the same things changed in these incidents. The cause can still be another one.
+          </p>
+          <ul className="space-y-6">
+            {report.earlier.map((incident) => (
+              <li key={incident.executionId} className="space-y-1">
+                <Link href={`/w/${workspaceId}/runs/${incident.executionId}`}>
+                  {incident.description}
+                </Link>
+                <p>
+                  {incident.cause
+                    ? `Its best supported cause: ${incident.cause}`
+                    : 'No cause was well supported then.'}
+                </p>
+                <p className="text-sm break-words text-soft">
+                  {when(incident.at)}. Changed in both: {incident.shared.join(', ')}
+                </p>
+              </li>
+            ))}
+          </ul>
         </section>
       )}
 
