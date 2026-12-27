@@ -26,7 +26,8 @@
     "@platform/observability": "workspace:*",
     "@platform/agent-runtime": "workspace:*",
     "@platform/agents": "workspace:*",
-    "@platform/messaging": "workspace:*"
+    "@platform/messaging": "workspace:*",
+    "@platform/integrations": "workspace:*"
   },
   "devDependencies": {
     "@testcontainers/postgresql": "^12.2.3",

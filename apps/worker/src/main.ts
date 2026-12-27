@@ -1,5 +1,11 @@
 import { createAgents } from '@platform/agents';
-import { createDatabase } from '@platform/database';
+import { createDatabase, withContext } from '@platform/database';
+import {
+  createMonitoring,
+  createSecretBox,
+  loadConnections,
+  parseNetworks,
+} from '@platform/integrations';
 import { createLogger } from '@platform/observability';
 import { stopTelemetry } from '@platform/observability/telemetry';
 import { sql } from 'drizzle-orm';
@@ -24,9 +30,15 @@ const database = createDatabase({
   maxConnections: config.DATABASE_POOL_SIZE,
   onIdleError: (err) => log.error({ err }, 'idle database connection failed'),
 });
+const box = createSecretBox(config.ENCRYPTION_KEYS);
 const providers = configuredProviders(config);
 const agents = createAgents({
   readPage: createPageReader(),
+  monitoring: createMonitoring({
+    connections: (context) =>
+      withContext(database.db, context, (tx) => loadConnections(tx, box, context.workspaceId)),
+    isInternal: parseNetworks(config.INTEGRATION_NETWORKS),
+  }),
   ...(config.TAVILY_API_KEY && { search: createTavilySearch(config.TAVILY_API_KEY) }),
   ...(config.E2B_API_KEY && { sandbox: createE2bSandbox(config.E2B_API_KEY) }),
 });

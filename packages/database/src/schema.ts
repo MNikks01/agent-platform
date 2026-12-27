@@ -2,9 +2,11 @@ import {
   APPROVAL_STATUSES,
   EVENT_TYPES,
   EXECUTION_STATUSES,
+  INTEGRATION_KINDS,
   RISK_LEVELS,
   ROLES,
   TOOL_STATUSES,
+  type IntegrationCredential,
   type Permission,
 } from '@platform/contracts';
 import { sql, type SQL } from 'drizzle-orm';
@@ -398,6 +400,28 @@ export const usageRecord = pgTable(
     index('usage_record_execution_idx').on(t.executionId),
     policy('usage_select', 'select', inWorkspace(sql`workspace_id`)),
     policy('usage_insert', 'insert', inWorkspace(sql`workspace_id`)),
+  ],
+);
+
+// ---- Connections to a workspace's own systems.
+
+export const integrationKind = pgEnum('integration_kind', INTEGRATION_KINDS);
+
+export const integration = pgTable(
+  'integration',
+  {
+    workspaceId: workspaceId(),
+    kind: integrationKind('kind').notNull(),
+    url: text('url').notNull(),
+    credentialType: text('credential_type').$type<IntegrationCredential['type']>().notNull(),
+    /** Encrypted, and bound to this workspace, kind and address. */
+    sealedCredential: text('sealed_credential').notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.workspaceId, t.kind] }),
+    policy('integration_all', 'all', inWorkspace(sql`workspace_id`)),
   ],
 );
 

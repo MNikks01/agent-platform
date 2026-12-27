@@ -25,6 +25,7 @@ export async function startApp(env: Record<string, string> = {}) {
     DATABASE_URL: inject('databaseUrl'),
     REDIS_URL: inject('redisUrl'),
     AUTH_SECRET,
+    ENCRYPTION_KEYS: randomBytes(32).toString('base64'),
     RATE_LIMIT_PER_MINUTE: '100000',
     AUTH_RATE_LIMIT_PER_MINUTE: '100000',
     ...env,

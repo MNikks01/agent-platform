@@ -8,6 +8,7 @@ const valid = {
   DATABASE_URL: 'postgres://platform_app:pw@db/platform',
   REDIS_URL: 'rediss://cache:6379',
   AUTH_SECRET: 'k'.repeat(32),
+  ENCRYPTION_KEYS: Buffer.alloc(32, 'k').toString('base64'),
   SMTP_URL: 'smtps://mail.example.com',
   MAIL_FROM: 'Platform <no-reply@example.com>',
 };
@@ -22,6 +23,13 @@ describe('loadConfig', () => {
 
   it.each([
     ['a missing secret', { AUTH_SECRET: undefined }, 'AUTH_SECRET'],
+    ['a short encryption key', { ENCRYPTION_KEYS: 'aGVsbG8=' }, 'ENCRYPTION_KEYS'],
+    [
+      'the development encryption key',
+      { ENCRYPTION_KEYS: 'ZGV2ZWxvcG1lbnQtb25seS1kby1ub3QtZGVwbG95ISE=' },
+      'ENCRYPTION_KEYS',
+    ],
+    ['a network that is none', { INTEGRATION_NETWORKS: '10.0.0.0' }, 'INTEGRATION_NETWORKS'],
     ['a short secret', { AUTH_SECRET: 'hunter2' }, 'AUTH_SECRET'],
     [
       'the example secret in production',

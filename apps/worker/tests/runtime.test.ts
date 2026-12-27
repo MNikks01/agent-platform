@@ -393,7 +393,8 @@ describe('tools', () => {
     let most = 0;
     const tool = testTool({}, async () => {
       most = Math.max(most, ++now);
-      await delay(30);
+      // Longer than starting a call takes, or on a busy computer they would never overlap.
+      await delay(200);
       now--;
       return null;
     });
@@ -788,6 +789,7 @@ describe('crash recovery', () => {
           MAIL_FROM: 'test@example.com',
           LOG_LEVEL: 'silent',
           WORKER_PORT: '0',
+          ENCRYPTION_KEYS: Buffer.alloc(32, 'k').toString('base64'),
           WORKER_LEASE_MS: String(LEASE_MS),
         },
         stdio: ['ignore', 'ignore', 'inherit'],

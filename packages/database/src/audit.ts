@@ -13,13 +13,18 @@ export type AuditAction =
   | 'execution.cancelled'
   | 'approval.approved'
   | 'approval.rejected'
-  | 'tool.executed';
+  | 'tool.executed'
+  | 'integration.connected'
+  | 'integration.removed';
 
 export interface AuditEntry {
   workspaceId: string;
   actorUserId: string;
   action: AuditAction;
-  target: [type: 'workspace' | 'user' | 'invitation' | 'execution' | 'approval', id: string];
+  target: [
+    type: 'workspace' | 'user' | 'invitation' | 'execution' | 'approval' | 'integration',
+    id: string,
+  ];
   metadata?: Record<string, unknown>;
   /** The HTTP request, or the execution id for work a worker did. */
   requestId: string;

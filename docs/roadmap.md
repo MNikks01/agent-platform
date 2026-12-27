@@ -45,9 +45,14 @@ Each step is usable and tested before the next.
 - [x] 3.2a Software Engineering for public repositories: workflow, sandbox adapter, tested patch, report view, evaluation set. _Tested with scripted model replies, real git and real commands in containers._
 - [ ] 3.2b The same with a real model and E2B key: `pnpm eval:engineering` passes, then a real repository. Check that the network is really off after installing.
 - [ ] 3.2c GitHub App: private repositories, and pull requests after approval
-- [ ] 3.3 Incident Response
+- [x] 3.3a Incident Response from metrics and logs: encrypted connections, Prometheus and Loki adapters, workflow, report view, evaluation set. _Tested with scripted model replies and real Prometheus and Loki in containers._
+- [ ] 3.3b The same with a real model: `pnpm eval:incident` passes, then a real incident.
+- [ ] 3.3c Incidents that start from an alert, deployments from GitHub, traces
 - [ ] 3.4 Security Analyst
 - [ ] 3.5 DevOps
+
+The owner decided on 27 December 2026 to test all agents with real keys together, after everything is
+built. So 2.8, 3.1b, 3.2b and 3.3b stay open until then.
 
 Each needs its workflow, tools, one real integration, evaluation set, interface and stated limits.
 The web shell moves here from Phase 4, because the brief wants each agent finished with its interface.

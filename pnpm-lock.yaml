@@ -247,6 +247,9 @@ importers:
       '@platform/database':
         specifier: workspace:*
         version: link:../../packages/database
+      '@platform/integrations':
+        specifier: workspace:*
+        version: link:../../packages/integrations
       '@platform/messaging':
         specifier: workspace:*
         version: link:../../packages/messaging
@@ -363,6 +366,9 @@ importers:
       '@platform/database':
         specifier: workspace:*
         version: link:../../packages/database
+      '@platform/integrations':
+        specifier: workspace:*
+        version: link:../../packages/integrations
       '@platform/messaging':
         specifier: workspace:*
         version: link:../../packages/messaging
@@ -384,9 +390,6 @@ importers:
       ioredis:
         specifier: ^6.2.0
         version: 6.2.0
-      ipaddr.js:
-        specifier: ^2.5.0
-        version: 2.5.0
       linkedom:
         specifier: ^0.18.15
         version: 0.18.15
@@ -461,6 +464,30 @@ importers:
       drizzle-kit:
         specifier: ^0.31.11
         version: 0.31.11
+
+  packages/integrations:
+    dependencies:
+      '@platform/agent-runtime':
+        specifier: workspace:*
+        version: link:../agent-runtime
+      '@platform/agents':
+        specifier: workspace:*
+        version: link:../agents
+      '@platform/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@platform/database':
+        specifier: workspace:*
+        version: link:../database
+      drizzle-orm:
+        specifier: ^0.45.4
+        version: 0.45.4(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.10)(pg@8.23.1)
+      ipaddr.js:
+        specifier: ^2.5.0
+        version: 2.5.0
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
 
   packages/messaging:
     dependencies:

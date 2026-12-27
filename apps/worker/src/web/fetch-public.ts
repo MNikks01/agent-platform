@@ -1,19 +1,8 @@
 import { ToolError } from '@platform/agent-runtime';
-import ipaddr from 'ipaddr.js';
-import { lookup } from 'node:dns';
-import { request as httpRequest, type IncomingMessage } from 'node:http';
-import { request as httpsRequest } from 'node:https';
-import { isIP, type LookupFunction } from 'node:net';
+import { guardedRequest, isPublicAddress, readBody } from '@platform/integrations';
 
 const MAX_REDIRECTS = 5;
 const MAX_BYTES = 3_000_000;
-
-/** Only ordinary internet addresses. Private, loopback, link-local, metadata and tunnels are not. */
-export function isPublicAddress(address: string): boolean {
-  return ipaddr.isValid(address) && ipaddr.process(address).range() === 'unicast';
-}
-
-const refused = () => new ToolError('ADDRESS_REFUSED', 'the address is not on the public internet');
 
 export interface FetchPublicOptions {
   signal: AbortSignal;
@@ -22,9 +11,8 @@ export interface FetchPublicOptions {
 }
 
 /**
- * Fetches an address that a stranger chose. The name is resolved here and the socket connects to the
- * very address that was checked, so DNS cannot answer differently in between. Each redirect starts
- * over. No cookies, credentials or referrer are sent.
+ * Fetches a page from an address that a stranger chose. Each redirect is checked like the first
+ * address. No cookies, credentials or referrer are sent.
  */
 export async function fetchPublic(
   address: string,
@@ -33,9 +21,13 @@ export async function fetchPublic(
     isAllowed = (ip, port) => isPublicAddress(ip) && (port === 80 || port === 443),
   }: FetchPublicOptions,
 ): Promise<{ url: string; contentType: string; body: Buffer }> {
+  const headers = {
+    'user-agent': 'AgentPlatformResearch/1.0',
+    accept: 'text/html,application/xhtml+xml,text/plain;q=0.9',
+  };
   let url = new URL(address);
   for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects++) {
-    const response = await open(url, signal, isAllowed);
+    const response = await guardedRequest(url, { signal, isAllowed, headers });
     const status = response.statusCode ?? 0;
     const { location } = response.headers;
     if (status >= 300 && status < 400 && location) {
@@ -49,70 +41,8 @@ export async function fetchPublic(
       response.destroy();
       throw new ToolError('PAGE_FAILED', `the site answered with status ${status}`);
     }
-    const body = await readBody(response);
+    const body = await readBody(response, MAX_BYTES);
     return { url: url.href, contentType: response.headers['content-type'] ?? '', body };
   }
   throw new ToolError('PAGE_FAILED', 'the site redirects too often');
-}
-
-function open(
-  url: URL,
-  signal: AbortSignal,
-  isAllowed: NonNullable<FetchPublicOptions['isAllowed']>,
-): Promise<IncomingMessage> {
-  if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.username || url.password) {
-    throw refused();
-  }
-  const port = Number(url.port) || (url.protocol === 'https:' ? 443 : 80);
-  // Node connects to a literal address without asking `lookup`, so it is checked here.
-  const literal = url.hostname.replace(/^\[|\]$/g, '');
-  if (isIP(literal) && !isAllowed(literal, port)) throw refused();
-
-  const checkedLookup: LookupFunction = (hostname, options, callback) => {
-    lookup(hostname, { ...options, all: true }, (error, addresses) => {
-      if (error) return callback(error, '');
-      // One internal answer is enough to refuse: an honest public name has none.
-      const allowed = addresses.length > 0 && addresses.every((a) => isAllowed(a.address, port));
-      if (!allowed) return callback(refused(), '');
-      if (options.all) return callback(null, addresses);
-      callback(null, addresses[0]!.address, addresses[0]!.family);
-    });
-  };
-  const request = url.protocol === 'https:' ? httpsRequest : httpRequest;
-  return new Promise((resolve, reject) => {
-    request(url, {
-      // No shared agent: a pooled connection would skip the check.
-      agent: false,
-      lookup: checkedLookup,
-      signal,
-      headers: {
-        'user-agent': 'AgentPlatformResearch/1.0',
-        accept: 'text/html,application/xhtml+xml,text/plain;q=0.9',
-        'accept-encoding': 'identity',
-      },
-    })
-      .on('response', resolve)
-      .on('error', (cause) => {
-        if (signal.aborted || cause instanceof ToolError) return reject(cause);
-        reject(new ToolError('PAGE_FAILED', 'the site could not be reached', { cause }));
-      })
-      .end();
-  });
-}
-
-async function readBody(response: IncomingMessage): Promise<Buffer> {
-  // Asked for plain bytes. A compressed answer could unpack to any size.
-  if ((response.headers['content-encoding'] ?? 'identity') !== 'identity') {
-    response.destroy();
-    throw new ToolError('PAGE_FAILED', 'the site sent compressed data we did not ask for');
-  }
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of response as AsyncIterable<Buffer>) {
-    size += chunk.length;
-    // Leaving the loop also closes the connection.
-    if (size > MAX_BYTES) throw new ToolError('PAGE_TOO_LARGE', 'the page is too large');
-    chunks.push(chunk);
-  }
-  return Buffer.concat(chunks);
 }

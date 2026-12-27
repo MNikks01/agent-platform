@@ -1,7 +1,8 @@
 import { createServer, type RequestListener, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { fetchPublic, isPublicAddress } from './fetch-public.ts';
+import { isPublicAddress } from '@platform/integrations';
+import { fetchPublic } from './fetch-public.ts';
 import { createPageReader } from './read-page.ts';
 import { createTavilySearch } from './search.ts';
 
@@ -134,10 +135,10 @@ describe('reading a page', () => {
     const codes = {
       '/missing': 'PAGE_FAILED',
       '/loop': 'PAGE_FAILED',
-      '/packed': 'PAGE_FAILED',
+      '/packed': 'ANSWER_COMPRESSED',
       '/pdf': 'PAGE_UNSUPPORTED',
       '/empty': 'PAGE_EMPTY',
-      '/huge': 'PAGE_TOO_LARGE',
+      '/huge': 'ANSWER_TOO_LARGE',
     };
     for (const [path, code] of Object.entries(codes)) {
       await expect(read(path), path).rejects.toMatchObject({ code });

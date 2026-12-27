@@ -206,14 +206,37 @@ local container stands in for the service. It runs only the repositories in this
 
 It cannot push yet. That needs the GitHub App, and approval of the exact change.
 
+### Incident Response (*built for Prometheus and Loki, not yet run with a real model*)
+
+`overview` lists the metrics and log labels that exist, for the time examined and the same length of time
+before it. `plan` has the model choose what to look at. `gather` runs the queries. `dig` lets the model
+ask for more, twice at most. `conclude` has it explain the evidence.
+
+Decided in code:
+
+- The model names a metric, labels and one of a few measures. Code checks that they exist and writes the
+  query. The model never writes PromQL or LogQL.
+- Alerts, restarts, new versions and dead targets are always looked at, whatever the model asks for.
+- A series has changed when it leaves its earlier range by a clear margin for three points in a row. Code
+  finds when that began, and groups log lines that differ only in numbers and ids.
+- A cause is `strong` only with two kinds of changed evidence, none against it, and a beginning no later
+  than the symptom's. Otherwise it is `weak`, and the report says why. Nothing is called confirmed.
+- With no change at all, the model is not asked for an explanation.
+- What could not be read is listed as unknown. So are traces and deployments, in every report.
+
+Two kinds of evidence that began together can still share a cause nobody measured, so "strong" is a reason
+to look there first, not a proof. A slow drift stays inside a noisy range, and trouble that began before
+the period compared with looks normal. Long log queries are sampled; the report says when.
+
 ## Integrations
 
-- An adapter implements a small interface owned by the agent that uses it, such as `searchLogs`.
-- Its status is `connected`, `failing` or `not configured`, and the agent reports gaps in its answer.
-  Nothing is simulated outside tests.
-- Credentials are encrypted per workspace with a key from the environment, KMS in production. They
-  are decrypted inside the adapter and never reach a prompt, a log or the browser.
-- One shared HTTP client handles timeouts, retries of safe calls, circuit breaking and size limits.
+- An adapter implements a small interface owned by the agent that uses it, such as `logLines`.
+- A connection can be checked on the settings screen, and the agent reports gaps in its answer. Nothing is simulated outside tests.
+- Credentials are encrypted per workspace with a key from the environment
+  ([ADR 9](adr/0009-connections-to-customer-systems.md)). They are decrypted for each call and never reach
+  a prompt, a log or the browser.
+- One shared HTTP client (*built*) handles timeouts, one retry of reads, circuit breaking and size limits.
+  It follows no redirects.
 - The fetcher for arbitrary URLs is separate (*built*). It resolves the name itself, refuses private
   and metadata addresses and unusual ports, connects to the address it checked, and repeats this for
   each redirect. Text is extracted in a thread with its own memory and time limits.
@@ -226,8 +249,8 @@ It cannot push yet. That needs the GitHub App, and approval of the exact change.
 | Integration | The real API against real Postgres and Redis containers | built |
 | Isolation | Every route tried by a stranger; policies tested with the API's checks bypassed; a catalogue check that fails for any unprotected new table | built |
 | Runtime | Real Postgres, Redis and worker processes: limits, approvals, races, killed and stalled workers | built |
-| Workflow | Each agent against scripted model replies; Software Engineering with real git and commands in containers | built for both agents |
-| Evaluation | Golden sets per agent, run when a prompt, model or tool changes. Code graders first, a model as judge only in addition | built for both agents; not run yet, needs a key |
+| Workflow | Each agent against scripted model replies; Software Engineering with real git and commands, Incident Response with real Prometheus and Loki, in containers | built for all three agents |
+| Evaluation | Golden sets per agent, run when a prompt, model or tool changes. Code graders first, a model as judge only in addition | built for all three agents; not run yet, needs a key |
 | End to end | Playwright and axe against the production images, desktop and phone | built |
 | Load and failure | k6 against the brief's targets | Phase 5; no performance figure is claimed before then |
 
