@@ -9,6 +9,15 @@ export interface ToolContext {
   idempotencyKey: string;
 }
 
+/** Makes a tool a request to another agent. The runtime carries it out: see handoff.ts. */
+export interface HandoffTerms {
+  /** The id of the agent asked. Agents never import each other. */
+  to: string;
+  /** Waiting for a worker or a person counts. */
+  maxMinutes: number;
+  maxTokens: number;
+}
+
 export interface ToolDefinition<I extends z.ZodType = z.ZodType, O extends z.ZodType = z.ZodType> {
   name: string;
   /** Change it whenever behaviour changes: approvals are bound to it. */
@@ -30,6 +39,7 @@ export interface ToolDefinition<I extends z.ZodType = z.ZodType, O extends z.Zod
   maxOutputBytes: number;
   /** Calls per minute and workspace. */
   maxPerMinute: number;
+  handoff?: HandoffTerms;
   /** What the call acts on, for people reading an approval or the audit log. */
   target(input: z.output<I>): string;
   /**

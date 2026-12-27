@@ -72,12 +72,43 @@ export async function updateExecution(
     );
   }
   if (to && isFinished(to)) {
+    if (row.parentExecutionId) await wake(tx, { ...ref, executionId: row.parentExecutionId });
     await tx
       .update(approval)
       .set({ status: 'CANCELLED' })
       .where(and(eq(approval.executionId, ref.executionId), eq(approval.status, 'PENDING')));
   }
   return row;
+}
+
+/**
+ * A run that ends wakes the one that waits for it, in the same transaction. The lock comes first: the
+ * other run may be about to pause, and an update alone would not see that.
+ */
+async function wake(tx: Transaction, parent: ExecutionRef): Promise<void> {
+  await lockExecution(tx, parent.executionId);
+  await updateExecution(tx, parent, {
+    from: ['WAITING_FOR_AGENT'],
+    to: 'QUEUED',
+    events: [{ type: 'execution.queued' }],
+  });
+}
+
+/** What a run used of models, with every run made for it. Unknown prices count as 0. */
+export async function familyUsage(
+  tx: Transaction,
+  executionId: string,
+): Promise<{ usd: number; tokens: number }> {
+  const { rows } = await tx.execute<{ micro_usd: string; tokens: string }>(sql`
+    with recursive family as (
+      select id from agent_execution where id = ${executionId}
+      union all
+      select e.id from agent_execution e join family f on e.parent_execution_id = f.id
+    )
+    select coalesce(sum(cost_micro_usd), 0) as micro_usd,
+           coalesce(sum(input_tokens + output_tokens), 0) as tokens
+    from usage_record where execution_id in (select id from family)`);
+  return { usd: Number(rows[0]!.micro_usd) / 1_000_000, tokens: Number(rows[0]!.tokens) };
 }
 
 export async function lockExecution(tx: Transaction, id: string): Promise<Execution | undefined> {

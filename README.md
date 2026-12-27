@@ -53,7 +53,7 @@ Open http://localhost:3100, sign up, follow the link in Mailpit, create a worksp
 - **Incident Response** investigates what went wrong from your Prometheus metrics and Loki logs. It only
   reads. It needs a model key, and an owner or admin connects the two systems under Settings. Your
   description, metric names, measurements and log lines, with secrets removed, are sent to the model
-  provider.
+  provider. If what changed belongs to Kubernetes, it asks DevOps to look at the cluster, in a run of its own.
 
 - **Security Analyst** looks for signs of an attack in sign-in logs from the same Loki and in this
   workspace's audit log. Only owners, admins and security analysts can use it. Your request and the

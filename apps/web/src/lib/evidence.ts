@@ -77,6 +77,17 @@ export function postmortem(report: IncidentReport): string {
     ['Impact', plain(report.impact) || 'To be completed.'],
     ['Timeline (UTC)', list(sortEvidence(report.evidence).changed.map(line))],
     ['Possible causes', causes.join('\n\n')],
+    ...(report.consulted?.checkedAt
+      ? [
+          [
+            `In the cluster at ${report.consulted.checkedAt}`,
+            [
+              plain(report.consulted.summary),
+              list(report.consulted.problems.map((p) => plain(`${p.title}, ${p.resource}`))),
+            ].join('\n\n'),
+          ] as [string, string],
+        ]
+      : []),
     ['Not known', list(report.unknowns.map(plain))],
     ['Follow-up work', list(report.followUps.map(plain))],
   ];

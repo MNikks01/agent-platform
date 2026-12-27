@@ -30,19 +30,22 @@ export async function findSettings(
 
 /**
  * What a run may do now: what applied when it started, or less if the workspace has become stricter
- * since. A wider mode never reaches a run that began under a narrower one.
+ * since. A wider mode never reaches a run that began under a narrower one, nor one that an agent in a
+ * narrower mode asked for.
  */
 export async function currentMode(
   tx: Transaction,
   workspaceId: string,
   agent: { id: string; defaultMode: Mode },
-  startedWith: number,
+  run: { settingsVersion: number; maxMode: Mode | null },
 ): Promise<Mode> {
+  const { settingsVersion, maxMode } = run;
   const [then, now] = [
-    startedWith ? await findSettings(tx, workspaceId, agent.id, startedWith) : undefined,
+    settingsVersion ? await findSettings(tx, workspaceId, agent.id, settingsVersion) : undefined,
     await findSettings(tx, workspaceId, agent.id),
   ];
-  return stricter(then?.mode ?? agent.defaultMode, now?.mode ?? agent.defaultMode);
+  const own = stricter(then?.mode ?? agent.defaultMode, now?.mode ?? agent.defaultMode);
+  return maxMode ? stricter(own, maxMode) : own;
 }
 
 /** Settings make limits tighter. They never go past what the agent was built and tested for. */

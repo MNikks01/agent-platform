@@ -7,6 +7,8 @@ export const EXECUTION_STATUSES = [
   'QUEUED',
   'RUNNING',
   'WAITING_FOR_APPROVAL',
+  /** Another agent works for this run. No worker is held meanwhile. */
+  'WAITING_FOR_AGENT',
   'COMPLETED',
   'FAILED',
   'CANCELLED',
@@ -96,6 +98,8 @@ export const execution = z.object({
   status: z.enum(EXECUTION_STATUSES),
   currentStep: z.string(),
   initiatedBy: z.uuid(),
+  /** The run that asked for this one, if an agent did. */
+  parentExecutionId: z.uuid().nullable(),
   input: z.unknown(),
   output: z.unknown(),
   error: failure.nullable(),

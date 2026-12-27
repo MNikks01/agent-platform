@@ -7,14 +7,22 @@ import {
   type Database,
   type Transaction,
 } from '@platform/database';
-import { and, count, eq, gt, gte, sql } from 'drizzle-orm';
+import { and, count, eq, gt, gte, isNull, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import type { Agent, AgentRegistry, Limits, StepResult } from './agent.ts';
 import { InfrastructureError, RunError, RunStopped, toFailure, ToolError } from './errors.ts';
 import { storable } from './json.ts';
 import type { LanguageModel, ModelRequest, ModelResponse } from './model.ts';
+import { isFinished } from './lifecycle.ts';
 import { findSettings, tighten } from './settings.ts';
-import { updateExecution, type Execution, type ExecutionRef, type NewEvent } from './store.ts';
+import {
+  lockExecution,
+  familyUsage,
+  updateExecution,
+  type Execution,
+  type ExecutionRef,
+  type NewEvent,
+} from './store.ts';
 import { createToolCaller, untilAborted } from './tool-caller.ts';
 
 const { agentExecution, approval, usageRecord, user, workspace, workspaceMember } = schema;
@@ -148,12 +156,13 @@ class Run {
           'The agent was updated while this run was in progress. Start it again',
         );
       }
-      const { settingsVersion, workspaceId } = this.execution;
+      const { settingsVersion, workspaceId, maxCostUsd } = this.execution;
       const settings = await this.transaction((tx) =>
         findSettings(tx, workspaceId, agent.id, settingsVersion),
       );
       this.limits = tighten(agent.limits, settings);
-      this.maxCostUsd = settings?.maxCostUsd ?? null;
+      const costs = [settings?.maxCostUsd, maxCostUsd].filter((usd) => typeof usd === 'number');
+      this.maxCostUsd = costs.length ? Math.min(...costs) : null;
       timer = setTimeout(
         () => stop(new RunStopped('timed_out')),
         Math.max(0, this.limits.maxActiveMs - this.execution.activeMs),
@@ -209,8 +218,12 @@ class Run {
   }
 
   private async step(agent: Agent): Promise<{ done: unknown } | undefined> {
-    const { stepsUsed, currentStep } = this.execution;
-    const { limits } = this;
+    const { stepsUsed, currentStep, maxTokens } = this.execution;
+    // Lower for a run that another one asked for, and after other agents used some of it.
+    const limits = {
+      ...this.limits,
+      maxTokens: Math.min(this.limits.maxTokens, maxTokens ?? Infinity),
+    };
     if (stepsUsed >= limits.maxSteps) {
       throw new RunError('STEP_LIMIT', `Reached the limit of ${limits.maxSteps} steps`);
     }
@@ -229,7 +242,9 @@ class Run {
       ref: this.ref,
       lease: this.lease,
       agent,
+      agents: this.deps.agents,
       limits,
+      maxCostUsd: this.maxCostUsd,
       stepNumber: stepsUsed,
       signal,
       transaction: (work) => this.transaction(work),
@@ -345,13 +360,8 @@ class Run {
   private async checkRunCost(): Promise<void> {
     const { maxCostUsd } = this;
     if (maxCostUsd === null) return;
-    const [run] = await this.transaction((tx) =>
-      tx
-        .select({ spent: sql<string>`coalesce(sum(${usageRecord.costMicroUsd}), 0)` })
-        .from(usageRecord)
-        .where(eq(usageRecord.executionId, this.ref.executionId)),
-    );
-    if (Number(run!.spent) / 1_000_000 >= maxCostUsd) {
+    const { usd } = await this.transaction((tx) => familyUsage(tx, this.ref.executionId));
+    if (usd >= maxCostUsd) {
       throw new RunError('COST_LIMIT', `This run reached its limit of $${maxCostUsd}`);
     }
   }
@@ -535,18 +545,25 @@ class Run {
     if (!row) return;
     this.span.setAttribute('platform.execution.status', to);
     duration.record(row.activeMs, { agent: row.agentId, status: to });
+    await enqueueParent(this.deps, this.ref, row);
   }
 
   /**
-   * Pauses for a person. If they answered between the request and now, nobody would wake the run
-   * again, so it goes straight back to the queue. The row lock makes the two cases exclusive.
+   * Pauses for a person or for another agent. If they finished between the request and now, nobody
+   * would wake the run again, so it goes straight back to the queue. The row lock makes the two cases
+   * exclusive. It also shows a wish to cancel that came too late for the last heartbeat.
    */
   private async suspend(): Promise<void> {
     const activeMs = this.takeActiveMs();
-    const row = await this.transaction(async (tx) => {
-      await tx.execute(
-        sql`select 1 from agent_execution where id = ${this.ref.executionId} for update`,
-      );
+    const { row, child } = await this.transaction(async (tx) => {
+      const run = await lockExecution(tx, this.ref.executionId);
+      const set = { activeMs: sql`active_ms + ${activeMs}` };
+      const from: ExecutionStatus[] = ['RUNNING'];
+      if (run?.cancelRequestedAt) {
+        const events: NewEvent[] = [{ type: 'execution.cancelled' }];
+        const change = { from, to: 'CANCELLED' as const, lease: this.lease, set, events };
+        return { row: await updateExecution(tx, this.ref, change), child: undefined };
+      }
       const [open] = await tx
         .select({ total: count() })
         .from(approval)
@@ -557,16 +574,31 @@ class Run {
             gt(approval.expiresAt, sql`now()`),
           ),
         );
-      const wait = open!.total > 0;
-      return updateExecution(tx, this.ref, {
-        from: ['RUNNING'],
-        to: wait ? 'WAITING_FOR_APPROVAL' : 'QUEUED',
+      const [child] = await tx
+        .select()
+        .from(agentExecution)
+        .where(
+          and(
+            eq(agentExecution.parentExecutionId, this.ref.executionId),
+            isNull(agentExecution.finishedAt),
+          ),
+        );
+      const to = open!.total ? 'WAITING_FOR_APPROVAL' : child ? 'WAITING_FOR_AGENT' : 'QUEUED';
+      const row = await updateExecution(tx, this.ref, {
+        from,
+        to,
         lease: this.lease,
-        set: { activeMs: sql`active_ms + ${activeMs}` },
-        events: [{ type: wait ? 'execution.waiting' : 'execution.queued' }],
+        set,
+        events: [{ type: to === 'QUEUED' ? 'execution.queued' : 'execution.waiting' }],
       });
+      return { row, child };
     });
     if (row?.status === 'QUEUED') await this.requeue(row);
+    if (row?.status === 'CANCELLED') await enqueueParent(this.deps, this.ref, row);
+    if (child?.status === 'QUEUED') {
+      const ref = { ...this.ref, executionId: child.id };
+      await notify(this.deps, this.deps.notifier.enqueue(ref, child.queueGeneration));
+    }
   }
 
   private async release(): Promise<void> {
@@ -608,13 +640,34 @@ class Run {
   }
 }
 
+/** The run that waited for this one is queued already. This only makes a worker look at once. */
+async function enqueueParent(
+  deps: RuntimeDependencies,
+  ref: ExecutionRef,
+  { parentExecutionId }: Execution,
+): Promise<void> {
+  if (!parentExecutionId) return;
+  const wake = async () => {
+    const parent = { ...ref, executionId: parentExecutionId };
+    const [row] = await withContext(deps.db, parent, (tx) =>
+      tx.select().from(agentExecution).where(eq(agentExecution.id, parentExecutionId)),
+    );
+    if (row?.status === 'QUEUED') await deps.notifier.enqueue(parent, row.queueGeneration);
+    await deps.notifier.changed(parentExecutionId);
+  };
+  await notify(deps, wake());
+}
+
 function checkSize(value: unknown, maxBytes: number): void {
   if (Buffer.byteLength(JSON.stringify(value)) > maxBytes) {
     throw new RunError('STATE_LIMIT', `The run produced more than ${maxBytes} bytes of state`);
   }
 }
 
-/** Finds runs whose worker died, whose job was lost or whose approval expired, and requeues them. */
+/**
+ * Finds runs whose worker died, whose job was lost or whose approval expired, and requeues them. Ends
+ * runs made for another one that has finished, or that took too long for it.
+ */
 export async function recoverExecutions(
   deps: RuntimeDependencies,
   queuedGraceMs: number,
@@ -634,9 +687,21 @@ export async function recoverExecutions(
     if (recovered?.status === 'QUEUED') {
       await notify(deps, deps.notifier.enqueue(ref, recovered.queueGeneration));
     }
+    if (recovered && isFinished(recovered.status)) await enqueueParent(deps, ref, recovered);
     await notify(deps, deps.notifier.changed(ref.executionId));
   }
   return due.rows.length;
+}
+
+/** Nobody waits for the result any more. Read without a lock: a run that ends locks the other way. */
+async function isUnwanted(tx: Transaction, run: Execution): Promise<boolean> {
+  if (!run.parentExecutionId) return false;
+  if (run.handoffDeadline && run.handoffDeadline < new Date()) return true;
+  const [parent] = await tx
+    .select({ status: agentExecution.status })
+    .from(agentExecution)
+    .where(eq(agentExecution.id, run.parentExecutionId));
+  return !parent || isFinished(parent.status);
 }
 
 async function recover(tx: Transaction, ref: ExecutionRef): Promise<Execution | undefined> {
@@ -646,7 +711,16 @@ async function recover(tx: Transaction, ref: ExecutionRef): Promise<Execution | 
     .from(agentExecution)
     .where(eq(agentExecution.id, ref.executionId))
     .for('update');
-  if (!run) return undefined;
+  if (!run || isFinished(run.status)) return undefined;
+  if (!run.cancelRequestedAt && (await isUnwanted(tx, run))) {
+    const running = run.status === 'RUNNING';
+    return updateExecution(tx, ref, {
+      from: [run.status],
+      ...(!running && { to: 'CANCELLED' }),
+      set: { cancelRequestedAt: new Date() },
+      events: [{ type: running ? 'execution.cancel_requested' : 'execution.cancelled' }],
+    });
+  }
   if (run.status === 'QUEUED') return run;
   if (run.status === 'WAITING_FOR_APPROVAL') {
     // The step runs again, finds the approval expired and records that.

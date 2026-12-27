@@ -21,8 +21,8 @@ a test really covers its scenario.
 | Deep Research        |            20 |             0 |                       10 |                 2 |         0 |                0 |
 | Security Analyst     |            17 |             0 |                        5 |                 7 |         2 |                1 |
 | DevOps               |            18 |             1 |                        1 |                 5 |         4 |                3 |
-| Working together     |             0 |             0 |                        0 |                12 |         0 |                0 |
-| **All**              |        **79** |         **1** |                   **38** |            **38** |     **9** |            **7** |
+| Working together     |             9 |             0 |                        0 |                 3 |         0 |                0 |
+| **All**              |        **88** |         **1** |                   **38** |            **29** |     **9** |            **7** |
 
 ## Incident Response
 
@@ -211,17 +211,17 @@ a test really covers its scenario.
 
 ## Working together
 
-| Id    | Scenario                                 | Status            | Evidence or gap                            |
-| ----- | ---------------------------------------- | ----------------- | ------------------------------------------ |
-| CA-01 | Valid incident-to-DevOps handoff         | `NOT_IMPLEMENTED` | Agents cannot hand work to each other yet. |
-| CA-02 | Valid security-to-coding handoff         | `NOT_IMPLEMENTED` | Agents cannot hand work to each other yet. |
-| CA-03 | Valid DevOps-to-coding handoff           | `NOT_IMPLEMENTED` | Agents cannot hand work to each other yet. |
-| CA-04 | Valid research-to-DevOps handoff         | `NOT_IMPLEMENTED` | Agents cannot hand work to each other yet. |
-| CA-05 | Unauthorized handoff                     | `NOT_IMPLEMENTED` | Agents cannot hand work to each other yet. |
-| CA-06 | Circular delegation                      | `NOT_IMPLEMENTED` | Agents cannot hand work to each other yet. |
-| CA-07 | Duplicate handoff                        | `NOT_IMPLEMENTED` | Agents cannot hand work to each other yet. |
-| CA-08 | Handoff timeout                          | `NOT_IMPLEMENTED` | Agents cannot hand work to each other yet. |
-| CA-09 | Missing evidence references              | `NOT_IMPLEMENTED` | Agents cannot hand work to each other yet. |
-| CA-10 | Cross-tenant handoff                     | `NOT_IMPLEMENTED` | Agents cannot hand work to each other yet. |
-| CA-11 | Delegation with insufficient permissions | `NOT_IMPLEMENTED` | Agents cannot hand work to each other yet. |
-| CA-12 | Handoff during cancellation              | `NOT_IMPLEMENTED` | Agents cannot hand work to each other yet. |
+| Id    | Scenario                                 | Status            | Evidence or gap                                                                                                                                                      |
+| ----- | ---------------------------------------- | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CA-01 | Valid incident-to-DevOps handoff         | `TESTED_PASS`     | [handoffs.test.ts](../../apps/worker/tests/handoffs.test.ts): “adds what DevOps finds in the cluster to the investigation”. Scripted replies and a stand-in cluster. |
+| CA-02 | Valid security-to-coding handoff         | `NOT_IMPLEMENTED` | The way to ask exists. The Security Analyst has no source that names an endpoint and its repository.                                                                 |
+| CA-03 | Valid DevOps-to-coding handoff           | `NOT_IMPLEMENTED` | The way to ask exists. DevOps cannot read pipelines without the GitHub App.                                                                                          |
+| CA-04 | Valid research-to-DevOps handoff         | `NOT_IMPLEMENTED` | The way to ask exists. Deep Research has no use for the state of a cluster yet.                                                                                      |
+| CA-05 | Unauthorized handoff                     | `TESTED_PASS`     | [handoffs.test.ts](../../apps/worker/tests/handoffs.test.ts): “reaches only the agents on its list”                                                                  |
+| CA-06 | Circular delegation                      | `TESTED_PASS`     | [handoffs.test.ts](../../apps/worker/tests/handoffs.test.ts): “stops circles, long chains, repetition and too many requests”                                         |
+| CA-07 | Duplicate handoff                        | `TESTED_PASS`     | [handoffs.test.ts](../../apps/worker/tests/handoffs.test.ts): “stops circles, long chains, repetition and too many requests”                                         |
+| CA-08 | Handoff timeout                          | `TESTED_PASS`     | [handoffs.test.ts](../../apps/worker/tests/handoffs.test.ts): “ends the other run when it takes too long”                                                            |
+| CA-09 | Missing evidence references              | `TESTED_PASS`     | [handoffs.test.ts](../../apps/worker/tests/handoffs.test.ts): “needs evidence, and input that the other agent accepts”                                               |
+| CA-10 | Cross-tenant handoff                     | `TESTED_PASS`     | [handoffs.test.ts](../../apps/worker/tests/handoffs.test.ts): “stays in the workspace, whatever the asking agent writes”                                             |
+| CA-11 | Delegation with insufficient permissions | `TESTED_PASS`     | [handoffs.test.ts](../../apps/worker/tests/handoffs.test.ts): “needs the right to use the other agent, of the person as they are now”                                |
+| CA-12 | Handoff during cancellation              | `TESTED_PASS`     | [handoffs.test.ts](../../apps/worker/tests/handoffs.test.ts): “ends the other run when the asking one is cancelled”                                                  |

@@ -71,7 +71,9 @@ stateDiagram-v2
   [*] --> QUEUED
   QUEUED --> RUNNING
   RUNNING --> WAITING_FOR_APPROVAL
+  RUNNING --> WAITING_FOR_AGENT
   WAITING_FOR_APPROVAL --> QUEUED: decided or expired
+  WAITING_FOR_AGENT --> QUEUED: the other run ended
   RUNNING --> QUEUED: worker lost
   RUNNING --> COMPLETED
   RUNNING --> FAILED
@@ -79,6 +81,7 @@ stateDiagram-v2
   QUEUED --> CANCELLED
   RUNNING --> CANCELLED
   WAITING_FOR_APPROVAL --> CANCELLED
+  WAITING_FOR_AGENT --> CANCELLED
 ```
 
 Validation happens before the row exists, so a bad request never becomes an execution. Planning,
@@ -136,6 +139,34 @@ recomputes the hash, re-checks that requester and approver still have their perm
 the approval in the transaction that starts the call. One approval therefore permits one call. It
 expires after 24 hours. Whether people may approve their own runs' requests is a workspace setting,
 on by default because a workspace often has one member; each approval is audited either way.
+
+**Asking another agent** is a tool call, defined with `defineHandoff` and carried out by the runtime
+(`packages/agent-runtime/src/handoff.ts`), so the tool list, the role, the mode, the budget and the record
+apply. Agents still do not import each other: a handoff names the other agent, and its input schema checks
+what it is given.
+
+```mermaid
+sequenceDiagram
+  participant A as Incident Response
+  participant R as Runtime
+  participant B as DevOps
+  A->>R: task, reason, evidence, input
+  R->>R: list, role, mode, on or off, circle, depth, repetition, what is left
+  R->>B: a run of its own, for the same person and workspace
+  Note over A,R: WAITING_FOR_AGENT, no worker held
+  B-->>R: finished, failed, cancelled or too late
+  R-->>A: the report, as data
+```
+
+- The other run belongs to the same person and workspace, and shows in the list of runs like any other. It
+  gets what is left of the asking run's tokens and dollars, and never a wider mode. What it uses is taken
+  from the asking run's limits.
+- At most 3 handoffs per run, one at a time, and 2 in a row. An agent that is already in the chain cannot be
+  asked again, nor can the same question.
+- A run that ends wakes the one that waits in the same transaction. A run nobody waits for any more is
+  stopped within seconds, and so is one that passes its deadline.
+- Nothing in the answer is carried out. The asking agent decides what it takes from it.
+- At startup, a handoff is refused if it would show results to people who may not see the other agent's runs.
 
 **Limits** per run, enforced in code rather than in the prompt: running time, steps, tool calls, tokens,
 model retries, parallel tools and state size, plus output size and calls per minute for each tool.
@@ -271,6 +302,9 @@ Decided in code:
 - A cause is `strong` only with two kinds of changed evidence, none against it, and a beginning no later
   than the symptom's. Otherwise it is `weak`, and the report says why. Nothing is called confirmed.
 - With no change at all, the model is not asked for an explanation.
+- When what changed names a pod or comes from the cluster, and it was within the last half hour, it asks
+  **DevOps** once. The answer stands apart in the report. It shows the cluster as it is now, so it makes no
+  cause strong. If DevOps finds nothing broken, the report says that the two disagree.
 - What could not be read is listed as unknown. So are traces and deployments, in every report.
 
 Two kinds of evidence that began together can still share a cause nobody measured, so "strong" is a reason

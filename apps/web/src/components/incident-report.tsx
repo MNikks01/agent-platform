@@ -32,6 +32,40 @@ export function IncidentReport({ report }: { report: Report }) {
   return <Investigation report={report} />;
 }
 
+const LEVEL = { broken: 'Broken', degraded: 'Partly working', advice: 'At risk' };
+
+/** What another agent said, apart from what this one measured. */
+function Consulted({ answer }: { answer: NonNullable<Report['consulted']> }) {
+  const { workspaceId } = useParams<{ workspaceId: string }>();
+  return (
+    <section className="max-w-prose space-y-3">
+      <h3>What DevOps found in the cluster</h3>
+      <p className="text-sm text-soft">
+        Asked because the changes belong to Kubernetes.
+        {answer.checkedAt &&
+          ` It shows the state at ${when(answer.checkedAt)}, not during the incident.`}
+      </p>
+      <p>{answer.failure ? `There is no answer: ${answer.failure}` : answer.summary}</p>
+      <ul className="space-y-4">
+        {answer.problems.map((problem, index) => (
+          <li key={index}>
+            <p className="font-semibold break-words">
+              {LEVEL[problem.level]}: {problem.title}, {problem.resource}
+            </p>
+            {problem.facts.map((fact) => (
+              <p key={fact} className="break-words">
+                {fact}
+              </p>
+            ))}
+            {problem.likelyCause && <p>Likely cause: {problem.likelyCause}</p>}
+          </li>
+        ))}
+      </ul>
+      <Link href={`/w/${workspaceId}/runs/${answer.executionId}`}>Open the run of DevOps</Link>
+    </section>
+  );
+}
+
 function Investigation({ report }: { report: Report }) {
   const { workspaceId } = useParams<{ workspaceId: string }>();
   const { window, causes, unknowns, followUps } = report;
@@ -125,6 +159,8 @@ function Investigation({ report }: { report: Report }) {
           </ul>
         </section>
       )}
+
+      {report.consulted && <Consulted answer={report.consulted} />}
 
       {changed.length > 0 && (
         <section>
