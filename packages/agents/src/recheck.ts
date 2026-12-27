@@ -16,12 +16,32 @@ import { compare, logPatterns, median, type Point } from './signals.ts';
  * time before the incident. No model takes part, and a fix that reports success counts for nothing.
  */
 
-/** Gives the finished report of an earlier run of this workspace, or fails with a ToolError. */
-export type Reports = (executionId: string, context: MonitoringContext) => Promise<unknown>;
+/** Finished runs of this agent in the same workspace. */
+export interface Reports {
+  /** The report of one run, or a ToolError. */
+  read: (executionId: string, context: MonitoringContext) => Promise<unknown>;
+  /** The latest ones first, without their measurements. */
+  recent: (max: number, context: MonitoringContext) => Promise<PastIncident[]>;
+}
+const pastIncident = z.object({
+  executionId: z.uuid(),
+  description: z.string(),
+  /** The time that was examined. */
+  from: z.iso.datetime(),
+  to: z.iso.datetime(),
+  /** Titles of what changed, apart from releases and restarts. */
+  signals: z.array(z.string()),
+  /** The best supported cause, if there was one. */
+  cause: z.string().nullable(),
+});
+export type PastIncident = z.output<typeof pastIncident>;
 
 /** How many changes of a report are measured again. */
 export const SIGNALS = 20;
 const LINES = 1_000;
+/** How many earlier investigations are compared, and how many are shown. */
+const PAST = 50;
+const SHOWN = 3;
 const STALE_STEPS = 3;
 
 const common = {
@@ -63,10 +83,22 @@ export const recheckTools = (monitoring: Monitoring, reports: Reports) => ({
     output: z.object({ report: incidentReport }),
     target: ({ executionId }) => executionId,
     async execute({ executionId }, context) {
-      const parsed = incidentReport.safeParse(await reports(executionId, context));
+      const parsed = incidentReport.safeParse(await reports.read(executionId, context));
       if (parsed.success) return { report: parsed.data };
       throw new ToolError('NOT_REPEATABLE', 'That run has no report that can be checked again');
     },
+  }),
+  past: defineTool({
+    ...common,
+    name: 'reports.recent',
+    description:
+      'Lists what changed in the latest incidents this agent examined in this workspace.',
+    permission: 'execution:read',
+    maxOutputBytes: 1_000_000,
+    input: z.object({}),
+    output: z.object({ incidents: z.array(pastIncident) }),
+    target: () => 'earlier incidents',
+    execute: async (_, context) => ({ incidents: await reports.recent(PAST, context) }),
   }),
   measureAgain: defineTool({
     ...common,
@@ -109,6 +141,38 @@ const sameLabels = (a: Record<string, string>, b: Record<string, string>) =>
 type Signal = NonNullable<IncidentReport['check']>['signals'][number];
 type Judgement = Pick<Signal, 'verdict' | 'text'>;
 const show = (value: number) => Number(value.toPrecision(3)).toLocaleString('en-US');
+
+/**
+ * Earlier incidents in which mostly the same things changed. That is all it says: the same signs can
+ * have another cause. One shared sign is too common to mention.
+ */
+export function similarIncidents(
+  evidence: Pick<IncidentEvidence, 'kind' | 'state' | 'title'>[],
+  window: { from: number },
+  past: PastIncident[],
+): NonNullable<IncidentReport['earlier']> {
+  const now = new Set(
+    evidence
+      .filter(({ kind, state }) => kind !== 'change' && state !== 'normal')
+      .map(({ title }) => title),
+  );
+  return past
+    .filter(({ to }) => Date.parse(to) / 1000 <= window.from)
+    .map(({ signals, to: _, from, ...incident }) => {
+      const before = new Set(signals);
+      const shared = [...before].filter((title) => now.has(title));
+      return {
+        ...incident,
+        at: from,
+        shared,
+        share: shared.length / Math.min(before.size, now.size),
+      };
+    })
+    .filter(({ shared, share }) => shared.length > 1 && share >= 0.5)
+    .sort((a, b) => b.shared.length - a.shared.length || b.at.localeCompare(a.at))
+    .slice(0, SHOWN)
+    .map(({ share: _, ...incident }) => incident);
+}
 
 /** Decides for one change whether it is over. Missing measurements never count as good news. */
 export function judge(

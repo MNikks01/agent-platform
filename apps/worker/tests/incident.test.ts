@@ -139,7 +139,17 @@ it('finds planted changes in real systems, and does not blame a release that cam
   // Another workspace learns nothing about this run, not even that it exists.
   const context = { workspaceId: randomUUID(), userId: r.owner.userId };
   const signal = AbortSignal.timeout(5_000);
-  await expect(createReportSource(r.db)(id, { ...context, signal })).rejects.toThrow('no finished');
+  const source = createReportSource(r.db);
+  await expect(source.read(id, { ...context, signal })).rejects.toThrow('no finished');
+  expect(await source.recent(50, { ...context, signal })).toEqual([]);
+
+  // Its own workspace finds it again, without the check that followed it.
+  const own = { workspaceId: r.owner.workspaceId, userId: r.owner.userId, signal };
+  const past = await source.recent(50, own);
+  expect(past.map(({ executionId }) => executionId)).toEqual([id]);
+  expect(past[0]).toMatchObject({ cause: 'Paywell times out', to: report.window.to });
+  expect(past[0]!.signals.some((title) => title.includes('status=500'))).toBe(true);
+  expect(past[0]!.signals.join()).not.toContain('4.11.1');
   await worker.stop();
 });
 

@@ -309,6 +309,15 @@ test('an incident report shows causes, the evidence behind them and a postmortem
     outcome: 'likely_cause',
     summary: 'Checkout has failed since shortly after version 4.12.0 was released.',
     impact: 'About one in five requests failed.',
+    earlier: [
+      {
+        executionId: '019b0000-0000-7000-8000-000000000002',
+        at: '2026-05-01T08:00:00.000Z',
+        description: 'Checkout failed in May',
+        shared: ['http_requests_total (status=500) per second', 'Alert CheckoutErrors'],
+        cause: 'The tax service was out of memory',
+      },
+    ],
     causes: [
       {
         statement: 'Version 4.12.0 breaks the tax calculation in checkout',
@@ -357,6 +366,7 @@ test('an incident report shows causes, the evidence behind them and a postmortem
   await showInstead(page, 'incident-response', report);
   await page.reload();
   await expect(page.getByText('There is a well supported cause.')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Checkout failed in May' })).toBeVisible();
   // Numbered by time, so the release comes before the errors it caused.
   await page.getByRole('link', { name: 'Evidence 1' }).click();
   await expect(page.locator('#evidence-release')).toBeInViewport();

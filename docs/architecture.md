@@ -253,6 +253,10 @@ than a fifth, is reported as climbing, because a leak hides inside the range it 
 all morning looks the same. When every series ends early, the report says that monitoring stopped and does not
 list them as missing.
 
+**Earlier incidents.** Before the model explains, code compares the titles of what changed with the last fifty
+finished investigations of the workspace. Two shared signs, and at least half of the shorter list, make an
+incident similar. The model does not see them, so an old cause cannot steer it. Releases do not count as signs.
+
 **Checking whether it is over.** `recheck` takes the changes of an earlier report, repeats their queries for
 the last 15 minutes or more, and compares them with the time before the incident. No model takes part.
 “Recovered” needs every change to be over and at least one fresh metric; missing or old measurements make it
