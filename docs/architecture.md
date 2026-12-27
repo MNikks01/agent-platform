@@ -200,6 +200,10 @@ Decided in code:
   with zero there. The model's own claim of success counts for nothing.
 - `reproduced` means that the changed tests alone failed there first, and passed with the fix.
 - If the check fails, the model gets one more try. Then the patch is handed over marked as not working.
+- What looks like a secret is hidden from files, search results and test output before the model or the
+  record of the call sees it. The model cannot write the placeholder back over the real value.
+- `warnings` are read from the patch by code: removed or skipped tests, changed test settings, new packages
+  and install scripts. New packages are pointed out, not looked up in a list of known vulnerabilities.
 
 A run that ends early leaves its sandbox to end by itself, within an hour. In tests and evaluations a
 local container stands in for the service. It runs only the repositories in this codebase.

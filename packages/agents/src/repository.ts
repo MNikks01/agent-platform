@@ -1,6 +1,7 @@
 import { defineTool, ToolError } from '@platform/agent-runtime';
 import { commandResult } from '@platform/contracts';
 import { z } from 'zod';
+import { HIDDEN, hideSecrets } from './code-safety.ts';
 
 /**
  * Work on a repository inside a sandbox. Repository code is hostile code: everything here runs in a
@@ -36,9 +37,6 @@ const COMMAND_MS = 5 * 60_000;
 const QUICK_MS = 60_000;
 
 export const quote = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`;
-
-const TEST_FILE = /(^|\/)(tests?|specs?|__tests__)\/|(^|\/)test_[^/]*$|[._-](test|spec)\.[^/]+$/i;
-export const isTestFile = (path: string) => TEST_FILE.test(path);
 
 const sandboxId = z.string();
 const path = z
@@ -81,7 +79,7 @@ export function repositoryTools(sandbox: SandboxAdapter) {
     const script = inRepo(`export CI=1 && { ${line}\n}`);
     const { exitCode, output } = await run(id, script, signal, COMMAND_MS);
     const note = exitCode === 124 ? `\nStopped after ${COMMAND_MS / 60_000} minutes.` : '';
-    return { exitCode, output: output.slice(-MAX_OUTPUT) + note };
+    return { exitCode, output: hideSecrets(output).slice(-MAX_OUTPUT) + note };
   }
   const checkout = (id: string, repository: string, ref: string, signal: AbortSignal) =>
     must(
@@ -190,7 +188,7 @@ export function repositoryTools(sandbox: SandboxAdapter) {
       if (exitCode === 1) return { matches: 'No matches.' };
       if (exitCode !== 0 && exitCode !== 141)
         throw new ToolError('SEARCH_FAILED', output.slice(0, 400));
-      return { matches: output.slice(0, MAX_OUTPUT) };
+      return { matches: hideSecrets(output).slice(0, MAX_OUTPUT) };
     },
   });
 
@@ -212,7 +210,7 @@ export function repositoryTools(sandbox: SandboxAdapter) {
     async execute(input, { signal }) {
       const lines = `sed -n '${input.from},${input.from + 399}p' -- ${quote(input.path)}`;
       const text = await must(input.sandboxId, inRepo(lines), signal);
-      return { text: text.slice(0, MAX_OUTPUT) };
+      return { text: hideSecrets(text).slice(0, MAX_OUTPUT) };
     },
   });
 
@@ -235,6 +233,7 @@ export function repositoryTools(sandbox: SandboxAdapter) {
     maxPerMinute: 300,
     target: (input) => input.path,
     async execute(input, { signal }) {
+      refuseHidden(input.find + input.replace);
       const file = quote(input.path);
       const size = Number(await must(input.sandboxId, inRepo(`wc -c < ${file}`), signal));
       if (size > MAX_FILE) throw new ToolError('FILE_TOO_LARGE', 'The file is too large to edit');
@@ -265,6 +264,7 @@ export function repositoryTools(sandbox: SandboxAdapter) {
     maxPerMinute: 300,
     target: (input) => input.path,
     async execute(input, { signal }) {
+      refuseHidden(input.content);
       await sandbox.write(input.sandboxId, `repo/${input.path}`, input.content, { signal });
       return { written: true };
     },
@@ -366,6 +366,16 @@ export function repositoryTools(sandbox: SandboxAdapter) {
   });
 
   return { open, install, test, search, read, edit, write, diff, verify, close };
+}
+
+/** The real value would be lost if the placeholder were written back. */
+function refuseHidden(text: string) {
+  if (text.includes(HIDDEN)) {
+    throw new ToolError(
+      'SECRET_HIDDEN',
+      'A secret was hidden from you here. Edit only the lines around it',
+    );
+  }
 }
 
 /** `git apply --include` takes patterns, and file names may hold their special characters. */

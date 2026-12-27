@@ -1,7 +1,7 @@
 'use client';
 import type { EngineeringReport as Report } from '@platform/contracts';
 import { useState } from 'react';
-import { Button, Json } from './ui.tsx';
+import { Bullets, Button, Json } from './ui.tsx';
 
 const OUTCOME: Record<Report['outcome'], string> = {
   verified: 'The patch applies to a fresh copy and the tests pass.',
@@ -27,6 +27,7 @@ export function EngineeringReport({ report }: { report: Report }) {
         )}
         <p className="whitespace-pre-line">{report.summary}</p>
       </div>
+      <Bullets title="Look at this before you use the patch" items={report.warnings ?? []} />
       {concerns.length > 0 && (
         <section className="max-w-prose">
           <h3 className="mb-3">Worth checking</h3>
