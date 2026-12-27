@@ -130,7 +130,8 @@ jobs:
         run: pnpm audit --audit-level moderate
 
   tests:
-    name: 2. Tests (${{ matrix.suite }})
+    # GitHub adds the suite. Named here, a skipped job would show the bare expression.
+    name: 2. Tests
     needs: [policy, plan, quality, security]
     # Outside pull requests `policy` is skipped, which would skip this too.
     if: ${{ !failure() && !cancelled() && needs.plan.outputs.suites != '[]' }}
