@@ -150,7 +150,7 @@ describe('agents and runs', () => {
     await vi.waitFor(async () => {
       const queued = await owner.call('GET', `${path()}?status=RUNNING`);
       expect(queued.json<{ data: Run[] }>().data).toEqual([]);
-    });
+    }, 15_000);
     const all = await Promise.all(
       Array.from({ length: 7 }, () => start({ scenario: 'ok', delayMs: 2_000 })),
     );

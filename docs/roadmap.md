@@ -72,7 +72,7 @@ The web shell moves here from Phase 4, because the brief wants each agent finish
 
 - [x] 5a Load tests against the brief's targets, failure tests, security review, a sign-in limit per account. _Measured on one Mac: [results](load-tests.md)._
 - [x] 5b Account security: a second factor at sign-in, recovery codes, signed-in devices. _Driven in a browser with real codes, desktop and phone._
-- [ ] 5c Deleting an account or a workspace
+- [x] 5c Deleting an account or a workspace. _A test looks in every tenant table and finds nothing left; driven in a browser._
 
 ## Phase 6: Deployment
 

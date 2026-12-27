@@ -4,6 +4,7 @@ export type Role = (typeof ROLES)[number];
 export const PERMISSIONS = [
   'workspace:read',
   'workspace:update',
+  'workspace:delete',
   'member:read',
   'member:manage',
   'audit:read',
@@ -18,7 +19,7 @@ export type Permission = (typeof PERMISSIONS)[number];
 
 const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   OWNER: PERMISSIONS,
-  ADMIN: PERMISSIONS,
+  ADMIN: PERMISSIONS.filter((permission) => permission !== 'workspace:delete'),
   ENGINEER: [
     'workspace:read',
     'member:read',

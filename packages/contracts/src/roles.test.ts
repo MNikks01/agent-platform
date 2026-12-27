@@ -8,7 +8,7 @@ describe('role permissions', () => {
     );
     expect(matrix).toEqual({
       OWNER: [...PERMISSIONS],
-      ADMIN: [...PERMISSIONS],
+      ADMIN: PERMISSIONS.filter((permission) => permission !== 'workspace:delete'),
       ENGINEER: [
         'workspace:read',
         'member:read',

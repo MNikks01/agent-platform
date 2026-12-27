@@ -1,7 +1,9 @@
 'use client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useState } from 'react';
+import { AccountForm } from '../../../components/account-form.tsx';
 import { TwoFactor } from '../../../components/two-factor.tsx';
 import { Button, Failure, Loading } from '../../../components/ui.tsx';
 import { api, type Account } from '../../../lib/api.ts';
@@ -27,7 +29,51 @@ export default function AccountPage() {
       </div>
       <TwoFactor enabled={twoFactorEnabled} />
       <Devices sessions={sessions} />
+      <DeleteAccount />
     </div>
+  );
+}
+
+function DeleteAccount() {
+  const cache = useQueryClient();
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  if (!open) {
+    return (
+      <section>
+        <h2>Delete your account</h2>
+        <p className="mt-3 mb-5">
+          Your name, email and sign-in are erased. Runs you started stay in their workspaces, under
+          “Deleted person”.
+        </p>
+        <Button onClick={() => setOpen(true)}>Delete account</Button>
+      </section>
+    );
+  }
+  return (
+    <section>
+      <AccountForm
+        heading="h2"
+        title="Delete your account"
+        action="Delete for good"
+        inputs={[
+          {
+            name: 'password',
+            label: 'Your password',
+            type: 'password',
+            autoComplete: 'current-password',
+            hint: 'Nobody can undo this.',
+          },
+        ]}
+        submit={async ({ password }) => {
+          await api('DELETE', '/account', { password });
+          cache.clear();
+          router.replace('/sign-in');
+        }}
+      >
+        <Button onClick={() => setOpen(false)}>Cancel</Button>
+      </AccountForm>
+    </section>
   );
 }
 

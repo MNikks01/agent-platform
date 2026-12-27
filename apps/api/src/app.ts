@@ -94,7 +94,7 @@ export async function buildApp({
     registerAuthRoutes(routes, auth, config, redis);
     await routes.register(
       async (v1) => {
-        await v1.register(accountRoutes(db));
+        await v1.register(accountRoutes(db, auth, config));
         await v1.register(workspaceRoutes(db));
         await v1.register(memberRoutes(db));
         await v1.register(invitationRoutes(db, config));

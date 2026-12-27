@@ -639,3 +639,34 @@ test('a person protects their account with an app, signs in with it and signs a 
   await expect(elsewhere).toHaveURL(/\/w\//);
   await other.close();
 });
+
+test('an owner deletes a workspace, then their account', async ({ page }) => {
+  const email = await signUp(page, 'Vera');
+  await signIn(page, email);
+  await newWorkspace(page, 'Short-lived');
+  await page.getByRole('link', { name: 'Your account' }).click();
+  await page.getByRole('button', { name: 'Delete account' }).click();
+  await page.getByLabel('Your password').fill(PASSWORD);
+  await page.getByRole('button', { name: 'Delete for good' }).click();
+  await expect(page.getByText('You own a workspace')).toBeVisible();
+
+  await page.getByRole('link', { name: 'Back to your workspace' }).click();
+  await page.getByRole('link', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Delete workspace' }).click();
+  await page.getByLabel('Type the name').fill('Another');
+  await page.getByRole('button', { name: 'Delete for good' }).click();
+  await expect(page.getByText('That is not the name')).toBeVisible();
+  await inspect(page, 'delete-workspace');
+  await page.getByLabel('Type the name').fill('Short-lived');
+  await page.getByRole('button', { name: 'Delete for good' }).click();
+  await expect(page).toHaveURL(/\/workspaces\/new/);
+
+  await page.goto('/account');
+  await page.getByRole('button', { name: 'Delete account' }).click();
+  await inspect(page, 'delete-account');
+  await page.getByLabel('Your password').fill(PASSWORD);
+  await page.getByRole('button', { name: 'Delete for good' }).click();
+  await expect(page).toHaveURL(/sign-in/);
+  await signIn(page, email);
+  await expect(page.getByText('Invalid email or password')).toBeVisible();
+});

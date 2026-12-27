@@ -154,7 +154,7 @@ to, without a workspace context. That is how the workspace list and the access c
 
 Recovery is the third opening: stuck runs must be found in every workspace. The function
 `due_executions` runs with its owner's rights and returns three identifiers per run, nothing else. The
-worker then handles each run inside that run's own context.
+worker then handles each run inside that run's own context. `delete_workspace` also runs with its owner's rights.
 
 `user`, `session`, `account`, `verification` and `two_factor` have no policies, because a person exists outside any
 workspace. Only the auth module and the member list read them.
@@ -167,7 +167,9 @@ A test inspects the database catalogue and fails if any table with a `workspace_
   the exception: the API picks a random one first, because the insert policy needs it.
 - **Indexes:** one per real query. Tenant tables lead with `workspace_id`.
 - **JSONB:** only for payloads whose shape depends on another column.
-- **Deletion:** no soft deletes. Audit rows cannot be changed or removed by the application.
+- **Deletion:** no soft deletes. The application cannot change or remove audit rows or runs one by one.
+  `delete_workspace` removes a whole workspace, checks by itself that an owner asks, and refuses while runs
+  are active. Deleting an account empties its `user` row and keeps it, because runs refer to it.
 - **Size:** each tool caps its output, and a run caps its state. Larger artefacts go to object storage
   once an agent needs them (Phase 3).
 

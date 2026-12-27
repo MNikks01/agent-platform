@@ -31,6 +31,7 @@ treated as input from an unknown person.
 | Finding registered emails                                | Same answer for new and existing addresses; mail is not awaited                                                                                |
 | Cross-site requests                                      | SameSite cookies, JSON bodies only, one allowed origin, origin checks on auth routes                                                           |
 | Redirecting reset links elsewhere                        | Only the configured web origin is accepted                                                                                                     |
+| Deleting by mistake or by a stolen session               | Accounts need the password, workspaces an owner who types the name; the database checks the owner itself                                       |
 | Stolen password                                          | Optional second factor (authenticator app); wrong codes lock it for 15 minutes across sign-ins; secret and recovery codes are encrypted        |
 | Session tokens reaching page scripts                     | The endpoints of the auth library that return them are closed; devices are listed without them                                                 |
 | Password guesses spread over many addresses              | Ten attempts per account in 15 minutes, counted before the password is checked                                                                 |
@@ -94,7 +95,8 @@ treated as input from an unknown person.
 | The page fetcher does not read robots.txt                        | Some site owners may object                                                                                                 | Decide before public launch                                                                              |
 | The second factor is optional                                    | A stolen password is enough for accounts without it                                                                         | Let a workspace require it before any agent may act on production                                        |
 | Whoever loses both phone and recovery codes is locked out        | Only an operator can turn the second factor off                                                                             | Accepted: a reset by mail would undo the protection                                                      |
-| No account or workspace deletion                                 | Erasure requests need an operator                                                                                           | Step 5c                                                                                                  |
+| Deleting an account keeps traces                                 | An address someone was invited under stays in that workspace's invitations and audit log until the workspace is deleted     | Accepted: the audit log must not be rewritten                                                            |
+| A deleted workspace takes its audit log with it                  | Only a log line says who deleted it                                                                                         | Ship audit entries to write-once storage in Phase 6                                                      |
 
 ## Agent threats
 

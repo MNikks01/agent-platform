@@ -1,15 +1,20 @@
-import { accountDetail, AppError, dataOf } from '@platform/contracts';
-import { schema, type Database } from '@platform/database';
+import { accountDeletion, accountDetail, AppError, dataOf } from '@platform/contracts';
+import { schema, withContext, type Database } from '@platform/database';
+import { isAPIError } from 'better-auth/api';
+import { fromNodeHeaders } from 'better-auth/node';
 import { and, desc, eq, gt, ne } from 'drizzle-orm';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { actorOf } from '../common/access.ts';
+import type { Config } from '../config.ts';
+import { recordAudit } from './audit.ts';
+import type { Auth } from './auth.ts';
 
-const { session, user } = schema;
+const { account, emailOutbox, session, twoFactor, user, verification, workspaceMember } = schema;
 
 /** The caller's own account. Identity tables have no row-level security, so every query names them. */
 export const accountRoutes =
-  (db: Database): FastifyPluginAsyncZod =>
+  (db: Database, auth: Auth, config: Config): FastifyPluginAsyncZod =>
   async (app) => {
     app.get(
       '/account',
@@ -42,6 +47,82 @@ export const accountRoutes =
             })),
           },
         };
+      },
+    );
+
+    app.delete(
+      '/account',
+      {
+        config: {
+          access: 'session',
+          rateLimit: { max: config.AUTH_RATE_LIMIT_PER_MINUTE },
+        },
+        schema: {
+          tags: ['Account'],
+          description:
+            'Deletes the account. Runs and audit entries stay in their workspaces, under "Deleted person".',
+          body: accountDeletion,
+          response: { 204: z.null() },
+        },
+      },
+      async (request, reply) => {
+        const { userId, email } = actorOf(request);
+        try {
+          await auth.api.verifyPassword({
+            body: request.body,
+            headers: fromNodeHeaders(request.headers),
+          });
+        } catch (error) {
+          if (!isAPIError(error)) throw error;
+          throw new AppError('FORBIDDEN', 'That is not your password');
+        }
+        const memberships = await withContext(db, { userId }, (tx) =>
+          tx.select().from(workspaceMember).where(eq(workspaceMember.userId, userId)),
+        );
+        if (memberships.some(({ role }) => role === 'OWNER')) {
+          throw new AppError(
+            'CONFLICT',
+            'You own a workspace. Delete it or hand it to someone else first',
+          );
+        }
+        // One transaction for each workspace, since each has its own context. After a failure in
+        // between, asking again carries on.
+        for (const { workspaceId, role } of memberships) {
+          await withContext(db, { userId, workspaceId }, async (tx) => {
+            const isMine = and(
+              eq(workspaceMember.workspaceId, workspaceId),
+              eq(workspaceMember.userId, userId),
+              ne(workspaceMember.role, 'OWNER'),
+            );
+            const left = await tx.delete(workspaceMember).where(isMine).returning();
+            if (!left.length) throw new AppError('CONFLICT', 'Your role just changed. Try again');
+            await recordAudit(tx, request, {
+              workspaceId,
+              action: 'member.removed',
+              target: ['user', userId],
+              metadata: { role },
+            });
+          });
+        }
+        await db.transaction(async (tx) => {
+          await tx.delete(session).where(eq(session.userId, userId));
+          await tx.delete(account).where(eq(account.userId, userId));
+          await tx.delete(twoFactor).where(eq(twoFactor.userId, userId));
+          await tx.delete(verification).where(eq(verification.value, userId));
+          await tx.delete(emailOutbox).where(eq(emailOutbox.recipient, email));
+          // The row stays, because runs and audit entries refer to it. Nothing in it names anyone.
+          await tx
+            .update(user)
+            .set({
+              name: 'Deleted person',
+              email: `${userId}@deleted.invalid`,
+              emailVerified: false,
+              image: null,
+              twoFactorEnabled: false,
+            })
+            .where(eq(user.id, userId));
+        });
+        return reply.status(204).send(null);
       },
     );
 
