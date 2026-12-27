@@ -7,6 +7,7 @@ import type {
   SecurityReport,
 } from '@platform/contracts';
 import { expect } from '@playwright/test';
+import { codeFor } from '../../api/tests/totp.ts';
 import {
   showInstead,
   inspect,
@@ -586,4 +587,55 @@ test('every section can be reached with the keyboard alone', async ({ page }) =>
   }
   await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', { name: 'Members' })).toBeVisible();
+});
+
+test('a person protects their account with an app, signs in with it and signs a device out', async ({
+  page,
+  browser,
+}) => {
+  const email = await signUp(page, 'Tove');
+  await signIn(page, email);
+  await newWorkspace(page);
+  const other = await browser.newContext();
+  const elsewhere = await other.newPage();
+  await elsewhere.goto('/sign-in');
+  await signIn(elsewhere, email);
+  await expect(elsewhere).not.toHaveURL(/sign-in/);
+
+  await page.getByRole('link', { name: 'Your account' }).click();
+  await expect(page.getByRole('heading', { name: 'Your account' })).toBeVisible();
+  await expect(page.getByRole('listitem')).toHaveCount(2);
+  await inspect(page, 'account');
+  await page.getByRole('button', { name: /^Sign out .*, signed in/ }).click();
+  await expect(page.getByRole('status')).toContainText('is signed out');
+  await expect(page.getByRole('listitem')).toHaveCount(1);
+  await elsewhere.goto('/');
+  await expect(elsewhere).toHaveURL(/sign-in/);
+
+  await page.getByRole('button', { name: 'Turn on' }).click();
+  await page.getByLabel('Your password').fill(PASSWORD);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByRole('img', { name: /QR code/ })).toBeVisible();
+  await inspect(page, 'account-qr');
+  const key = await page.locator('code').innerText();
+  const link = `otpauth://totp/x?secret=${key}`;
+  await page.getByRole('textbox', { name: 'Code' }).fill(codeFor(link));
+  await page.getByRole('button', { name: 'Turn on' }).click();
+  await expect(page.getByRole('heading', { name: 'Save your recovery codes' })).toBeVisible();
+  const recovery = await page.getByRole('listitem').first().innerText();
+  await inspect(page, 'account-codes');
+  await page.getByRole('button', { name: 'I have saved them' }).click();
+  await expect(page.getByText('On. Signing in needs')).toBeVisible();
+
+  await signIn(elsewhere, email);
+  await expect(elsewhere.getByRole('heading', { name: 'Enter your code' })).toBeVisible();
+  await inspect(elsewhere, 'sign-in-code');
+  await elsewhere.getByRole('textbox', { name: 'Code' }).fill('000000');
+  await elsewhere.getByRole('button', { name: 'Continue' }).click();
+  await expect(elsewhere.getByRole('main').getByRole('alert')).toBeVisible();
+  await elsewhere.getByRole('button', { name: 'Use a recovery code instead' }).click();
+  await elsewhere.getByLabel('Recovery code').fill(recovery);
+  await elsewhere.getByRole('button', { name: 'Continue' }).click();
+  await expect(elsewhere).toHaveURL(/\/w\//);
+  await other.close();
 });

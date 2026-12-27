@@ -2,6 +2,7 @@ import { queueEmail, schema, type Database } from '@platform/database';
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { fromNodeHeaders } from 'better-auth/node';
+import { twoFactor } from 'better-auth/plugins/two-factor';
 import type { FastifyBaseLogger, FastifyInstance } from 'fastify';
 import type { Redis } from 'ioredis';
 import { createHash } from 'node:crypto';
@@ -45,6 +46,17 @@ export function createAuth(config: Config, db: Database, log: FastifyBaseLogger)
     // The Fastify limiter covers these routes with one shared Redis-backed policy.
     rateLimit: { enabled: false },
     telemetry: { enabled: false },
+    // Locks for 15 minutes after ten wrong codes, by itself.
+    plugins: [twoFactor()],
+    // They hand session tokens or the shared secret to the browser. `/account` replaces them.
+    disabledPaths: [
+      '/get-session',
+      '/list-sessions',
+      '/revoke-session',
+      '/revoke-sessions',
+      '/revoke-other-sessions',
+      '/two-factor/get-totp-uri',
+    ],
     advanced: {
       // Explicit, because Better Auth turns both checks off by itself when NODE_ENV is "test".
       disableOriginCheck: false,

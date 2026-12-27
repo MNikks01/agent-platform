@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { dollars, duration, safePath } from './format.ts';
+import { deviceName, dollars, duration, safePath } from './format.ts';
 
 it.each([
   ['/w/1/runs?x=1', '/w/1/runs?x=1'],
@@ -25,4 +25,16 @@ it('writes durations and costs people can read', () => {
     '$0.0012',
     '$1.50',
   ]);
+});
+
+it('names a browser and its system, and admits what it does not know', () => {
+  const chrome =
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/141.0 Safari/537.36';
+  expect(deviceName(chrome)).toBe('Chrome on macOS');
+  expect(deviceName(`${chrome} Edg/141.0`)).toBe('Edge on macOS');
+  expect(
+    deviceName('Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) Version/19.0 Safari/604.1'),
+  ).toBe('Safari on iOS');
+  expect(deviceName('curl/8.0')).toBeNull();
+  expect(deviceName(null)).toBeNull();
 });

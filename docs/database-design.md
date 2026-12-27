@@ -156,7 +156,7 @@ Recovery is the third opening: stuck runs must be found in every workspace. The 
 `due_executions` runs with its owner's rights and returns three identifiers per run, nothing else. The
 worker then handles each run inside that run's own context.
 
-`user`, `session`, `account` and `verification` have no policies, because a person exists outside any
+`user`, `session`, `account`, `verification` and `two_factor` have no policies, because a person exists outside any
 workspace. Only the auth module and the member list read them.
 
 A test inspects the database catalogue and fails if any table with a `workspace_id` lacks a policy.

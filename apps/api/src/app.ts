@@ -17,6 +17,7 @@ import { randomUUID } from 'node:crypto';
 import { registerAccessControl } from './common/access.ts';
 import { registerErrorHandling } from './common/errors.ts';
 import type { Config } from './config.ts';
+import { accountRoutes } from './modules/account.ts';
 import { approvalRoutes } from './modules/approvals.ts';
 import { auditRoutes } from './modules/audit.ts';
 import { createAuth, registerAuthRoutes } from './modules/auth.ts';
@@ -93,6 +94,7 @@ export async function buildApp({
     registerAuthRoutes(routes, auth, config, redis);
     await routes.register(
       async (v1) => {
+        await v1.register(accountRoutes(db));
         await v1.register(workspaceRoutes(db));
         await v1.register(memberRoutes(db));
         await v1.register(invitationRoutes(db, config));

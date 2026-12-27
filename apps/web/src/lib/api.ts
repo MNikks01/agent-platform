@@ -1,4 +1,5 @@
 import type {
+  accountDetail,
   agentSummary,
   approval,
   auditEntry,
@@ -13,6 +14,7 @@ import type {
 } from '@platform/contracts';
 import type { z } from 'zod';
 
+export type Account = z.infer<typeof accountDetail>;
 export type Agent = z.infer<typeof agentSummary>;
 export type Approval = z.infer<typeof approval>;
 export type AuditEntry = z.infer<typeof auditEntry>;

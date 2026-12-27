@@ -2,7 +2,8 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { AccountForm, EMAIL } from '../../../components/account-form.tsx';
+import { useState } from 'react';
+import { AccountForm, CODE, EMAIL } from '../../../components/account-form.tsx';
 import { Button, Failure } from '../../../components/ui.tsx';
 import { api, ApiError } from '../../../lib/api.ts';
 import { safePath } from '../../../lib/format.ts';
@@ -12,6 +13,41 @@ export default function SignIn() {
   const router = useRouter();
   const cache = useQueryClient();
   const next = safePath(params.get('next'));
+  const [step, setStep] = useState<'password' | 'app' | 'recovery'>('password');
+  const enter = () => {
+    cache.clear();
+    router.replace(next);
+  };
+  if (step !== 'password') {
+    const usesApp = step === 'app';
+    return (
+      <AccountForm
+        key={step}
+        title={usesApp ? 'Enter your code' : 'Use a recovery code'}
+        action="Continue"
+        inputs={[
+          usesApp
+            ? CODE
+            : {
+                name: 'code',
+                label: 'Recovery code',
+                type: 'text',
+                autoComplete: 'off',
+                hint: 'Each code works once.',
+              },
+        ]}
+        submit={async ({ code }) => {
+          const path = usesApp ? 'verify-totp' : 'verify-backup-code';
+          await api('POST', `/auth/two-factor/${path}`, { code: code!.trim() });
+          enter();
+        }}
+      >
+        <Button onClick={() => setStep(usesApp ? 'recovery' : 'app')}>
+          {usesApp ? 'Use a recovery code instead' : 'Use your authenticator app instead'}
+        </Button>
+      </AccountForm>
+    );
+  }
   return (
     <>
       {params.has('verified') && !params.has('error') && (
@@ -37,9 +73,13 @@ export default function SignIn() {
           },
         ]}
         submit={async (values) => {
-          await api('POST', '/auth/sign-in/email', values);
-          cache.clear();
-          router.replace(next);
+          const answer = await api<{ twoFactorRedirect?: boolean }>(
+            'POST',
+            '/auth/sign-in/email',
+            values,
+          );
+          if (answer.twoFactorRedirect) setStep('app');
+          else enter();
         }}
         explain={(error, { email }) =>
           error instanceof ApiError && error.code === 'EMAIL_NOT_VERIFIED' ? (
