@@ -10,6 +10,9 @@ allowBuilds:
   esbuild: false
   msgpackr-extract: false
   ssh2: false
+# pdfjs-dist draws pages with it. We only read text.
+ignoredOptionalDependencies:
+  - '@napi-rs/canvas'
 # drizzle-kit pulls in an old esbuild with a dev-server advisory (GHSA-67mh-4wv8-2f99).
 overrides:
   '@esbuild-kit/core-utils>esbuild': ^0.25.0

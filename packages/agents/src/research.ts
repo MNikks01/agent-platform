@@ -79,7 +79,7 @@ const researchTools = ({ search, readPage }: ResearchAdapters) => ({
   read: defineTool({
     name: 'web.read',
     version: '1',
-    description: 'Reads the text of one public web page.',
+    description: 'Reads the text of one public web page or PDF.',
     input: z.object({ url: z.url({ protocol: /^https?$/ }).max(2_000) }),
     output: z.object({
       url: z.string(),
@@ -294,17 +294,17 @@ export function createResearchAgent(adapters: ResearchAdapters) {
 
   return defineAgent({
     id: 'deep-research',
-    version: '1',
+    version: '2',
     name: 'Deep Research',
     description:
-      'Answers a question from public web pages. Every statement links to a quotation that was checked against its page.',
+      'Answers a question from public web pages and PDFs. Every statement links to a quotation that was checked against its page.',
     isFor: [
-      'Questions that public web pages can answer',
+      'Questions that public web pages and PDFs can answer',
       'Comparing what independent sources say, and showing where they disagree',
       'Saying what could not be found or verified',
     ],
     isNotFor: [
-      'PDFs, pages behind a login, and pages that need scripts to show their text',
+      'Scanned PDFs, pages behind a login, and pages that need scripts to show their text',
       'Telling how old a source is',
       'Decisions. It gives evidence, people decide',
     ],
