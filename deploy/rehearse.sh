@@ -55,7 +55,12 @@ platform init "$APP" "$API" "$recipient" 2>/dev/null && bad 'init replaced the s
 sed -i.bak -e 's|^IMAGES=.*|IMAGES=rehearsal|' -e 's|^SMTP_URL=.*|SMTP_URL=smtp://mail:1025|' "$work/.env"
 
 # Caddy makes its authority at the first start, and curl has to trust it before the first check.
-VERSION=v1 docker compose --env-file "$work/.env" -f "$work/compose.yml" up --detach --no-deps --quiet-pull caddy
+VERSION=v1 docker compose --env-file "$work/.env" -f "$work/compose.yml" up --detach --no-deps --quiet-pull caddy || {
+  # On GitHub's machines port 443 is taken now and then. Say by whom.
+  sudo -n ss -tulpn 'sport = :80 or sport = :443' >&2 || true
+  docker ps --all --format '{{.Names}} {{.Status}} {{.Ports}}' >&2
+  bad 'Caddy did not start'
+}
 docker run --detach --name "$PROJECT-mail" --network "${PROJECT}_app" --network-alias mail \
   --publish 127.0.0.1:8026:8025 \
   axllent/mailpit@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721 >/dev/null
