@@ -3,6 +3,7 @@ import { guardedRequest, isPublicAddress, readBody } from '@platform/integration
 
 const MAX_REDIRECTS = 5;
 const MAX_BYTES = 3_000_000;
+const MAX_PDF_BYTES = 15_000_000;
 
 export interface FetchPublicOptions {
   signal: AbortSignal;
@@ -23,7 +24,7 @@ export async function fetchPublic(
 ): Promise<{ url: string; contentType: string; body: Buffer }> {
   const headers = {
     'user-agent': 'AgentPlatformResearch/1.0',
-    accept: 'text/html,application/xhtml+xml,text/plain;q=0.9',
+    accept: 'text/html,application/xhtml+xml,application/pdf;q=0.9,text/plain;q=0.9',
   };
   let url = new URL(address);
   for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects++) {
@@ -41,8 +42,10 @@ export async function fetchPublic(
       response.destroy();
       throw new ToolError('PAGE_FAILED', `the site answered with status ${status}`);
     }
-    const body = await readBody(response, MAX_BYTES);
-    return { url: url.href, contentType: response.headers['content-type'] ?? '', body };
+    const contentType = response.headers['content-type'] ?? '';
+    const isPdf = /^\s*application\/pdf\b/i.test(contentType);
+    const body = await readBody(response, isPdf ? MAX_PDF_BYTES : MAX_BYTES);
+    return { url: url.href, contentType, body };
   }
   throw new ToolError('PAGE_FAILED', 'the site redirects too often');
 }

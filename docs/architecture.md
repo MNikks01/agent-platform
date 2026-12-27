@@ -184,8 +184,12 @@ Decided in code:
 - Only addresses from the search service are opened, never one found in a page, and the model gets no
   tools.
 
-Whether a quotation *supports* its statement is the model's judgement. PDFs, pages that need scripts,
-and pages behind a login are listed as unread.
+Whether a quotation *supports* its statement is the model's judgement. Scanned PDFs, pages that need
+scripts, and pages behind a login are listed as unread.
+
+**PDFs** are read by PDF.js in a process of its own (`apps/worker/src/web/read-pdf.ts`), up to 15 MB and
+100 pages. Words divided at the end of a line are joined, so a quotation can lack a hyphen that the paper has.
+Tables lose their columns.
 
 The first adapter is Tavily, because one key covers it and it has a free allowance. Another service is
 one function with the same shape as `apps/worker/src/web/search.ts`.
