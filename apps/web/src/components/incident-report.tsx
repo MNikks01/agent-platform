@@ -1,14 +1,22 @@
 'use client';
 import type { IncidentEvidence, IncidentReport as Report } from '@platform/contracts';
+import { useMutation } from '@tanstack/react-query';
+import Link from 'next/link';
+import { useParams, useRouter } from 'next/navigation';
 import { useState } from 'react';
+import { api, type Execution } from '../lib/api.ts';
 import { measured, postmortem, sortEvidence } from '../lib/evidence.ts';
 import { timeOf, when } from '../lib/format.ts';
-import { Bullets, Button, Json } from './ui.tsx';
+import { useCan } from '../lib/queries.ts';
+import { Bullets, Button, Failure, Json } from './ui.tsx';
 
 const OUTCOME: Record<Report['outcome'], string> = {
   likely_cause: 'There is a well supported cause. A person still has to confirm it.',
   no_clear_cause: 'Something changed, but the evidence does not settle why.',
   nothing_unusual: 'Nothing unusual was found.',
+  recovered: 'The measurements are back to what they were before the incident.',
+  not_recovered: 'It is not over yet.',
+  unclear: 'It is not clear whether it is over.',
 };
 
 interface Period {
@@ -19,6 +27,11 @@ interface Period {
 
 /** Causes first, then everything measured, on one time axis so that the order of events shows. */
 export function IncidentReport({ report }: { report: Report }) {
+  if (report.check) return <Recheck report={report} check={report.check} />;
+  return <Investigation report={report} />;
+}
+
+function Investigation({ report }: { report: Report }) {
   const { window, causes, unknowns, followUps } = report;
   const { changed, normal } = sortEvidence(report.evidence);
   const numbers = new Map([...changed, ...normal].map(({ id }, index) => [id, index + 1]));
@@ -54,7 +67,10 @@ export function IncidentReport({ report }: { report: Report }) {
           Examined {when(window.from)} to {when(window.to)}, compared with the same length of time
           before.
         </p>
-        <Button onClick={() => download(report)}>Download postmortem draft</Button>
+        <div className="flex flex-wrap gap-3">
+          <Button onClick={() => download(report)}>Download postmortem draft</Button>
+          <CheckAgain report={report} />
+        </div>
       </div>
 
       {causes.length > 0 && (
@@ -99,6 +115,83 @@ export function IncidentReport({ report }: { report: Report }) {
       )}
       <Bullets title="Not known" items={unknowns} />
       <Bullets title="Follow-up work" items={followUps} />
+    </div>
+  );
+}
+
+/** Starts a run that measures the same things again. */
+function CheckAgain({ report }: { report: Report }) {
+  const { workspaceId, executionId } = useParams<{ workspaceId: string; executionId: string }>();
+  const router = useRouter();
+  const canRun = useCan('execution:run');
+  const start = useMutation({
+    mutationFn: () =>
+      api<{ data: Execution }>('POST', `/workspaces/${workspaceId}/executions`, {
+        agentId: 'incident-response',
+        input: {
+          description: `Is it over? ${report.description}`.slice(0, 4_000),
+          earlierRun: executionId,
+        },
+      }),
+    onSuccess: ({ data }) => router.push(`/w/${workspaceId}/runs/${data.id}`),
+  });
+  const canRepeat = report.evidence.some(
+    ({ kind, state, repeat }) => kind !== 'change' && state !== 'normal' && repeat,
+  );
+  if (!canRun || !canRepeat) return null;
+  return (
+    <>
+      <Button onClick={() => start.mutate()} disabled={start.isPending}>
+        Check whether it is over
+      </Button>
+      <Failure error={start.error} />
+    </>
+  );
+}
+
+const VERDICT = {
+  still: ['Not back', 'text-bad'],
+  unknown: ['Not measured', 'text-wait'],
+  back: ['Back to normal', 'text-good'],
+} as const;
+
+function Recheck({ report, check }: { report: Report; check: NonNullable<Report['check']> }) {
+  const { workspaceId } = useParams<{ workspaceId: string }>();
+  const order = Object.keys(VERDICT);
+  const signals = check.signals.toSorted(
+    (a, b) => order.indexOf(a.verdict) - order.indexOf(b.verdict),
+  );
+  const { window } = report;
+  return (
+    <div className="space-y-10">
+      <div className="max-w-prose space-y-3">
+        <p className="text-lg font-semibold">{OUTCOME[report.outcome]}</p>
+        <p>{report.summary}</p>
+        <p className="text-sm text-soft">
+          Measured {when(window.from)} to {when(window.to)}, compared with{' '}
+          {when(window.baselineFrom)} to {when(window.baselineTo)}. No model took part.{' '}
+          <Link href={`/w/${workspaceId}/runs/${check.of}`}>The earlier report</Link>
+        </p>
+      </div>
+      <section>
+        <h3 className="mb-4">What had changed</h3>
+        <ul className="divide-y divide-line border-y border-line">
+          {signals.map((signal, index) => (
+            <li key={index} className={`${ROW} py-4`}>
+              <div className="min-w-0">
+                <p className="font-semibold break-words">{signal.title}</p>
+                <p className="text-sm break-words text-soft">Then: {signal.was}</p>
+              </div>
+              <p>
+                <span className={`font-semibold ${VERDICT[signal.verdict][1]}`}>
+                  {VERDICT[signal.verdict][0]}.
+                </span>{' '}
+                {signal.text}
+              </p>
+            </li>
+          ))}
+        </ul>
+      </section>
     </div>
   );
 }

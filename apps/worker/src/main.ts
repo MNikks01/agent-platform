@@ -2,6 +2,7 @@ import { createAgents } from '@platform/agents';
 import { createDatabase, withContext } from '@platform/database';
 import {
   createAuditSource,
+  createReportSource,
   createCluster,
   createMonitoring,
   createSecretBox,
@@ -44,6 +45,7 @@ const agents = createAgents({
   readPage: createPageReader(),
   advisories: createOsvAdvisories(),
   audit: createAuditSource(database.db),
+  reports: createReportSource(database.db),
   monitoring: createMonitoring(systems),
   cluster: createCluster(systems),
   ...(config.TAVILY_API_KEY && { search: createTavilySearch(config.TAVILY_API_KEY) }),

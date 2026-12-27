@@ -24,6 +24,13 @@ export const incidentEvidence = z.object({
   points: z.array(z.tuple([z.number(), z.number()])),
   /** A log line of this kind, with secrets removed. */
   sample: z.string().nullable(),
+  /** The query in parts, so that a later run can ask the same again. Absent in older reports. */
+  repeat: z
+    .object({
+      query: z.record(z.string(), z.unknown()),
+      labels: z.record(z.string(), z.string()),
+    })
+    .optional(),
 });
 export type IncidentEvidence = z.output<typeof incidentEvidence>;
 
@@ -41,7 +48,15 @@ export const incidentCause = z.object({
 export const incidentReport = z.object({
   description: z.string(),
   window: z.object({ from: time, to: time, baselineFrom: time, baselineTo: time }),
-  outcome: z.enum(['likely_cause', 'no_clear_cause', 'nothing_unusual']),
+  /** The last three come from checking an earlier run again. */
+  outcome: z.enum([
+    'likely_cause',
+    'no_clear_cause',
+    'nothing_unusual',
+    'recovered',
+    'not_recovered',
+    'unclear',
+  ]),
   summary: z.string(),
   impact: z.string(),
   causes: z.array(incidentCause),
@@ -50,5 +65,21 @@ export const incidentReport = z.object({
   timeline: z.array(z.object({ at: time, text: z.string(), evidence: z.string() })),
   unknowns: z.array(z.string()),
   followUps: z.array(z.string()),
+  /** Only when an earlier run was checked again. */
+  check: z
+    .object({
+      of: z.uuid(),
+      signals: z.array(
+        z.object({
+          title: z.string(),
+          /** What the earlier run found. */
+          was: z.string(),
+          verdict: z.enum(['back', 'still', 'unknown']),
+          /** What was measured now. */
+          text: z.string(),
+        }),
+      ),
+    })
+    .optional(),
 });
 export type IncidentReport = z.output<typeof incidentReport>;

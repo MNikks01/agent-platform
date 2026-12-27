@@ -5,12 +5,13 @@ import type { IncidentEvidence, IncidentReport } from '@platform/contracts';
 import { withContext } from '@platform/database';
 import {
   createMonitoring,
+  createReportSource,
   createSecretBox,
   loadConnections,
   parseNetworks,
   saveConnection,
 } from '@platform/integrations';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { startRuntime, type Runtime } from './harness.ts';
 
@@ -39,6 +40,7 @@ const agent = () =>
         withContext(r.db, context, (tx) => loadConnections(tx, box, context.workspaceId)),
       isInternal: parseNetworks('127.0.0.0/8'),
     }),
+    createReportSource(r.db),
   );
 const metric = (name: string, measure: string, by: string[]) => ({
   metric: name,
@@ -124,6 +126,20 @@ it('finds planted changes in real systems, and does not blame a release that cam
   expect(calls.every(({ status }) => status === 'SUCCEEDED')).toBe(true);
   // What is stored and shown never holds the address or sign-in details of the systems.
   expect(JSON.stringify([calls, run])).not.toContain(new URL(systems.prometheus).host);
+
+  // The trouble was never fixed in these systems, so checking again must not call it over.
+  const again = await r.start(agent(), { description: 'Is it over?', earlierRun: id });
+  const second = await r.waitFor(again, 'COMPLETED');
+  const checked = second.run.output as IncidentReport;
+  expect(second.run.tokensUsed).toBe(0);
+  expect(checked.outcome).toBe('not_recovered');
+  const failing = checked.check!.signals.find(({ title }) => title.includes('status=500'));
+  expect(failing).toMatchObject({ verdict: 'still' });
+
+  // Another workspace learns nothing about this run, not even that it exists.
+  const context = { workspaceId: randomUUID(), userId: r.owner.userId };
+  const signal = AbortSignal.timeout(5_000);
+  await expect(createReportSource(r.db)(id, { ...context, signal })).rejects.toThrow('no finished');
   await worker.stop();
 });
 
@@ -133,6 +149,7 @@ it('stops with a clear reason when the workspace has connected nothing', async (
       connections: () => Promise.resolve({}),
       isInternal: parseNetworks(''),
     }),
+    createReportSource(r.db),
   );
   const worker = r.worker([unconnected]);
   const id = await r.start(unconnected, { description: 'Something is broken' });

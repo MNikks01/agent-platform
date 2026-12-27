@@ -10,7 +10,7 @@ import {
   type Snapshot,
 } from './cluster.ts';
 import { explain } from './explain.ts';
-import type { MonitoringContext } from './incident.ts';
+import type { MonitoringContext } from './monitoring.ts';
 import { withoutSecrets } from './signals.ts';
 import { reviewPlan, withoutValues } from './terraform-plan.ts';
 

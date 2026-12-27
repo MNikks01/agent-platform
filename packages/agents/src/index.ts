@@ -3,7 +3,9 @@ import { diagnosticAgent } from './diagnostic.ts';
 import { createDevopsAgent, type Cluster } from './devops.ts';
 import type { Advisories } from './advisories.ts';
 import { createEngineeringAgent } from './engineering.ts';
-import { createIncidentAgent, type Monitoring } from './incident.ts';
+import { createIncidentAgent } from './incident.ts';
+import type { Monitoring } from './monitoring.ts';
+import type { Reports } from './recheck.ts';
 import { createSecurityAgent, type AuditSource } from './security.ts';
 import type { SandboxAdapter } from './repository.ts';
 import { createResearchAgent, type ResearchAdapters } from './research.ts';
@@ -37,6 +39,9 @@ const monitoringNotConfigured: Monitoring = {
   logLines: noMonitoring,
 };
 
+const reportsNotConfigured: Reports = () =>
+  Promise.reject(new ToolError('NOT_CONFIGURED', 'Earlier reports cannot be read here'));
+
 const auditNotConfigured: AuditSource = () =>
   Promise.reject(new ToolError('NOT_CONFIGURED', 'No audit log is set up here'));
 
@@ -53,6 +58,7 @@ export const createAgents = ({
   advisories = advisoriesNotConfigured,
   monitoring = monitoringNotConfigured,
   audit = auditNotConfigured,
+  reports = reportsNotConfigured,
   cluster = clusterNotConfigured,
   ...research
 }: Partial<ResearchAdapters> & {
@@ -60,13 +66,14 @@ export const createAgents = ({
   advisories?: Advisories;
   monitoring?: Monitoring;
   audit?: AuditSource;
+  reports?: Reports;
   cluster?: Cluster;
 } = {}) =>
   createRegistry([
     diagnosticAgent,
     createResearchAgent({ ...notConfigured, ...research }),
     createEngineeringAgent(sandbox, advisories),
-    createIncidentAgent(monitoring),
+    createIncidentAgent(monitoring, reports),
     createSecurityAgent({ monitoring, audit }),
     createDevopsAgent(cluster),
   ]);
@@ -83,7 +90,8 @@ export { evaluationResults } from './evaluation-results.ts';
 export type { Page, ResearchAdapters, SearchResult } from './research.ts';
 export type { Advisories } from './advisories.ts';
 export type { SandboxAdapter } from './repository.ts';
-export type { LogQuery, MetricQuery, Monitoring, MonitoringContext, Span } from './incident.ts';
+export type { LogQuery, MetricQuery, Monitoring, MonitoringContext, Span } from './monitoring.ts';
+export type { Reports } from './recheck.ts';
 export type { Cluster } from './devops.ts';
 export type { ClusterKind } from './cluster.ts';
 export type { Point } from './signals.ts';
