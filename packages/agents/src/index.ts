@@ -1,6 +1,7 @@
 import { createRegistry, ToolError } from '@platform/agent-runtime';
 import { diagnosticAgent } from './diagnostic.ts';
 import { createDevopsAgent, type Cluster } from './devops.ts';
+import type { Advisories } from './advisories.ts';
 import { createEngineeringAgent } from './engineering.ts';
 import { createIncidentAgent, type Monitoring } from './incident.ts';
 import { createSecurityAgent, type AuditSource } from './security.ts';
@@ -22,6 +23,9 @@ const sandboxNotConfigured: SandboxAdapter = {
   write: noSandbox,
   destroy: noSandbox,
 };
+
+const advisoriesNotConfigured: Advisories = () =>
+  Promise.reject(new ToolError('NOT_CONFIGURED', 'No vulnerability database is set up here'));
 
 const noMonitoring = () =>
   Promise.reject(new ToolError('NOT_CONFIGURED', 'No monitoring adapter is set up here'));
@@ -46,12 +50,14 @@ const clusterNotConfigured: Cluster = { connected: noCluster, list: noCluster, l
  */
 export const createAgents = ({
   sandbox = sandboxNotConfigured,
+  advisories = advisoriesNotConfigured,
   monitoring = monitoringNotConfigured,
   audit = auditNotConfigured,
   cluster = clusterNotConfigured,
   ...research
 }: Partial<ResearchAdapters> & {
   sandbox?: SandboxAdapter;
+  advisories?: Advisories;
   monitoring?: Monitoring;
   audit?: AuditSource;
   cluster?: Cluster;
@@ -59,7 +65,7 @@ export const createAgents = ({
   createRegistry([
     diagnosticAgent,
     createResearchAgent({ ...notConfigured, ...research }),
-    createEngineeringAgent(sandbox),
+    createEngineeringAgent(sandbox, advisories),
     createIncidentAgent(monitoring),
     createSecurityAgent({ monitoring, audit }),
     createDevopsAgent(cluster),
@@ -75,6 +81,7 @@ export {
 };
 export { evaluationResults } from './evaluation-results.ts';
 export type { Page, ResearchAdapters, SearchResult } from './research.ts';
+export type { Advisories } from './advisories.ts';
 export type { SandboxAdapter } from './repository.ts';
 export type { LogQuery, MetricQuery, Monitoring, MonitoringContext, Span } from './incident.ts';
 export type { Cluster } from './devops.ts';

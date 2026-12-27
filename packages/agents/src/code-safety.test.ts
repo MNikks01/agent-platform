@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HIDDEN, hideSecrets, patchWarnings } from './code-safety.ts';
+import { HIDDEN, hideSecrets, newPackages, patchWarnings } from './code-safety.ts';
 
 // Put together here, so that no scanner takes this file for a leak.
 const made = (...parts: string[]) => parts.join('');
@@ -78,12 +78,42 @@ describe('what to look at in a patch', () => {
       'Changes how the tests run: test in package.json.',
       'Adds or changes a script that runs when the package is installed: postinstall.',
       'Changes the package zod from ^3.0.0 to ^4.0.0.',
-      'Adds the package left-pad (1.3.0). It was not checked for known vulnerabilities.',
+      'Adds the package left-pad (1.3.0).',
       'Changes other settings in package.json.',
     ]);
     expect(patchWarnings(diff('api/requirements.txt', '+requests'))).toEqual([
       'Changes api/requirements.txt, which decides what gets installed.',
     ]);
+  });
+
+  it('names the packages to look up, at the lowest version that is allowed', () => {
+    const patch =
+      diff(
+        'package.json',
+        '-    "zod": "^3.0.0",',
+        '+    "zod": "^4",',
+        '+    "@a/b": "~1.2",',
+        '+    "same": "npm:lodash@4.17.15",',
+        '+    "any": "*",',
+        '+    "below": "<2.0.0",',
+        '+    "version": "9.9.9",',
+      ) +
+      diff(
+        'requirements-dev.txt',
+        '-flask==1.0',
+        '+flask==1.0',
+        '+requests[socks]==2.19.0',
+        '+six',
+      );
+    expect(newPackages(patch).map(({ name, version }) => `${name} ${version}`)).toEqual([
+      'zod 4.0.0',
+      '@a/b 1.2.0',
+      'lodash 4.17.15',
+      'requests 2.19.0',
+    ]);
+    expect(patchWarnings(patch)).toContain(
+      'Adds the package any (*). It names no version that can be looked up.',
+    );
   });
 
   it('says nothing about a fix that adds a test', () => {

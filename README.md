@@ -48,7 +48,7 @@ Open http://localhost:3100, sign up, follow the link in Mailpit, create a worksp
 
 - **Software Engineering** fixes a bug in a public GitHub repository and returns a tested patch. It
   pushes nothing. The report points out removed tests and new packages. It needs a model key and `E2B_API_KEY`; [E2B](https://e2b.dev) has a free plan,
-  but asks some accounts for 5 dollars once. The task and parts of the code are sent to the model provider, without what looks like a secret, and the code runs at E2B.
+  but asks some accounts for 5 dollars once. The task and parts of the code are sent to the model provider, without what looks like a secret, and the code runs at E2B. Names and versions of packages that a patch adds are sent to osv.dev.
 
 - **Incident Response** investigates what went wrong from your Prometheus metrics and Loki logs. It only
   reads. It needs a model key, and an owner or admin connects the two systems under Settings. Your

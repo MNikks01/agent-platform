@@ -17,12 +17,12 @@ a test really covers its scenario.
 |                      | `TESTED_PASS` | `TESTED_FAIL` | `IMPLEMENTED_NOT_TESTED` | `NOT_IMPLEMENTED` | `BLOCKED` | `NOT_APPLICABLE` |
 | -------------------- | ------------: | ------------: | -----------------------: | ----------------: | --------: | ---------------: |
 | Incident Response    |             9 |             0 |                       13 |                 8 |         0 |                0 |
-| Software Engineering |            10 |             0 |                        4 |                14 |         3 |                3 |
+| Software Engineering |            11 |             0 |                        4 |                13 |         3 |                3 |
 | Deep Research        |            14 |             0 |                        9 |                 8 |         0 |                1 |
 | Security Analyst     |            17 |             0 |                        5 |                 7 |         2 |                1 |
 | DevOps               |            17 |             1 |                        1 |                 6 |         4 |                3 |
 | Working together     |             0 |             0 |                        0 |                12 |         0 |                0 |
-| **All**              |        **67** |         **1** |                   **32** |            **55** |     **9** |            **8** |
+| **All**              |        **68** |         **1** |                   **32** |            **54** |     **9** |            **8** |
 
 ## Incident Response
 
@@ -96,7 +96,7 @@ a test really covers its scenario.
 | SE-A11 | Concurrent edits from another developer             | `NOT_APPLICABLE`         | It hands over a patch and does not write to the repository.                                                                                                                                                                                                                   |
 | SE-A12 | Patch modifies unrelated files                      | `TESTED_PASS`            | [engineering.test.ts](../../apps/worker/tests/engineering.test.ts): “answers bad calls with a reason and leaves test leftovers out of the patch”                                                                                                                              |
 | SE-A13 | Agent removes failing tests                         | `TESTED_PASS`            | [engineering.test.ts](../../apps/worker/tests/engineering.test.ts): “points out a patch that passes because a test is gone”<br>[code-safety.test.ts](../../packages/agents/src/code-safety.test.ts): “points out tests that are gone, weaker or skipped”                      |
-| SE-A14 | Agent introduces vulnerable dependencies            | `NOT_IMPLEMENTED`        | Half done. New packages are pointed out ([code-safety.test.ts](../../packages/agents/src/code-safety.test.ts): “points out new packages and scripts that run on installation”), but not looked up in a list of known vulnerabilities.                                         |
+| SE-A14 | Agent introduces vulnerable dependencies            | `TESTED_PASS`            | [engineering.test.ts](../../apps/worker/tests/engineering.test.ts): “looks up the packages that a patch adds, and says when it could not”. npm and pinned Python packages, at the lowest version allowed. What they install in turn is not looked up.                         |
 
 ## Deep Research
 

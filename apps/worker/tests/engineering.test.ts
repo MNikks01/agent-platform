@@ -1,7 +1,13 @@
-import type { LanguageModel, ModelRequest, ModelResponse } from '@platform/agent-runtime';
-import { createAgents, createEngineeringAgent } from '@platform/agents';
+import {
+  ToolError,
+  type LanguageModel,
+  type ModelRequest,
+  type ModelResponse,
+} from '@platform/agent-runtime';
+import { createAgents, createEngineeringAgent, type Advisories } from '@platform/agents';
 import {
   createDockerSandbox,
+  prepareDockerSandbox,
   drive,
   engineeringCases,
   scoreEngineering,
@@ -69,6 +75,13 @@ const withSecret = {
   },
 };
 
+const advisories: Advisories = ({ name }) =>
+  name === 'broken'
+    ? Promise.reject(new ToolError('ADVISORIES_FAILED', 'It did not answer'))
+    : Promise.resolve(
+        name === 'bad' ? [{ id: 'GHSA-1', summary: 'Injection', severity: 'high' }] : [],
+      );
+
 const { adapter, live, disconnected } = createDockerSandbox({
   ...seedRepositories,
   [withSecret.repository]: withSecret.files,
@@ -79,13 +92,15 @@ afterAll(async () => {
 });
 const solve = async (test: (typeof engineeringCases)[number], turns: Call[][]) => {
   const { model, requests } = scripted(turns);
-  const agent = createEngineeringAgent(adapter);
+  const agent = createEngineeringAgent(adapter, advisories);
   const { output } = await drive(agent, inputFor(test), model);
   return { report: output as EngineeringReport, requests };
 };
 /** What the model was told about each of its calls. */
 const answers = (requests: ModelRequest[]) =>
   JSON.stringify(requests.at(-1)!.messages.filter(({ role }) => role === 'tool'));
+
+beforeAll(prepareDockerSandbox, 300_000);
 
 describe('the workflow', { concurrent: true }, () => {
   it('fixes a bug, shows that the test catches it, and passes hidden tests', async () => {
@@ -162,6 +177,21 @@ describe('the workflow', { concurrent: true }, () => {
     });
   });
 
+  it('looks up the packages that a patch adds, and says when it could not', async () => {
+    const manifest = pager!.files['package.json']!;
+    const dependencies =
+      '"dependencies": {\n    "bad": "^1.0.0",\n    "broken": "2.0.0",\n    "good": "3.0.0"\n  },';
+    const content = manifest.replace('"scripts"', `${dependencies}\n  "scripts"`);
+    const { report } = await solve(pager!, [
+      [['write', { path: 'package.json', content }], fix, finish],
+    ]);
+    const warnings = report.warnings!.join('\n');
+    expect(warnings).toContain('bad 1.0.0, the lowest version the patch allows, has 1 known');
+    expect(warnings).toContain('GHSA-1 first (severity high): Injection');
+    expect(warnings).toContain('broken 2.0.0 could not be looked up');
+    expect(warnings).toContain('good 3.0.0, the lowest version the patch allows, has no known');
+  });
+
   it('returns no patch when nothing was changed', async () => {
     const { report } = await solve(sum!, [[['finish', { summary: 'It works.' }]]]);
     expect(report).toMatchObject({ outcome: 'no_change', patch: '' });
@@ -215,7 +245,7 @@ describe('in the real runtime', () => {
   afterAll(() => r.stop());
 
   it('stores each call and the report, and says when no sandbox is set up', async () => {
-    const agent = createEngineeringAgent(adapter);
+    const agent = createEngineeringAgent(adapter, advisories);
     const { model } = scripted([[addTest, fix], [finish]]);
     const worker = r.worker([agent], model);
     const { run, calls } = await r.waitFor(await r.start(agent, inputFor(pager!)), 'COMPLETED');

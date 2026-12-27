@@ -7,7 +7,8 @@ import {
 } from '@platform/agent-runtime';
 import { commandResult, engineeringReport } from '@platform/contracts';
 import { z } from 'zod';
-import { HIDDEN, hideSecrets, isTestFile, patchWarnings } from './code-safety.ts';
+import { advisoryTool, describeAdvisories, type Advisories } from './advisories.ts';
+import { HIDDEN, hideSecrets, isTestFile, newPackages, patchWarnings } from './code-safety.ts';
 import { repositoryTools, repositoryUrl, type SandboxAdapter } from './repository.ts';
 
 /**
@@ -18,6 +19,7 @@ import { repositoryTools, repositoryUrl, type SandboxAdapter } from './repositor
 
 const MAX_TURNS = 40;
 const MAX_ATTEMPTS = 2;
+const MAX_LOOKUPS = 20;
 /** Older tool results are dropped from the conversation above this size. */
 const MAX_CONVERSATION = 300_000;
 
@@ -128,8 +130,9 @@ export function trimConversation(messages: Message[], max = MAX_CONVERSATION): M
   });
 }
 
-export function createEngineeringAgent(sandbox: SandboxAdapter) {
+export function createEngineeringAgent(sandbox: SandboxAdapter, advisories: Advisories) {
   const tools = repositoryTools(sandbox);
+  const check = advisoryTool(advisories);
   /** What the model sees. The sandbox and the test command are filled in by code. */
   const offered: Record<string, { tool: ToolDefinition; input: z.ZodType }> = {
     search: { tool: tools.search, input: tools.search.input.omit({ sandboxId: true }) },
@@ -149,7 +152,7 @@ export function createEngineeringAgent(sandbox: SandboxAdapter) {
 
   return defineAgent({
     id: 'software-engineering',
-    version: '2',
+    version: '3',
     name: 'Software Engineering',
     description:
       'Fixes a bug or makes a small change in a public repository, and returns a patch that was tested in a fresh copy. It does not push anything.',
@@ -166,7 +169,7 @@ export function createEngineeringAgent(sandbox: SandboxAdapter) {
     input,
     state,
     output: engineeringReport,
-    tools: Object.values(tools),
+    tools: [...Object.values(tools), check],
     limits: {
       maxSteps: 2 * MAX_TURNS + 20,
       maxToolCalls: 150,
@@ -406,6 +409,20 @@ export function createEngineeringAgent(sandbox: SandboxAdapter) {
           if (!(error instanceof ToolError)) throw error;
         });
         const { after, patch } = state;
+        const packages = newPackages(patch);
+        const looked = await Promise.all(
+          packages.slice(0, MAX_LOOKUPS).map(async (wanted) => {
+            try {
+              return describeAdvisories(wanted, (await call(check, wanted)).known);
+            } catch (error) {
+              if (!(error instanceof ToolError)) throw error;
+              return `${wanted.name} ${wanted.version} could not be looked up for known vulnerabilities: ${error.message}.`;
+            }
+          }),
+        );
+        if (packages.length > MAX_LOOKUPS) {
+          looked.push(`${packages.length - MAX_LOOKUPS} more packages were not looked up.`);
+        }
         return {
           done: {
             repository: state.input.repository,
@@ -417,7 +434,7 @@ export function createEngineeringAgent(sandbox: SandboxAdapter) {
             before: state.before,
             after,
             reproduced: state.reproduced,
-            warnings: patchWarnings(patch),
+            warnings: [...patchWarnings(patch), ...looked],
             concerns: state.concerns,
           },
         };
