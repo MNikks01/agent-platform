@@ -6,9 +6,13 @@ export const reportSource = z.object({
   id: z.string(),
   url: z.string(),
   title: z.string(),
-  status: z.enum(['read', 'failed']),
+  /** `outside_period`: published before or after the time asked for, so not used. */
+  status: z.enum(['read', 'failed', 'outside_period']),
   /** Why it could not be read. */
   problem: z.string().optional(),
+  /** Days on which the page says it was published. Several contradict each other. */
+  published: z.array(z.iso.date()).optional(),
+  modified: z.iso.date().optional(),
 });
 
 export const reportClaim = z.object({

@@ -1,6 +1,7 @@
 'use client';
 import type { EngineeringReport as Report } from '@platform/contracts';
 import { useState } from 'react';
+import { saveFile } from '../lib/save-file.ts';
 import { Bullets, Button, Json } from './ui.tsx';
 
 const OUTCOME: Record<Report['outcome'], string> = {
@@ -79,14 +80,7 @@ const lineClass = (line: string) =>
 
 function Patch({ patch }: { patch: string }) {
   const [copied, setCopied] = useState<boolean>();
-  const download = () => {
-    const url = URL.createObjectURL(new Blob([patch], { type: 'text/x-patch' }));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'change.patch';
-    link.click();
-    URL.revokeObjectURL(url);
-  };
+  const download = () => saveFile('change.patch', patch, 'text/x-patch');
   return (
     <section>
       <div className="mb-3 flex flex-wrap items-center gap-3">

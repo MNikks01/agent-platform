@@ -35,10 +35,18 @@ export interface Page {
   url: string;
   title: string;
   text: string;
+  /** Days, as the page states them. Several contradict each other. Missing if it states none. */
+  published?: string[] | undefined;
+  modified?: string | undefined;
+}
+/** Days, both included. */
+export interface Period {
+  publishedAfter?: string | undefined;
+  publishedBefore?: string | undefined;
 }
 /** Implemented in the worker. Both throw ToolError with a reason that people can read. */
 export interface ResearchAdapters {
-  search: (query: string, options: { signal: AbortSignal }) => Promise<SearchResult[]>;
+  search: (query: string, options: { signal: AbortSignal } & Period) => Promise<SearchResult[]>;
   readPage: (url: string, options: { signal: AbortSignal }) => Promise<Page>;
 }
 
@@ -52,6 +60,10 @@ const DEPTH = {
 } as const;
 const FOLLOW_UP = { queries: 3, pages: 4 };
 
+const period = {
+  publishedAfter: z.iso.date().optional(),
+  publishedBefore: z.iso.date().optional(),
+};
 const result = z.object({ url: z.string(), title: z.string(), snippet: z.string() });
 
 const researchTools = ({ search, readPage }: ResearchAdapters) => ({
@@ -59,7 +71,7 @@ const researchTools = ({ search, readPage }: ResearchAdapters) => ({
     name: 'web.search',
     version: '1',
     description: 'Searches the public web.',
-    input: z.object({ query: z.string().min(1).max(400) }),
+    input: z.object({ query: z.string().min(1).max(400), ...period }),
     output: z.object({ results: z.array(result) }),
     permission: 'execution:run',
     risk: 'low',
@@ -68,12 +80,14 @@ const researchTools = ({ search, readPage }: ResearchAdapters) => ({
     maxOutputBytes: 200_000,
     maxPerMinute: 60,
     target: ({ query }) => query,
-    execute: async ({ query }, options) => ({
-      results: (await search(query, options)).slice(0, 10).map(({ url, title, snippet }) => ({
-        url,
-        title: title.slice(0, 300),
-        snippet: snippet.slice(0, 1_000),
-      })),
+    execute: async ({ query, ...days }, { signal }) => ({
+      results: (await search(query, { signal, ...days }))
+        .slice(0, 10)
+        .map(({ url, title, snippet }) => ({
+          url,
+          title: title.slice(0, 300),
+          snippet: snippet.slice(0, 1_000),
+        })),
     }),
   }),
   read: defineTool({
@@ -86,6 +100,8 @@ const researchTools = ({ search, readPage }: ResearchAdapters) => ({
       title: z.string(),
       text: z.string(),
       truncated: z.boolean(),
+      published: z.array(z.iso.date()).optional(),
+      modified: z.iso.date().optional(),
     }),
     permission: 'execution:run',
     risk: 'low',
@@ -101,25 +117,39 @@ const researchTools = ({ search, readPage }: ResearchAdapters) => ({
         title: page.title.slice(0, 300),
         text: page.text.slice(0, MAX_PAGE_CHARS),
         truncated: page.text.length > MAX_PAGE_CHARS,
+        published: page.published,
+        modified: page.modified,
       };
     },
   }),
 });
 
-const input = z.object({
-  question: z.string().trim().min(10).max(2_000).meta({
-    title: 'Question',
-    description: 'It is sent to the model provider and the search service.',
-  }),
-  depth: z.enum(['quick', 'thorough']).default('quick').meta({
-    title: 'Depth',
-    description: 'Quick reads up to 4 pages. Thorough reads up to 12, in two rounds.',
-  }),
-  model: z.string().max(100).default('anthropic/claude-sonnet-5-6').meta({ title: 'Model' }),
-});
+const input = z
+  .object({
+    question: z.string().trim().min(10).max(2_000).meta({
+      title: 'Question',
+      description: 'It is sent to the model provider and the search service.',
+    }),
+    depth: z.enum(['quick', 'thorough']).default('quick').meta({
+      title: 'Depth',
+      description: 'Quick reads up to 4 pages. Thorough reads up to 12, in two rounds.',
+    }),
+    publishedAfter: period.publishedAfter.meta({
+      title: 'Published on or after',
+      description:
+        'Leaves out older pages. Pages that do not state a date are used and pointed out.',
+    }),
+    publishedBefore: period.publishedBefore.meta({ title: 'Published on or before' }),
+    model: z.string().max(100).default('anthropic/claude-sonnet-5-6').meta({ title: 'Model' }),
+  })
+  .refine(
+    ({ publishedAfter, publishedBefore }) =>
+      !publishedAfter || !publishedBefore || publishedAfter <= publishedBefore,
+    { path: ['publishedBefore'], error: 'Must not be before the first day' },
+  );
 
 const source = reportSource.extend({
-  status: z.enum(['pending', 'read', 'failed']),
+  status: z.enum(['pending', 'read', 'failed', 'outside_period']),
   /** Emptied once its claims are extracted. The tool call keeps the full record. */
   text: z.string(),
 });
@@ -186,6 +216,11 @@ function required<T>(answer: T | undefined): T {
   }
   return answer;
 }
+
+const periodOf = ({ input: { publishedAfter, publishedBefore } }: State): Period => ({
+  publishedAfter,
+  publishedBefore,
+});
 
 const tidyQueries = (queries: string[], max: number) =>
   [...new Set(queries.map((query) => query.trim().slice(0, 400)).filter(Boolean))].slice(0, max);
@@ -284,6 +319,24 @@ export function judge(
   }));
 }
 
+const isOutside = (day: string, { publishedAfter, publishedBefore }: Period) =>
+  day < (publishedAfter ?? day) || day > (publishedBefore ?? day);
+
+/** What the dates of the pages behind the report leave open. */
+function dateGaps(sources: { url: string; published?: string[] | undefined }[]): string[] {
+  const undated = sources.filter(({ published }) => !published?.length).map(({ url }) => url);
+  return [
+    ...(undated.length
+      ? [`These pages do not say when they were published: ${undated.join(', ')}.`]
+      : []),
+    ...sources.flatMap(({ url, published = [] }) =>
+      published.length > 1
+        ? [`${url} gives different dates of publication: ${published.join(' and ')}.`]
+        : [],
+    ),
+  ];
+}
+
 const messageOf = (error: unknown): string => {
   if (error instanceof ToolError) return error.message;
   throw error;
@@ -294,18 +347,19 @@ export function createResearchAgent(adapters: ResearchAdapters) {
 
   return defineAgent({
     id: 'deep-research',
-    version: '2',
+    version: '3',
     name: 'Deep Research',
     description:
       'Answers a question from public web pages and PDFs. Every statement links to a quotation that was checked against its page.',
     isFor: [
       'Questions that public web pages and PDFs can answer',
       'Comparing what independent sources say, and showing where they disagree',
+      'Pages published in a certain period, as far as they state a date',
       'Saying what could not be found or verified',
     ],
     isNotFor: [
       'Scanned PDFs, pages behind a login, and pages that need scripts to show their text',
-      'Telling how old a source is',
+      'Judging how trustworthy a source is',
       'Decisions. It gives evidence, people decide',
     ],
     input,
@@ -329,7 +383,10 @@ export function createResearchAgent(adapters: ResearchAdapters) {
     steps: {
       /** First, because a missing or broken search service should stop the run before it costs. */
       async scope({ state, call }) {
-        const { results } = await call(tools.search, { query: state.input.question.slice(0, 400) });
+        const { results } = await call(tools.search, {
+          query: state.input.question.slice(0, 400),
+          ...periodOf(state),
+        });
         return { next: 'plan', state: { ...state, results: [results] } };
       },
 
@@ -353,7 +410,7 @@ for the question itself are given.`,
         const gaps: string[] = [];
         const found = await Promise.all(
           state.queries.map((query) =>
-            call(tools.search, { query }).then(
+            call(tools.search, { query, ...periodOf(state) }).then(
               ({ results }) => results,
               (error: unknown) => {
                 gaps.push(`The search "${query}" failed: ${messageOf(error)}.`);
@@ -388,14 +445,13 @@ for the question itself are given.`,
             if (item.status !== 'pending') return item;
             try {
               const page = await call(tools.read, { url: item.url });
-              const { url, text } = page;
-              return {
-                ...item,
-                url,
-                title: page.title || item.title,
-                text,
-                status: 'read' as const,
-              };
+              const { url, text, published, modified } = page;
+              const seen = { ...item, url, title: page.title || item.title, published, modified };
+              // A page that contradicts itself stays if one of its dates fits. The report says so.
+              if (published?.length && published.every((day) => isOutside(day, state.input))) {
+                return { ...seen, status: 'outside_period' as const };
+              }
+              return { ...seen, text, status: 'read' as const };
             } catch (error) {
               return { ...item, status: 'failed' as const, problem: messageOf(error) };
             }
@@ -457,6 +513,7 @@ claim answers, or to settle a conflict. None if the question is answered.`,
               claims: quoted.map(({ id, sourceId, statement, quote }) => ({
                 id,
                 sourceId,
+                published: state.sources.find((item) => item.id === sourceId)?.published,
                 statement,
                 quote,
               })),
@@ -483,10 +540,17 @@ claim answers, or to settle a conflict. None if the question is answered.`,
         const { state } = context;
         const usable = state.claims.filter((item) => item.status !== 'unverified');
         const failed = state.sources.filter((item) => item.status === 'failed');
+        const outside = state.sources.filter((item) => item.status === 'outside_period');
+        const used = new Set(usable.map(({ sourceId }) => sourceId));
         const dropped = state.claims.length - usable.length;
         const gaps = [
           ...state.gaps,
           ...failed.map((item) => `${item.url} could not be read: ${item.problem}.`),
+          ...outside.map(
+            ({ url, published }) =>
+              `${url} was not used: published on ${published!.join(' or ')}, outside the period asked for.`,
+          ),
+          ...dateGaps(state.sources.filter(({ id }) => used.has(id))),
           ...(dropped
             ? [
                 `${dropped} of ${state.claims.length} extracted claims failed the check and were not used.`,
@@ -512,17 +576,17 @@ claim answers, or to settle a conflict. None if the question is answered.`,
             `Answer the question using only the claims given. "answer" is one or two short \
 paragraphs that answer directly. "sections" hold the detail, and are empty for a simple question. \
 List in each paragraph's "claims" the ids of every claim it relies on. Say plainly when a claim is \
-disputed, giving both sides, or rests on a single source. Say what the claims leave open. Do not \
-put ids in the text.`,
+disputed, giving both sides, or rests on a single source. Say what the claims leave open. \
+"published" is the day the page behind a claim says it was published. Where facts change with time, \
+prefer the newer claim, say how old the information is, and never present old information as \
+current. Do not guess a date that is not given. Do not put ids in the text.`,
             writeShape,
             {
               question: state.input.question,
-              claims: usable.map(({ id, statement, status, sourceId }) => ({
-                id,
-                statement,
-                status,
-                source: state.sources.find((item) => item.id === sourceId)?.title,
-              })),
+              claims: usable.map(({ id, statement, status, sourceId }) => {
+                const from = state.sources.find((item) => item.id === sourceId);
+                return { id, statement, status, source: from?.title, published: from?.published };
+              }),
               disputes: state.disputes,
             },
           ),

@@ -187,6 +187,11 @@ Decided in code:
 Whether a quotation *supports* its statement is the model's judgement. Scanned PDFs, pages that need
 scripts, and pages behind a login are listed as unread.
 
+**Dates of publication** come from what a page states about itself (`article:published_time`, `datePublished`,
+`citation_date` and similar), read by code. With a period set, pages dated outside it are not used. Pages without
+a date, or with several that differ, are used and named in the report. A page can lie about its date, and the date
+of a PDF is not known.
+
 **PDFs** are read by PDF.js in a process of its own (`apps/worker/src/web/read-pdf.ts`), up to 15 MB and
 100 pages. Words divided at the end of a line are joined, so a quotation can lack a hyphen that the paper has.
 Tables lose their columns.

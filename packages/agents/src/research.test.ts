@@ -234,3 +234,63 @@ describe('the agent', () => {
     }
   });
 });
+
+describe('the age of pages', () => {
+  const text = (about: string) => `${about} says that the Harrow Bridge carries four lanes. More.`;
+  const page = (name: string, published?: string[]) => ({
+    url: `https://${name}.example/`,
+    title: name,
+    text: text(name),
+    ...(published && { published }),
+  });
+  const pages = [
+    page('old', ['2015-05-05']),
+    page('new', ['2025-05-05']),
+    page('torn', ['2015-01-01', '2025-01-01']),
+    page('silent'),
+  ];
+  const research = async (input: object) => {
+    const { model, requests } = scripted({
+      queries: () => ({ queries: ['q'] }),
+      claims: quoteFirst,
+      same: () => noReview,
+      answer: writeAll,
+    });
+    const agent = createResearchAgent(caseAdapters({ name: '', question: '', pages }));
+    const question = 'How many lanes does the Harrow Bridge have?';
+    const { output } = await drive(agent, { question, ...input }, model);
+    return { report: output as ResearchReport, requests };
+  };
+
+  it('keeps to the period asked for, and points out pages without a clear date', async () => {
+    const { report } = await research({ publishedAfter: '2020-01-01' });
+    expect(report.sources.map(({ title, status }) => [title, status])).toEqual([
+      ['old', 'outside_period'],
+      ['new', 'read'],
+      ['torn', 'read'],
+      ['silent', 'read'],
+    ]);
+    expect(report.claims.map(({ quote }) => quote)).not.toContain(text('old').split('. ')[0]);
+    expect(report.gaps).toEqual([
+      'https://old.example/ was not used: published on 2015-05-05, outside the period asked for.',
+      'These pages do not say when they were published: https://silent.example/.',
+      'https://torn.example/ gives different dates of publication: 2015-01-01 and 2025-01-01.',
+    ]);
+    await expect(
+      research({ publishedAfter: '2025-01-01', publishedBefore: '2020-01-01' }),
+    ).rejects.toThrow('Must not be before');
+  });
+
+  it('tells the model how old each claim is', async () => {
+    const { requests } = await research({});
+    const { claims } = JSON.parse(
+      (requests.at(-1)!.messages[0] as { content: string }).content,
+    ) as { claims: { source: string; published?: string[] }[] };
+    expect(claims.map(({ source, published }) => [source, published])).toEqual([
+      ['old', ['2015-05-05']],
+      ['new', ['2025-05-05']],
+      ['torn', ['2015-01-01', '2025-01-01']],
+      ['silent', undefined],
+    ]);
+  });
+});
