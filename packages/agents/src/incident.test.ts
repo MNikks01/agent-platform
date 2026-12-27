@@ -2,7 +2,9 @@ import { ToolError, type LanguageModel, type ModelRequest } from '@platform/agen
 import type { IncidentEvidence, IncidentReport } from '@platform/contracts';
 import { describe, expect, it } from 'vitest';
 import { drive } from '../evals/drive.ts';
-import { createIncidentAgent, weigh, type Monitoring } from './incident.ts';
+import { createIncidentAgent, weigh } from './incident.ts';
+import type { Monitoring } from './monitoring.ts';
+import { judge, summarise } from './recheck.ts';
 import type { Point } from './signals.ts';
 
 type Reply = (material: never) => unknown;
@@ -74,9 +76,10 @@ const investigate = async (
   monitoring: Monitoring,
   replies: Parameters<typeof scripted>[0],
   input: object = {},
+  earlier?: unknown,
 ) => {
   const { model, requests } = scripted(replies);
-  const agent = createIncidentAgent(monitoring);
+  const agent = createIncidentAgent(monitoring, () => Promise.resolve(earlier));
   const description = 'Checkout is failing for everyone';
   const { output } = await drive(agent, { description, ...input }, model);
   return { report: output as IncidentReport, requests };
@@ -244,7 +247,7 @@ describe('an investigation', () => {
   });
 
   it('examines the time that was asked for', () => {
-    const agent = createIncidentAgent(fake({}).monitoring);
+    const agent = createIncidentAgent(fake({}).monitoring, () => Promise.resolve(undefined));
     const windowOf = (input: object) => {
       const parsed = agent.input.parse({ description: 'It is broken', ...input });
       return (agent.start(parsed).state as { window: { from: number; to: number } }).window;
@@ -301,5 +304,86 @@ describe('how strong a cause is', () => {
   ])('is weak when %s', (_, verdict, reason) => {
     expect(verdict.strength).toBe('weak');
     expect(verdict.doubts.join()).toMatch(reason);
+  });
+});
+
+describe('checking whether it is over', () => {
+  const earlierRun = '019b0000-0000-7000-8000-000000000001';
+  const now = () => Math.floor(Date.now() / 1000);
+  /** The incident lasted from two hours to one hour ago. */
+  const first = async () => {
+    const { monitoring } = fake({ errors: jumpAt(0.5), queue: jumpAt(0.4) });
+    const { report } = await investigate(
+      monitoring,
+      {
+        queries: [() => ({ metrics: ['errors', 'queue'].map((name) => metric(name)), logs: [] })],
+        conclusion: conclusion({}),
+      },
+      { startedAt: new Date((now() - 7_200) * 1000).toISOString() },
+    );
+    return report;
+  };
+  /** Steady at `value`, up to `until` seconds before the end of the window. */
+  const steady =
+    (value: number, until = 0) =>
+    ({ from, to, step }: { from: number; to: number; step: number }): Point[] =>
+      Array.from({ length: Math.floor((to - from) / step) + 1 }, (_, i): Point => {
+        const time = from + i * step;
+        return [time, time < now() - 3_600 ? 1 : value];
+      }).filter(([time]) => time <= now() - until);
+  const recheck = async (series: Series) =>
+    investigate(fake(series).monitoring, {}, { earlierRun }, await first());
+
+  it('says that it recovered when every measurement is back, without asking a model', async () => {
+    const { report, requests } = await recheck({ errors: steady(1), queue: steady(1.1) });
+    expect(requests).toHaveLength(0);
+    expect(report.outcome).toBe('recovered');
+    expect(report.summary).toContain('All 2 changes');
+    expect(report.check).toMatchObject({
+      of: earlierRun,
+      signals: [
+        { title: 'errors', was: 'errors rose from 1 to 9', verdict: 'back' },
+        { title: 'queue', verdict: 'back' },
+      ],
+    });
+  });
+
+  it('does not call it over while one change is left, or while measurements are missing', async () => {
+    const still = await recheck({ errors: steady(1), queue: steady(9) });
+    expect(still.report.outcome).toBe('not_recovered');
+    expect(still.report.check!.signals[1]!.text).toContain('That is not back to normal');
+    // The newest value looks fine, but it is ten minutes old.
+    const stale = await recheck({ errors: steady(1), queue: steady(1, 600) });
+    expect(stale.report.outcome).toBe('unclear');
+    expect(stale.report.check!.signals[1]).toMatchObject({
+      verdict: 'unknown',
+      text: 'There are no fresh measurements.',
+    });
+  });
+
+  it('says so when a report cannot be checked again', async () => {
+    const report = await first();
+    const old = {
+      ...report,
+      evidence: report.evidence.map(({ repeat: _, ...item }) => item),
+    };
+    const { monitoring } = fake({});
+    await expect(investigate(monitoring, {}, { earlierRun }, old)).rejects.toThrow('no change');
+    await expect(investigate(monitoring, {}, { earlierRun }, 'text')).rejects.toThrow('no report');
+  });
+
+  it('judges alerts and log lines, and wants a metric before it says recovered', () => {
+    const fresh = { from: 1_000, to: 1_900, step: 15 };
+    const verdict = (item: object, points: Point[]) =>
+      judge({ kind: 'log', state: 'up', before: 40, ...item }, { points }, fresh, 3_600).verdict;
+    expect(verdict({ kind: 'alert' }, [[1_890, 1]])).toBe('still');
+    expect(verdict({ kind: 'alert' }, [])).toBe('back');
+    // 40 lines in the hour before are 10 in a quarter of an hour.
+    expect(verdict({}, [[1_900, 12]])).toBe('back');
+    expect(verdict({}, [[1_900, 80]])).toBe('still');
+    expect(verdict({ state: 'gone' }, [[1_900, 0]])).toBe('unknown');
+    const quiet = { title: '', was: '', text: '', verdict: 'back' as const };
+    expect(summarise([quiet], [{ kind: 'log' }], 15).outcome).toBe('unclear');
+    expect(summarise([quiet], [{ kind: 'metric' }], 15).outcome).toBe('recovered');
   });
 });

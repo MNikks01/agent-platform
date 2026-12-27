@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { drive } from '../evals/drive.ts';
 import { scoreSecurity, securityCases, type SecurityCase } from '../evals/security-cases.ts';
 import { assess, busiest, correlate, detect } from './detections.ts';
-import type { Monitoring } from './incident.ts';
+import type { Monitoring } from './monitoring.ts';
 import { eventFromAudit, eventFromLine, type SecurityEvent } from './security-events.ts';
 import { createAliases, createSecurityAgent, type SecuritySources } from './security.ts';
 

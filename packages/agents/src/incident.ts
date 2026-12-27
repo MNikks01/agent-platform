@@ -7,6 +7,16 @@ import {
 } from '@platform/agent-runtime';
 import { incidentEvidence, incidentReport, type IncidentEvidence } from '@platform/contracts';
 import { z } from 'zod';
+import {
+  logQuery,
+  metricQuery,
+  span,
+  type LogQuery,
+  type MetricQuery,
+  type Monitoring,
+  type Span,
+} from './monitoring.ts';
+import { judge, recheckTools, SIGNALS, summarise, type Reports } from './recheck.ts';
 import { compare, logPatterns, restarts, thin, type Change, type Point } from './signals.ts';
 
 /**
@@ -14,68 +24,6 @@ import { compare, logPatterns, restarts, thin, type Change, type Point } from '.
  * causes. Code builds the queries, measures what changed and when, and decides how strong a cause is.
  * It only reads: whatever should be done is written down for a person.
  */
-
-const name = z.string().regex(/^[a-zA-Z_:][a-zA-Z0-9_:]{0,199}$/, 'Not a metric name');
-const label = z.string().regex(/^[a-zA-Z_][a-zA-Z0-9_]{0,99}$/, 'Not a label name');
-const matcher = z.object({
-  label,
-  op: z.enum(['=', '!=', '=~', '!~']),
-  value: z.string().max(300),
-});
-const span = z.object({ from: z.number(), to: z.number(), step: z.number().int().min(1) });
-
-export const metricQuery = z.object({
-  metric: name,
-  /** `rate` is for counters. The percentiles are for histograms. */
-  measure: z.enum(['value', 'rate', 'p50', 'p95', 'p99']),
-  combine: z.enum(['sum', 'avg', 'max', 'min']),
-  where: z.array(matcher).max(10),
-  by: z.array(label).max(4),
-});
-export type MetricQuery = z.output<typeof metricQuery>;
-export const logQuery = z.object({
-  /** At least one must name what is wanted, not only what is not. */
-  where: z
-    .array(matcher)
-    .min(1)
-    .max(10)
-    .refine(
-      (all) => all.some(({ op, value }) => (op === '=' || op === '=~') && value !== ''),
-      'Name at least one label value to look for',
-    ),
-  contains: z.string().max(200),
-  /** A regular expression, for our own code. The model has no such field. */
-  matching: z.string().max(500).optional(),
-});
-export type LogQuery = z.output<typeof logQuery>;
-export type Span = z.output<typeof span>;
-
-export interface MonitoringContext {
-  workspaceId: string;
-  userId: string;
-  signal: AbortSignal;
-}
-/** Implemented by an adapter for the workspace's own systems. Failures are ToolErrors. */
-export interface Monitoring {
-  connected: (context: MonitoringContext) => Promise<{ metrics: boolean; logs: boolean }>;
-  metricNames: (span: Span, context: MonitoringContext) => Promise<string[]>;
-  /** `query` is the text that was sent. */
-  series: (
-    query: MetricQuery,
-    span: Span,
-    context: MonitoringContext,
-  ) => Promise<{ query: string; series: { labels: Record<string, string>; points: Point[] }[] }>;
-  logLabels: (
-    span: Span,
-    context: MonitoringContext,
-  ) => Promise<{ label: string; values: string[] }[]>;
-  /** The newest `limit` lines. */
-  logLines: (
-    query: LogQuery,
-    span: Span & { limit: number },
-    context: MonitoringContext,
-  ) => Promise<{ query: string; lines: { time: number; line: string }[] }>;
-}
 
 const ROUNDS = 3;
 const MAX_METRICS = 8;
@@ -263,6 +211,11 @@ const input = z.object({
     title: 'Minutes to examine',
     description: 'The same length of time before that is used for comparison.',
   }),
+  earlierRun: z.uuid().optional().meta({
+    title: 'Finished run to check again',
+    description:
+      'Its id. The changes that run found are measured again, without a model. The button on its report does the same.',
+  }),
   model: z.string().max(100).default('anthropic/claude-sonnet-5-6').meta({ title: 'Model' }),
 });
 
@@ -418,6 +371,7 @@ function fromMetric(
       state: change.state,
       at: isoOrNull(change.at),
       until: isoOrNull(change.until),
+      repeat: { query, labels },
     };
     if (query.metric === EVERY_METRIC) {
       return restarts.slice(0, 3).map((time) => ({
@@ -452,17 +406,20 @@ function fromMetric(
 const TROUBLE =
   /error|fail|fatal|panic|exception|timeout|timed out|refused|denied|unavailable|exhaust|too many|out of|kill/i;
 
-function fromLogs(result: {
-  query: string;
-  patterns: {
-    pattern: string;
-    sample: string;
-    before: number;
-    during: number;
-    firstSeen: number | null;
-    points: Point[];
-  }[];
-}): Found[] {
+function fromLogs(
+  query: LogQuery,
+  result: {
+    query: string;
+    patterns: {
+      pattern: string;
+      sample: string;
+      before: number;
+      during: number;
+      firstSeen: number | null;
+      points: Point[];
+    }[];
+  },
+): Found[] {
   const differs = result.patterns.filter(
     ({ before, during }) => during >= 3 && during >= 3 * before,
   );
@@ -486,6 +443,7 @@ function fromLogs(result: {
       during,
       points: thin(points, 60),
       sample,
+      repeat: { query, labels: {} },
     }));
 }
 
@@ -600,12 +558,12 @@ const shown = (evidence: IncidentEvidence[]) =>
     ...(item.sample && { sample: item.sample }),
   }));
 
-export function createIncidentAgent(monitoring: Monitoring) {
-  const tools = incidentTools(monitoring);
+export function createIncidentAgent(monitoring: Monitoring, reports: Reports) {
+  const tools = { ...incidentTools(monitoring), ...recheckTools(monitoring, reports) };
 
   return defineAgent({
     id: 'incident-response',
-    version: '1',
+    version: '2',
     name: 'Incident Response',
     description:
       'Investigates an incident from your metrics and logs: what changed, when, and the likely cause. It only reads, and recommends what to do.',
@@ -613,10 +571,11 @@ export function createIncidentAgent(monitoring: Monitoring) {
       'Finding what changed around the time of an incident, and when',
       'Weighing possible causes, with the evidence for and against each',
       'A draft of the postmortem',
+      'Checking later whether the measurements are back to what they were',
     ],
     isNotFor: [
       'Noticing incidents by itself. A person starts it',
-      'Carrying out a fix, or saying that an incident is over',
+      'Carrying out a fix. A person also decides when an incident is over',
       'The state of a Kubernetes cluster. That is for DevOps',
       'Signs of an attack. That is for the Security Analyst',
     ],
@@ -633,7 +592,7 @@ export function createIncidentAgent(monitoring: Monitoring) {
       // A shorter time holds too few points to compare.
       const seconds = Math.max(600, (to - from) / 1000);
       return {
-        next: 'overview',
+        next: parsed.earlierRun ? 'recheck' : 'overview',
         state: {
           input: parsed,
           window: {
@@ -653,6 +612,67 @@ export function createIncidentAgent(monitoring: Monitoring) {
       };
     },
     steps: {
+      /** Measures again what an earlier run found. No model is asked: numbers decide. */
+      async recheck({ state, call }) {
+        const { earlierRun, description } = state.input;
+        const { report } = await call(tools.earlier, { executionId: earlierRun! });
+        const [from, to, baselineFrom] = [
+          report.window.from,
+          report.window.to,
+          report.window.baselineFrom,
+        ].map((time) => Date.parse(time) / 1000) as [number, number, number];
+        const wanted = report.evidence
+          .filter(({ kind, state, repeat }) => kind !== 'change' && state !== 'normal' && repeat)
+          .slice(0, SIGNALS);
+        if (!wanted.length) {
+          throw new RunError(
+            'NOTHING_TO_REPEAT',
+            'That report holds no change that can be measured again',
+          );
+        }
+        const step = Math.max(15, Math.ceil((to - from) / 120));
+        const now = Math.floor(Date.now() / 1000);
+        const fresh = { from: now - Math.max(900, 6 * step), to: now, step };
+        const baseline = { from: baselineFrom, to: from, step };
+        const signals = await Promise.all(
+          wanted.map(async (item) => {
+            const tool = item.kind === 'log' ? tools.countAgain : tools.measureAgain;
+            const { query, labels } = item.repeat!;
+            const base = { title: item.title, was: describeEvidence(item) };
+            try {
+              const measured = await call(tool, {
+                query,
+                labels,
+                baseline,
+                fresh,
+                title: item.title,
+              });
+              return { ...base, ...judge(item, measured, fresh, to - from) };
+            } catch (error) {
+              return { ...base, verdict: 'unknown' as const, text: `${messageOf(error)}.` };
+            }
+          }),
+        );
+        return {
+          done: {
+            description,
+            window: {
+              ...windowText(fresh),
+              baselineFrom: iso(baseline.from),
+              baselineTo: iso(baseline.to),
+            },
+            ...summarise(signals, wanted, Math.round((fresh.to - fresh.from) / 60)),
+            impact: '',
+            causes: [],
+            evidence: [],
+            timeline: [],
+            unknowns: [],
+            followUps: [],
+            check: { of: earlierRun!, signals },
+          },
+        };
+      },
+
       async overview({ state, call }) {
         const { metrics, logs, problems } = await call(tools.overview, state.window);
         if (!metrics && !logs) throw new RunError('NOTHING_READABLE', problems.join(' '));
@@ -722,7 +742,7 @@ memory, connections and queues, failing dependencies). ${QUERY_HELP}`,
               if (!result.complete) {
                 gaps.push(`${result.query} matched more lines than were read; counts are samples.`);
               }
-              return fromLogs(result);
+              return fromLogs(query, result);
             }, failed('Log lines')),
           ),
         ]);

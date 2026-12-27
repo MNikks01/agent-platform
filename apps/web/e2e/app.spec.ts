@@ -319,7 +319,10 @@ test('an incident report shows causes, the evidence behind them and a postmortem
       },
     ],
     evidence: [
-      evidence('errors', 20, { title: 'http_requests_total (status=500) per second' }),
+      evidence('errors', 20, {
+        title: 'http_requests_total (status=500) per second',
+        repeat: { query: {}, labels: {} },
+      }),
       evidence('release', 18, {
         kind: 'change',
         state: 'new',
@@ -353,6 +356,36 @@ test('an incident report shows causes, the evidence behind them and a postmortem
   await page.getByRole('button', { name: 'Download postmortem draft' }).click();
   expect((await downloading).suggestedFilename()).toBe('postmortem.md');
   await inspect(page, 'incident');
+
+  // The run behind this page is not a real investigation, so the check stops and says why.
+  await page.getByRole('button', { name: 'Check whether it is over' }).click();
+  await expect(page.getByText('There is no finished Incident Response run').first()).toBeVisible();
+  await page.goBack();
+  const signal = { was: 'rose from 0.05 to 9.17', text: 'Around 0.05 now.' };
+  const check: IncidentReport = {
+    ...report,
+    outcome: 'not_recovered',
+    summary: '1 of 2 changes from the earlier report are still there.',
+    causes: [],
+    evidence: [],
+    unknowns: [],
+    followUps: [],
+    check: {
+      of: '019b0000-0000-7000-8000-000000000001',
+      signals: [
+        { ...signal, title: 'http_requests_total', verdict: 'back' },
+        { ...signal, title: 'queue_length', verdict: 'still', text: 'Around 9 now.' },
+      ],
+    },
+  };
+  await showInstead(page, 'incident-response', check);
+  await page.reload();
+  await expect(page.getByText('It is not over yet.')).toBeVisible();
+  await expect(page.getByRole('listitem').filter({ hasText: 'Not back' })).toContainText(
+    'queue_length',
+  );
+  await expect(page.getByRole('link', { name: 'The earlier report' })).toBeVisible();
+  await inspect(page, 'incident-check');
 });
 
 test('a security report keeps severity apart from evidence and quotes hostile text', async ({

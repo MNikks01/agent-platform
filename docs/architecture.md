@@ -239,6 +239,12 @@ Two kinds of evidence that began together can still share a cause nobody measure
 to look there first, not a proof. A slow drift stays inside a noisy range, and trouble that began before
 the period compared with looks normal. Long log queries are sampled; the report says when.
 
+**Checking whether it is over.** `recheck` takes the changes of an earlier report, repeats their queries for
+the last 15 minutes or more, and compares them with the time before the incident. No model takes part.
+“Recovered” needs every change to be over and at least one fresh metric; missing or old measurements make it
+“unclear”. It cannot tell whether the cause is gone. Traffic that differs by time of day can look like a
+change. Reports from before version 2 of the agent cannot be checked.
+
 ### Security Analyst (*built for Loki and the workspace's audit log, not yet run with a real model*)
 
 `scan` reads sign-in and access lines from Loki and the audit log of the workspace, for the time examined

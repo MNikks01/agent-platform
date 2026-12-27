@@ -9,7 +9,7 @@ import {
 import { z } from 'zod';
 import { assess, correlate, detect, TITLES, type Finding, type Importance } from './detections.ts';
 import { explain } from './explain.ts';
-import type { Monitoring, MonitoringContext } from './incident.ts';
+import type { Monitoring, MonitoringContext } from './monitoring.ts';
 import {
   eventFromAudit,
   eventFromLine,

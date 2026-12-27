@@ -4,5 +4,6 @@ export * from './guarded-request.ts';
 export * from './kubernetes.ts';
 export * from './monitoring.ts';
 export * from './networks.ts';
+export * from './report-source.ts';
 export * from './secret-box.ts';
 export * from './settings.ts';
