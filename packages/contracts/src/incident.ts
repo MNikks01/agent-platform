@@ -13,7 +13,8 @@ export const incidentEvidence = z.object({
   /** The query as it was sent, so that a person can repeat it. */
   query: z.string(),
   /** Compared with the time before. Decided by code. */
-  state: z.enum(['up', 'down', 'new', 'gone', 'normal']),
+  /** "climbing": slowly, and since before the incident. */
+  state: z.enum(['up', 'down', 'new', 'gone', 'climbing', 'normal']),
   /** When it began to differ. */
   at: time.nullable(),
   /** When it was back to normal, if it was. */

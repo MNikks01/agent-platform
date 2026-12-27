@@ -243,6 +243,11 @@ Two kinds of evidence that began together can still share a cause nobody measure
 to look there first, not a proof. A slow drift stays inside a noisy range, and trouble that began before
 the period compared with looks normal. Long log queries are sampled; the report says when.
 
+**Slow climbs and blind monitoring.** A series that rises through eight equal parts of the whole time, by more
+than a fifth, is reported as climbing, because a leak hides inside the range it stretches. Traffic that grows
+all morning looks the same. When every series ends early, the report says that monitoring stopped and does not
+list them as missing.
+
 **Checking whether it is over.** `recheck` takes the changes of an earlier report, repeats their queries for
 the last 15 minutes or more, and compares them with the time before the incident. No model takes part.
 “Recovered” needs every change to be over and at least one fresh metric; missing or old measurements make it

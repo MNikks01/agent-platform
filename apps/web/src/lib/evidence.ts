@@ -8,7 +8,14 @@ export function sortEvidence(evidence: IncidentEvidence[]) {
   return { changed, normal: evidence.filter(({ state }) => state === 'normal') };
 }
 
-const LOG_STATE = { new: 'New', up: 'More', gone: 'Stopped', down: 'Fewer', normal: 'As many' };
+const LOG_STATE = {
+  new: 'New',
+  up: 'More',
+  climbing: 'More and more',
+  gone: 'Stopped',
+  down: 'Fewer',
+  normal: 'As many',
+};
 
 const amount = (value: number | null) =>
   value === null ? 'none' : Number(value.toPrecision(3)).toLocaleString();
@@ -31,6 +38,8 @@ export function measured({ kind, state, before, during }: IncidentEvidence): str
           return `Appeared, up to ${amount(during)}`;
         case 'gone':
           return `Stopped being reported. It was ${amount(before)}`;
+        case 'climbing':
+          return `Climbed steadily from ${amount(before)} to ${amount(during)}, since before the time examined`;
         case 'normal':
           return `Stayed around ${amount(during ?? before)}`;
       }

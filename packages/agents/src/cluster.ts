@@ -14,13 +14,22 @@ const meta = z.object({
   namespace: text.default(''),
   labels: names,
   creationTimestamp: text.nullish(),
+  generation: z.number().nullish(),
   deletionTimestamp: text.nullish(),
   ownerReferences: z
     .array(z.object({ kind: text, name: text, controller: z.boolean().nullish() }))
     .nullish(),
 });
 const conditions = z
-  .array(z.object({ type: text, status: text, reason: text.nullish(), message: text.nullish() }))
+  .array(
+    z.object({
+      type: text,
+      status: text,
+      reason: text.nullish(),
+      message: text.nullish(),
+      lastHeartbeatTime: text.nullish(),
+    }),
+  )
   .nullish();
 const terminated = z
   .object({ exitCode: z.number(), reason: text.nullish(), finishedAt: text.nullish() })
@@ -52,6 +61,7 @@ const workload = z.object({
   }),
   status: z
     .object({
+      observedGeneration: z.number().nullish(),
       availableReplicas: z.number().nullish(),
       numberAvailable: z.number().nullish(),
       conditions,
@@ -483,4 +493,39 @@ function judge(
     return { kind: 'not_ready', fact, previous: false };
   }
   return undefined;
+}
+
+/** Nodes report at least every five minutes, also when nothing changed. */
+const HEARTBEAT_MINUTES = 10;
+
+/** Says which answers of the cluster are older than they look. */
+export function staleness(
+  { nodes, deployments, statefulsets, daemonsets }: Snapshot,
+  now: number,
+): string[] {
+  const notes: string[] = [];
+  const heartbeats = nodes.flatMap(({ status }) =>
+    (status.conditions ?? []).flatMap(({ lastHeartbeatTime }) => {
+      const time = Date.parse(lastHeartbeatTime ?? '');
+      return Number.isNaN(time) ? [] : [time];
+    }),
+  );
+  const minutes = heartbeats.length ? Math.floor((now - Math.max(...heartbeats)) / 60_000) : 0;
+  if (minutes >= HEARTBEAT_MINUTES) {
+    notes.push(
+      `No node has reported for ${minutes} minutes. What the cluster says about pods may be that old.`,
+    );
+  }
+  const behind = [...deployments, ...statefulsets, ...daemonsets].filter(
+    ({ metadata, status }) => (metadata.generation ?? 0) > (status?.observedGeneration ?? Infinity),
+  );
+  if (behind.length) {
+    const names = behind
+      .slice(0, 5)
+      .map(({ metadata }) => `${metadata.namespace}/${metadata.name}`);
+    notes.push(
+      `The cluster has not yet acted on the latest change to ${names.join(', ')}${behind.length > 5 ? ` and ${behind.length - 5} more` : ''}. Their state is from before it.`,
+    );
+  }
+  return notes;
 }

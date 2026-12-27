@@ -218,6 +218,27 @@ describe('a cluster', () => {
     );
   });
 
+  it('says when its answers are older than they look', async () => {
+    const node = (minutes: number) => ({
+      metadata: { name: `n${minutes}` },
+      status: {
+        conditions: [{ type: 'Ready', status: 'True', lastHeartbeatTime: ago(minutes) }],
+      },
+    });
+    const changed = {
+      ...deployment({ availableReplicas: 1, observedGeneration: 3 }),
+      metadata: { name: 'web', namespace: 'shop', generation: 4 },
+    };
+    const pods = [pod(running())];
+    const old = await review(
+      clusterOf({ ...base, deployments: [changed], nodes: [node(30), node(45)], pods }),
+    );
+    expect(old.report.unknowns.join()).toMatch(/No node has reported for 30 minutes/);
+    expect(old.report.unknowns.join()).toMatch(/not yet acted on the latest change to shop\/web/);
+    const current = await review(clusterOf({ ...base, nodes: [node(2), node(45)], pods }));
+    expect(current.report.unknowns.join()).not.toMatch(/No node|not yet acted/);
+  });
+
   it('is not read at all when its pods are out of reach', async () => {
     const list = () => Promise.reject(new ToolError('SIGN_IN_REJECTED', 'rejected'));
     await expect(review(clusterOf({}, { list }))).rejects.toThrow('rejected');
