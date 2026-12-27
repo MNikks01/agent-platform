@@ -66,7 +66,9 @@ services:
       INTEGRATION_NETWORKS: &integration-networks 172.16.0.0/12,192.168.0.0/16
       # Browser tests sign up many people from one address.
       AUTH_RATE_LIMIT_PER_MINUTE: 500
-      RATE_LIMIT_PER_MINUTE: 5000
+      # The next two and the worker's concurrency are raised for load tests (docs/load-tests.md).
+      RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-5000}
+      MAX_ACTIVE_RUNS: ${MAX_ACTIVE_RUNS:-20}
     ports: ['127.0.0.1:4000:4000']
     depends_on:
       migrate: { condition: service_completed_successfully }
@@ -89,6 +91,7 @@ services:
       MAIL_FROM: Agent Platform <no-reply@platform.localhost>
       ENCRYPTION_KEYS: *encryption-keys
       INTEGRATION_NETWORKS: *integration-networks
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-5}
       # From .env or the shell. Empty means that provider is not configured.
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}

@@ -329,6 +329,10 @@ export function createToolCaller(options: ToolCallerOptions) {
         throw new Error(`"${tool.name}" returned too much`);
       }
     } catch (cause) {
+      const stopped: unknown = options.signal.reason;
+      // The call did not fail, this worker lost the run. Left as started, the next worker repeats it if
+      // that is safe. A recorded failure would be replayed instead.
+      if (stopped instanceof RunStopped && stopped.reason === 'lease_lost') throw stopped;
       const error = classify(tool, cause, timeout.aborted);
       const status = error instanceof RunError ? 'UNKNOWN' : 'FAILED';
       await transaction((tx) => finish(tx, id, tool, status, { error: toFailure(error) }));

@@ -70,7 +70,8 @@ The web shell moves here from Phase 4, because the brief wants each agent finish
 
 ## Phase 5: Hardening
 
-- [ ] Load tests against the brief's targets, failure injection, security review, gaps in the threat model
+- [x] 5a Load tests against the brief's targets, failure tests, security review, a sign-in limit per account. _Measured on one Mac: [results](load-tests.md)._
+- [ ] 5b Account settings: multi-factor sign-in, sign-in history, deleting an account or a workspace
 
 ## Phase 6: Deployment
 

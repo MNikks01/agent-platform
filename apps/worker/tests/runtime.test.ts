@@ -665,6 +665,38 @@ describe('crash recovery', () => {
     expect(keys).toHaveLength(1);
   });
 
+  it('does not record a failure for a call it stopped only because the worker froze', async () => {
+    let calls = 0;
+    const tool = testTool({ repeatable: true }, async (_input, { signal }) => {
+      if (++calls > 1) return 'ok';
+      // The whole process stands still for longer than its lease, as when a machine is suspended.
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
+      return new Promise((_, reject) => {
+        const fail = () => reject(new ToolError('UNREACHABLE', 'The connection was closed'));
+        signal.addEventListener('abort', fail);
+      });
+    });
+    const agent = testAgent([tool], {
+      first: async ({ callByName }) => ({ done: await callByName('test.tool', { target: 'x' }) }),
+    });
+    const id = await r.start(agent, {});
+    const deps = {
+      db: r.db,
+      agents: new Map([[agent.id, agent]]),
+      model: { generate: () => Promise.reject(new Error('unused')) },
+      notifier: r.notifier,
+      log: { info() {}, warn() {}, error() {} },
+      leaseMs: 200,
+      heartbeatMs: 50,
+    };
+    const ref = { executionId: id, workspaceId: r.owner.workspaceId, userId: r.owner.userId };
+    await runExecution(deps, ref, unstoppable);
+    expect((await r.read(id)).calls[0]?.status).toBe('STARTED');
+    work([agent]);
+    expect((await r.waitFor(id, 'COMPLETED')).run.output).toBe('ok');
+    expect(calls).toBe(2);
+  });
+
   it('stops a worker that wakes up after another one took its run', async () => {
     const effects: string[] = [];
     /** The same agent as each worker process would load it, so effects show who caused them. */

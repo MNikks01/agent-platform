@@ -90,7 +90,7 @@ export async function buildApp({
     // Inside this scope a route that does not declare who may call it stops startup.
     registerAccessControl(routes, auth, db);
     registerHealthRoutes(routes, db, redis);
-    registerAuthRoutes(routes, auth, config);
+    registerAuthRoutes(routes, auth, config, redis);
     await routes.register(
       async (v1) => {
         await v1.register(workspaceRoutes(db));
