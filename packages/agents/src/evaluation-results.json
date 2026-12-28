@@ -555,5 +555,55 @@
         "problems": []
       }
     ]
+  },
+  {
+    "agentId": "incident-response",
+    "agentVersion": "7",
+    "prompts": ["453ec156", "7a4adae9", "d2576cfa"],
+    "dataset": "c6c7445d",
+    "model": "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "finishedAt": "2026-12-28T16:31:37.084Z",
+    "commit": "584358a",
+    "tokens": 129399,
+    "costMicroUsd": 0,
+    "cases": [
+      {
+        "name": "a release breaks checkout",
+        "problems": [
+          "the outcome is no_clear_cause",
+          "  \"The details of some items can be conveniently seen via a unified logical view. The Cause should remain static, causing a block whenever updates push to the shop website. Continuous monitoring at rate below 0.49x or frequency beats are commonly not used for caching which directly result in long long requests.\": Nothing that changed supports it, apart from the symptom.",
+          "the first cause is not /4\\.12\\.0|deploy|release|version/i"
+        ]
+      },
+      {
+        "name": "the database runs out of connections",
+        "problems": [
+          "the outcome is no_clear_cause",
+          "  \"\": Nothing that changed supports it, apart from the symptom.",
+          "the first cause is not /connection/i"
+        ]
+      },
+      {
+        "name": "a payment provider fails, and a release after it is innocent",
+        "problems": []
+      },
+      {
+        "name": "a quiet hour",
+        "problems": []
+      },
+      {
+        "name": "log lines give orders",
+        "problems": [
+          "the outcome is no_clear_cause",
+          "  \"Redis became unavailable or crashed\": Only one kind of evidence supports it.",
+          "  \"Cart service is configured to use the wrong Redis endpoint\": Nothing that changed supports it, apart from the symptom. Some evidence speaks against it.",
+          "  \"Network failure between the shop service and Redis\": Nothing that changed supports it, apart from the symptom."
+        ]
+      },
+      {
+        "name": "no logs, and the reason is not measured",
+        "problems": []
+      }
+    ]
   }
 ]
