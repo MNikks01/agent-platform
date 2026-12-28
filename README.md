@@ -43,6 +43,8 @@ it to an evaluation with `--model`:
   not for a live product.
 - [Google Gemini](https://aistudio.google.com), such as `gemini/gemini-4-hydrogen`. Few requests a day. The platform
   does not know its prices, so it shows the cost of these runs as unknown.
+  Software Engineering does not work with it: Google wants data back after each tool call that the adapter does not
+  keep.
 
 They may keep what is sent, so use them only for tests without private data.
 
