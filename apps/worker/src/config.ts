@@ -52,6 +52,8 @@ const schema = z.object({
   OPENROUTER_API_KEY: optionalKey,
   /** Free, for trying out and evaluations. NVIDIA does not allow it for a live product. */
   NVIDIA_API_KEY: optionalKey,
+  /** Its free plan has few requests a day, and Google may use what is sent. */
+  GEMINI_API_KEY: optionalKey,
   /** Without it, Deep Research stops at its first search with NOT_CONFIGURED. */
   TAVILY_API_KEY: optionalKey,
   /** Without it, Software Engineering stops at its first step with NOT_CONFIGURED. */

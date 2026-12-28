@@ -340,6 +340,9 @@ Decided in code:
   finds when that began, and groups log lines that differ only in numbers and ids.
 - A cause is `strong` only with two kinds of changed evidence, none against it, and a beginning no later
   than the symptom's. Otherwise it is `weak`, and the report says why. Nothing is called confirmed.
+- "No later" allows two points of the series, because sources are not read at the same instant. Rates and
+  percentiles look back over four minutes, so they get four minutes more. A release or restart that came later
+  weakens the cause, whatever else supports it. What began only after the symptom does not count against a cause.
 - With no change at all, the model is not asked for an explanation.
 - When what changed names a pod or comes from the cluster, and it was within the last half hour, it asks
   **DevOps** once. The answer stands apart in the report. It shows the cluster as it is now, so it makes no

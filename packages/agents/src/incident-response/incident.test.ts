@@ -2,7 +2,7 @@ import { ToolError, type LanguageModel, type ModelRequest } from '@platform/agen
 import type { IncidentEvidence, IncidentReport } from '@platform/contracts';
 import { describe, expect, it } from 'vitest';
 import { drive } from '../../evals/shared/drive.ts';
-import { createIncidentAgent, weigh } from './incident.ts';
+import { createIncidentAgent, speaksAgainst, weigh } from './incident.ts';
 import type { Monitoring } from '../shared/monitoring.ts';
 import { judge, similarIncidents, summarise, type PastIncident } from './recheck.ts';
 import type { Point } from '../shared/signals.ts';
@@ -284,6 +284,7 @@ describe('how strong a cause is', () => {
       sample: null,
       ...more,
     }) satisfies IncidentEvidence;
+  const measured = (measure: string) => ({ repeat: { query: { measure }, labels: {} } });
   const evidence = [
     item('symptom', 20),
     item('early', 18),
@@ -292,6 +293,13 @@ describe('how strong a cause is', () => {
     item('late2', 41),
     item('same', 18, { query: 'early' }),
     item('calm', null, { state: 'normal' }),
+    item('release', 40, { source: 'metrics', kind: 'change', state: 'new' }),
+    item('rate', 23, measured('rate')),
+    item('p95', 24, measured('p95')),
+    item('gauge', 23, measured('value')),
+    item('gauge2', 24, measured('value')),
+    item('slow', 27, measured('rate')),
+    item('slow2', 28, measured('p95')),
   ];
   const judge = (supports: string[], contradicts: string[] = [], symptom = 'symptom') =>
     weigh({ supports, contradicts }, evidence, symptom, 30);
@@ -305,9 +313,26 @@ describe('how strong a cause is', () => {
     ['evidence against it', judge(['early', 'early2'], ['calm']), /speaks against/],
     ['it began later', judge(['late', 'late2']), /after the symptom/],
     ['an unknown symptom', judge(['early', 'early2'], [], 'nope'), /not clear/],
+    [
+      'a later release has early company',
+      judge(['release', 'early', 'early2']),
+      /after the symptom/,
+    ],
+    ['a gauge moved minutes later', judge(['gauge', 'gauge2']), /after the symptom/],
+    ['an average moved much later', judge(['slow', 'slow2']), /after the symptom/],
   ])('is weak when %s', (_, verdict, reason) => {
     expect(verdict.strength).toBe('weak');
     expect(verdict.doubts.join()).toMatch(reason);
+  });
+  it('allows for averages, which show a change minutes after a log line does', () => {
+    expect(judge(['rate', 'p95'])).toEqual({ strength: 'strong', doubts: [] });
+  });
+  it('counts only what was there in time as evidence against a cause', () => {
+    const against = (ids: string[], symptom = 'symptom') =>
+      speaksAgainst(ids, evidence, symptom, 30);
+    expect(against(['release', 'late', 'calm', 'early'])).toEqual(['calm', 'early']);
+    // Without a beginning to compare with, everything counts.
+    expect(against(['release'], 'calm')).toEqual(['release']);
   });
 });
 

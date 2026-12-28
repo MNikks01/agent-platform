@@ -26,13 +26,18 @@ type Provider = (modelId: string) => SdkModel;
 
 type Keys = Pick<
   Config,
-  'ANTHROPIC_API_KEY' | 'OPENAI_API_KEY' | 'OPENROUTER_API_KEY' | 'NVIDIA_API_KEY'
+  | 'ANTHROPIC_API_KEY'
+  | 'OPENAI_API_KEY'
+  | 'OPENROUTER_API_KEY'
+  | 'NVIDIA_API_KEY'
+  | 'GEMINI_API_KEY'
 >;
 
 /** Services with many models that speak the older form of OpenAI's API. */
 const COMPATIBLE = [
   ['openrouter', 'https://openrouter.ai/api/v1', 'OPENROUTER_API_KEY'],
   ['nvidia', 'https://integrate.api.nvidia.com/v1', 'NVIDIA_API_KEY'],
+  ['gemini', 'https://generativelanguage.googleapis.com/v1beta/openai', 'GEMINI_API_KEY'],
 ] as const;
 
 export function configuredProviders(config: Keys): Map<string, Provider> {

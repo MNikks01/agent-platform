@@ -49,21 +49,31 @@ Each step is usable and tested before the next.
 - [ ] 3.3b The same with a real model: `pnpm eval:incident` passes, then a real incident.
 - [ ] 3.3c Incidents that start from an alert, deployments from GitHub, traces
 - [x] 3.4a Security Analyst from sign-in logs in Loki and the workspace's audit log: event reader, detections, scoring, report view, evaluation set, restricted visibility. _Tested with scripted model replies, a real Loki and a real audit log._
-- [ ] 3.4b The same with a real model: `pnpm eval:security` passes.
+- [x] 3.4b The same with a real model: `pnpm eval:security` passes. _With a free model, one full run._
 - [ ] 3.4c CloudTrail and GitHub security alerts. Needs an AWS account to be validated.
 - [ ] 3.4d Containment after approval, such as ending a session
 - [x] 3.5a DevOps for Kubernetes and Terraform plans: read-only adapter, diagnosis, plan review, report view, evaluation set. _Tested with scripted model replies, a real cluster (k3s) and the real Terraform in containers._
-- [ ] 3.5b The same with a real model: `pnpm eval:devops` passes.
+- [x] 3.5b The same with a real model: `pnpm eval:devops` passes. _With a free model, one full run._
 - [ ] 3.5c GitHub Actions: failed workflows and deployments. Shares the GitHub App of 3.2c.
 - [ ] 3.5d Changes after approval, such as restarting a workload
 
 The owner decided on 27 December 2026 to test all agents with real keys together, after everything is
-built. So 2.8, 3.1b, 3.2b, 3.3b, 3.4b and 3.5b stay open until then.
+built, and on 28 December to use free models for it.
 
-First runs with a real model, on 2026-12-27, with the free `nvidia/nemotron-3.5-super-vl` through
-OpenRouter: Security Analyst 8 of 8 cases, Deep Research 6 of 6, DevOps 12 of 13. The failed DevOps case
-passes after a change to the agent and to the check itself; the full DevOps and Security sets have not run
-again since. This says nothing yet about the default model.
+Full runs on 28 December with `nemotron-3.5-super-vl-120b-a12b`, free at NVIDIA:
+
+| Agent                | Cases passed                                          |
+| -------------------- | ----------------------------------------------------- |
+| Security Analyst     | 8 of 8                                                |
+| DevOps               | 13 of 13                                              |
+| Deep Research        | 6 of 6                                                |
+| Software Engineering | 4 of 4, in local containers instead of E2B            |
+| Incident Response    | 3 of 6 at first; after corrections 6, 4, 6 and 3 of 6 |
+
+Incident Response solves every case, but not every time. Its failures ended in "no clear cause", never in a
+wrong cause that looked certain. The model collected too little evidence, or answered with empty or meaningless
+text. Whether a stronger model is steadier is not known: Gemini's free allowance was enough for one case, which
+passed. None of this says anything about the default model.
 
 Each needs its workflow, tools, one real integration, evaluation set, interface and stated limits.
 The web shell moves here from Phase 4, because the brief wants each agent finished with its interface.
@@ -139,11 +149,11 @@ The owner's third document, of 28 December 2026: [next evolution](next-evolution
 
 Nothing here blocks the steps above that are open to work on. The order is by how much each one unlocks.
 
-| What                                              | What it unlocks                                                                | Steps                                 |
-| ------------------------------------------------- | ------------------------------------------------------------------------------ | ------------------------------------- |
-| Credit for a strong model                         | Knowing how good the agents are. The free model allows about 50 requests a day | 2.8, 3.1b, 3.2b, 3.3b, 3.4b, 3.5b, 8d |
-| An E2B key, with the 5 dollars that E2B asks for  | Software Engineering in its real sandbox, and the attacks on it                | 3.2b, SE-A06                          |
-| A GitHub App                                      | Private repositories, pull requests after approval, build logs, deployments    | 3.2c, 3.3c, 3.5c, 8g                  |
-| An AWS account, with an access that can only read | CloudTrail, real costs                                                         | 3.4c, 8g                              |
-| A storage bucket with object lock                 | Copies of the audit log that nobody can delete                                 | 6c                                    |
-| A server and a domain                             | Going live                                                                     | 6b, 6c                                |
+| What                                              | What it unlocks                                                                        | Steps                     |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------- | ------------------------- |
+| Credit for a strong model                         | Knowing how good the agents are, above all Incident Response. Free models are unsteady | 2.8, 3.1b, 3.2b, 3.3b, 8d |
+| An E2B key, with the 5 dollars that E2B asks for  | Software Engineering in its real sandbox, and the attacks on it                        | 3.2b, SE-A06              |
+| A GitHub App                                      | Private repositories, pull requests after approval, build logs, deployments            | 3.2c, 3.3c, 3.5c, 8g      |
+| An AWS account, with an access that can only read | CloudTrail, real costs                                                                 | 3.4c, 8g                  |
+| A storage bucket with object lock                 | Copies of the audit log that nobody can delete                                         | 6c                        |
+| A server and a domain                             | Going live                                                                             | 6b, 6c                    |
