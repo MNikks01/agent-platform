@@ -123,9 +123,16 @@ it.each([
 });
 
 it.each([
-  ['openrouter', 'https://openrouter.ai/api/v1', 'OPENROUTER_API_KEY', 'some/model:free'],
-  ['nvidia', 'https://integrate.api.nvidia.com/v1', 'NVIDIA_API_KEY', 'some/model'],
-])('asks %s for the model behind its own name, with its key', async (name, base, key, id) => {
+  ['openrouter', 'https://openrouter.ai/api/v1', 'OPENROUTER_API_KEY', 'some/model:free', 0],
+  ['nvidia', 'https://integrate.api.nvidia.com/v1', 'NVIDIA_API_KEY', 'some/model', 0],
+  [
+    'gemini',
+    'https://generativelanguage.googleapis.com/v1beta/openai',
+    'GEMINI_API_KEY',
+    'some-model',
+    null,
+  ],
+])('asks %s for the model behind its own name, with its key', async (name, base, key, id, cost) => {
   const fetch = vi.fn<typeof globalThis.fetch>(async () =>
     Response.json({
       choices: [{ index: 0, message: { role: 'assistant', content: 'hi' }, finish_reason: 'stop' }],
@@ -139,6 +146,7 @@ it.each([
       OPENAI_API_KEY: undefined,
       OPENROUTER_API_KEY: undefined,
       NVIDIA_API_KEY: undefined,
+      GEMINI_API_KEY: undefined,
       [key]: 'test-key',
     };
     const model = createLanguageModel(configuredProviders(keys));
@@ -146,7 +154,12 @@ it.each([
       { ...request, model: `${name}/${id}` },
       { signal: new AbortController().signal, maxRetries: 0 },
     );
-    expect(result).toMatchObject({ text: 'hi', inputTokens: 5, outputTokens: 1, costMicroUsd: 0 });
+    expect(result).toMatchObject({
+      text: 'hi',
+      inputTokens: 5,
+      outputTokens: 1,
+      costMicroUsd: cost,
+    });
     const [url, init] = fetch.mock.calls[0]!;
     expect(url).toBe(`${base}/chat/completions`);
     expect(new Headers(init?.headers).get('authorization')).toBe('Bearer test-key');
