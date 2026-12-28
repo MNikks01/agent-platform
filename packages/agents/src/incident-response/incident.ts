@@ -55,6 +55,8 @@ const LOG_SLICES = 5;
 const LOG_LINES = 400;
 /** A cause may show up a little after its effect, because both are only sampled now and then. */
 const TOLERANCE_STEPS = 2;
+/** Rates and percentiles are averaged over minutes, so they show a change later than a log line does. */
+const AVERAGED_SECONDS = 240;
 
 const common = {
   version: '1',
@@ -516,6 +518,36 @@ export function describeEvidence(item: IncidentEvidence): string {
   }
 }
 
+/** The latest beginning that still fits a cause of this symptom. Null if it is not known when it began. */
+function latestBeginning(
+  evidence: IncidentEvidence[],
+  symptomId: string,
+  stepSeconds: number,
+): ((item: IncidentEvidence) => number) | null {
+  const at = evidence.find(({ id }) => id === symptomId)?.at;
+  if (!at) return null;
+  return ({ repeat }) => {
+    const measure = repeat?.query.measure;
+    const isAveraged = measure !== undefined && measure !== 'value';
+    const seconds = TOLERANCE_STEPS * stepSeconds + (isAveraged ? AVERAGED_SECONDS : 0);
+    return Date.parse(at) + seconds * 1000;
+  };
+}
+
+/** Without what began after the symptom: something later says nothing against another cause. */
+export function speaksAgainst(
+  contradicts: string[],
+  evidence: IncidentEvidence[],
+  symptomId: string,
+  stepSeconds: number,
+): string[] {
+  const latest = latestBeginning(evidence, symptomId, stepSeconds);
+  return contradicts.filter((wanted) => {
+    const item = evidence.find(({ id }) => id === wanted);
+    return !item?.at || !latest || Date.parse(item.at) <= latest(item);
+  });
+}
+
 /** Says how far the evidence carries a proposed cause. The model's own confidence plays no part. */
 export function weigh(
   cause: { supports: string[]; contradicts: string[] },
@@ -524,7 +556,6 @@ export function weigh(
   stepSeconds: number,
 ): { strength: 'strong' | 'weak'; doubts: string[] } {
   const byId = new Map(evidence.map((item) => [item.id, item]));
-  const symptom = byId.get(symptomId);
   const supports = cause.supports.flatMap((id) => byId.get(id) ?? []);
   const changed = supports.filter(({ state, id }) => state !== 'normal' && id !== symptomId);
   const doubts: string[] = [];
@@ -534,11 +565,17 @@ export function weigh(
     doubts.push('Only one kind of evidence supports it.');
   }
   if (cause.contradicts.length) doubts.push('Some evidence speaks against it.');
-  if (!symptom?.at) doubts.push('It is not clear when the symptom began.');
+  const latest = latestBeginning(evidence, symptomId, stepSeconds);
+  const dated = changed.filter(({ at }) => at !== null);
+  if (!latest) doubts.push('It is not clear when the symptom began.');
   else {
-    const times = changed.flatMap(({ at }) => (at ? [Date.parse(at)] : []));
-    const latest = Date.parse(symptom.at) + TOLERANCE_STEPS * stepSeconds * 1000;
-    if (times.length && Math.min(...times) > latest) doubts.push('It began after the symptom did.');
+    const later = dated.filter((item) => Date.parse(item.at!) > latest(item));
+    // A release or restart that came later is not the cause, whatever else is named beside it.
+    if (
+      later.some(({ kind }) => kind === 'change') ||
+      (later.length && later.length === dated.length)
+    )
+      doubts.push('It began after the symptom did.');
   }
   return { strength: doubts.length ? 'weak' : 'strong', doubts };
 }
@@ -629,7 +666,7 @@ export function createIncidentAgent(adapters: Partial<IncidentAdapters> = {}) {
 
   return defineAgent({
     id: 'incident-response',
-    version: '5',
+    version: '6',
     name: 'Incident Response',
     description:
       'Investigates an incident from your metrics and logs: what changed, when, and the likely cause. It only reads, and recommends what to do.',
@@ -941,7 +978,8 @@ ${QUERY_HELP}`,
 - "impact": what users or other systems noticed, as far as the evidence shows it. Empty if unknown.
 - "symptom": the id of the evidence that best shows the reported problem.
 - "causes": up to three possible causes, the most likely first. "supports" and "contradicts" list \
-evidence ids. A cause comes before its effect. Do not list a consequence as a cause. If the evidence \
+evidence ids. Evidence contradicts a cause only if it could hardly be as it is with that cause. \
+Another change that is unrelated or came later does not. A cause comes before its effect. Do not list a consequence as a cause. If the evidence \
 does not point to a cause, return none.
 - "recommendation": what a person should do about that cause, starting with the safest step.
 - "unknowns": what the evidence leaves open and would matter.
@@ -963,7 +1001,12 @@ Do not put ids in the text, and do not state numbers that are not in the evidenc
           const checked = {
             ...cause,
             supports: existing(cause.supports),
-            contradicts: existing(cause.contradicts),
+            contradicts: speaksAgainst(
+              existing(cause.contradicts),
+              evidence,
+              answer.symptom,
+              window.step,
+            ),
           };
           return { ...checked, ...weigh(checked, evidence, answer.symptom, window.step) };
         });
