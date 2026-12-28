@@ -76,12 +76,17 @@ export function useUsage(days: number) {
   });
 }
 
-export function usePerformance(days: number) {
+export function usePerformance(days: number, filter: { agentId: string; provider: string }) {
   const id = useWorkspaceId();
   return useQuery({
-    queryKey: ['performance', id, days],
-    queryFn: () =>
-      api<{ data: PerformanceSummary }>('GET', `/workspaces/${id}/performance?days=${days}`),
+    queryKey: ['performance', id, days, filter],
+    queryFn: () => {
+      const query = new URLSearchParams({ days: String(days) });
+      for (const [name, value] of Object.entries(filter)) if (value) query.set(name, value);
+      return api<{ data: PerformanceSummary }>('GET', `/workspaces/${id}/performance?${query}`);
+    },
+    // Keeps the page, and the filter somebody is using, while the next numbers load.
+    placeholderData: (previous) => previous,
     select: ({ data }) => data,
     staleTime: 0,
     refetchInterval: 30_000,

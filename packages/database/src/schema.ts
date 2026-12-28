@@ -484,6 +484,10 @@ export const usageRecord = pgTable(
     outputTokens: integer('output_tokens').notNull(),
     /** Millionths of a US dollar. Null when the model's price is not known. */
     costMicroUsd: bigint('cost_micro_usd', { mode: 'number' }),
+    /** Until the answer, tries of the client library included. Null for calls from before it was measured. */
+    durationMs: integer('duration_ms'),
+    /** Why there was no answer. Such a call has no tokens and no known price, so it counts as free. */
+    error: text('error'),
     createdAt: createdAt(),
   },
   (t) => [

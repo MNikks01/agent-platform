@@ -125,7 +125,11 @@ and measured.
 A refused call leaves a `tool.denied` event in the run. If the agent reached for a tool it does not have, or
 that the role or the mode forbids, the audit log gets a `tool.refused` entry too. Neither holds the
 parameters. Every call that starts has a span `execute_tool <name>` and is counted in `agent.tool.duration`;
-refusals are counted in `agent.tool.refused`.
+refusals are counted in `agent.tool.refused`. A model call is timed in `agent.model.duration` and kept with its
+duration, and with the reason if no answer came. A call that a person or a shutdown stopped is not kept.
+
+Each worker writes itself into a list in Redis every ten seconds, with its agents and places, and counts as gone
+after thirty. The performance page reads the list. Nothing depends on it: a run is safe without it.
 
 **Modes.** Every tool declares its risk and its effect: it `reads`, it `prepares` something in a throw-away
 copy such as a sandbox, or it `changes` something else. One function, `decide` in

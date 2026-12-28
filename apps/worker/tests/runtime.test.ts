@@ -11,6 +11,7 @@ import {
   type ToolDefinition,
   type Agent,
   type LanguageModel,
+  RunError,
 } from '@platform/agent-runtime';
 import { diagnosticAgent } from '@platform/agents/diagnostic';
 import { EXECUTION_STATUSES, type Mode } from '@platform/contracts';
@@ -19,6 +20,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { createRoster } from '@platform/messaging';
 import pg from 'pg';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
@@ -269,6 +271,58 @@ describe('limits', () => {
       tx.select().from(schema.usageRecord).where(eq(schema.usageRecord.executionId, id)),
     );
     expect(usage.map((row) => row.costMicroUsd)).toEqual([7, 7, 7]);
+    expect(usage.every((row) => row.durationMs !== null && row.error === null)).toBe(true);
+  });
+
+  it('records a model call without an answer, but not one that a person stopped', async () => {
+    const agent = testAgent([], {
+      async first({ generate }) {
+        await generate({ model: 'test/slow', system: '', messages: [] });
+        return { done: null };
+      },
+    });
+    const calls = (id: string) =>
+      withContext(r.db, r.owner, (tx) =>
+        tx.select().from(schema.usageRecord).where(eq(schema.usageRecord.executionId, id)),
+      );
+    const failing = work([agent], {
+      generate: async () => {
+        await delay(60);
+        throw new RunError('MODEL_NO_CREDIT', 'out of credit');
+      },
+    });
+    const failed = await r.start(agent, {});
+    expect((await r.waitFor(failed, 'FAILED')).run.error?.code).toBe('MODEL_NO_CREDIT');
+    const [call, ...more] = await calls(failed);
+    expect(more).toEqual([]);
+    expect(call).toMatchObject({ model: 'test/slow', error: 'MODEL_NO_CREDIT', costMicroUsd: 0 });
+    expect(call!.durationMs).toBeGreaterThanOrEqual(50);
+    await failing.stop();
+
+    let asked = false;
+    work([agent], {
+      generate: () => {
+        asked = true;
+        return new Promise(() => {});
+      },
+    });
+    const stopped = await r.start(agent, {});
+    await vi.waitFor(() => expect(asked).toBe(true), 10_000);
+    await r.cancel(stopped);
+    await r.waitFor(stopped, 'CANCELLED');
+    expect(await calls(stopped)).toEqual([]);
+  });
+
+  it('is on the list of workers until it stops', async () => {
+    const agent = testAgent([], {});
+    const present = async () =>
+      (await createRoster(r.redis).present()).filter(({ agents }) => agents.includes(agent.id));
+    const worker = work([agent]);
+    await vi.waitFor(async () =>
+      expect(await present()).toEqual([expect.objectContaining({ places: 5 })]),
+    );
+    await worker.stop();
+    expect(await present()).toEqual([]);
   });
 
   it('stops at the monthly budget of the workspace, counting this month only', async () => {

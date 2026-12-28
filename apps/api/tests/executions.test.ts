@@ -305,8 +305,8 @@ it('sums up how runs, tools and approvals went, without agents the reader may no
   const user = await t.createUser('measured');
   const id = await t.createWorkspace(user);
   const own = `/workspaces/${id}`;
-  const summary = async (reader = user) => {
-    const response = await reader.call('GET', `${own}/performance?days=1`);
+  const summary = async (reader = user, filter = '') => {
+    const response = await reader.call('GET', `${own}/performance?days=1${filter}`);
     expect(response.statusCode, response.body).toBe(200);
     return response.json<{ data: PerformanceSummary }>().data;
   };
@@ -315,6 +315,8 @@ it('sums up how runs, tools and approvals went, without agents the reader may no
     failures: [],
     tools: [],
     approvals: { approved: 0, medianDecisionMs: null },
+    models: [],
+    filters: { agents: [], providers: [] },
   });
   const run = async (input: object, agentId = 'diagnostic') => {
     const response = await user.call('POST', `${own}/executions`, { agentId, input });
@@ -338,11 +340,13 @@ it('sums up how runs, tools and approvals went, without agents the reader may no
   const [request] = pending.json<{ data: { id: string }[] }>().data;
   await user.call('POST', `${own}/approvals/${request!.id}/decision`, { decision: 'reject' });
   await until(asking, ['COMPLETED', 'FAILED']);
+  const model = { scenario: 'model', model: 'openrouter/made-up' };
+  await until(await run(model), ['FAILED']);
 
   const all = await summary();
   const diagnostic = all.agents.find(({ agentId }) => agentId === 'diagnostic')!;
   expect(diagnostic.cancelled).toBe(0);
-  expect(diagnostic.completed + diagnostic.failed).toBe(4);
+  expect(diagnostic.completed + diagnostic.failed).toBe(5);
   expect(diagnostic.medianMs).toBeGreaterThan(0);
   expect(diagnostic.averageMs).toBeGreaterThan(0);
   expect(diagnostic.p95Ms).toBeGreaterThanOrEqual(diagnostic.medianMs!);
@@ -355,10 +359,44 @@ it('sums up how runs, tools and approvals went, without agents the reader may no
   expect(all.approvals).toMatchObject({ approved: 0, rejected: 1, pending: 0 });
   expect(all.approvals.medianDecisionMs).toBeGreaterThan(0);
   expect(all.hidden).toBe(false);
+  // The rejected call was not carried out, so it is no failure of the tool.
+  const guarded = all.tools.find(({ tool }) => tool === 'diagnostic.guarded');
+  expect(guarded).toMatchObject({ calls: 0, failed: 0, refused: 1, medianMs: null });
+  expect(all.models).toEqual([
+    {
+      model: 'openrouter/made-up',
+      calls: 1,
+      failed: 1,
+      error: 'MODEL_FAILED',
+      medianMs: null,
+      p95Ms: null,
+    },
+  ]);
+  expect(diagnostic.costPerCompletedUsd).toBe(0);
+  expect(all.filters).toEqual({
+    agents: ['diagnostic', 'security-analyst'],
+    providers: ['openrouter'],
+  });
+  const ready = { agentId: 'diagnostic', workers: 1, places: 5, queued: 0, running: 0, lost: 0 };
+  await vi.waitFor(async () =>
+    expect((await summary()).now).toContainEqual(expect.objectContaining(ready)),
+  );
+
+  const asked = await summary(user, '&provider=openrouter');
+  expect(asked.agents).toMatchObject([{ agentId: 'diagnostic', completed: 0, failed: 1 }]);
+  expect(asked.agents[0]!.costPerCompletedUsd).toBeNull();
+  expect(asked.approvals.rejected).toBe(0);
+  expect(asked.filters).toEqual(all.filters);
+  expect((await summary(user, '&provider=anthropic')).agents).toEqual([]);
+  const one = await summary(user, '&agentId=security-analyst');
+  expect(one.agents.map(({ agentId }) => agentId)).toEqual(['security-analyst']);
+  expect(one.now.map(({ agentId }) => agentId)).toEqual(['security-analyst']);
 
   const seen = await summary(await t.addMember(user, id, 'VIEWER'));
   expect(JSON.stringify(seen)).not.toContain('security-analyst');
   expect(seen.hidden).toBe(true);
+  const guest = await t.addMember(user, id, 'VIEWER');
+  expect((await summary(guest, '&agentId=security-analyst')).failures).toEqual([]);
 });
 
 it('exports everything a workspace holds, whole and without secrets', async () => {

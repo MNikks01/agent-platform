@@ -34,6 +34,7 @@ const tracer = trace.getTracer('agent-runtime');
 const meter = metrics.getMeter('agent-runtime');
 const duration = meter.createHistogram('agent.execution.active_time', { unit: 'ms' });
 const tokens = meter.createCounter('agent.model.tokens');
+const modelTime = meter.createHistogram('agent.model.duration', { unit: 'ms' });
 
 export interface Notifier {
   /** Asks a worker to pick the run up. Best effort: the sweeper finds runs this misses. */
@@ -417,14 +418,24 @@ class Run {
       async (span) => {
         try {
           const { signal } = controller;
+          const startedAt = performance.now();
+          const took = () => Math.round(performance.now() - startedAt);
           const answer = this.deps.model.generate(
             { ...request, maxOutputTokens },
             { signal, maxRetries },
           );
-          const response = await untilAborted(answer, signal).catch((cause: unknown) => {
-            if (cause instanceof RunError || signal.aborted) throw cause;
-            throw new RunError('MODEL_FAILED', 'The model provider did not answer', { cause });
+          const response = await untilAborted(answer, signal).catch(async (cause: unknown) => {
+            // Stopped from here, which says nothing about the provider.
+            if (signal.aborted) throw cause;
+            const error =
+              cause instanceof RunError
+                ? cause
+                : new RunError('MODEL_FAILED', 'The model provider did not answer', { cause });
+            await this.recordFailedCall(request.model, error.code, took());
+            throw error;
           });
+          const durationMs = took();
+          modelTime.record(durationMs, { 'gen_ai.request.model': request.model });
           const { inputTokens, outputTokens, costMicroUsd } = response;
           span.setAttributes({
             'gen_ai.usage.input_tokens': inputTokens,
@@ -442,6 +453,7 @@ class Run {
               inputTokens,
               outputTokens,
               costMicroUsd,
+              durationMs,
             });
             return updateExecution(tx, ref, {
               from: ['RUNNING'],
@@ -463,6 +475,17 @@ class Run {
           span.end();
         }
       },
+    );
+  }
+
+  private async recordFailedCall(model: string, error: string, durationMs: number) {
+    modelTime.record(durationMs, { 'gen_ai.request.model': model, 'error.type': error });
+    const { workspaceId, executionId } = this.ref;
+    const none = { inputTokens: 0, outputTokens: 0, costMicroUsd: 0 };
+    await this.transaction((tx) =>
+      tx
+        .insert(usageRecord)
+        .values({ workspaceId, executionId, model, durationMs, error, ...none }),
     );
   }
 

@@ -31,6 +31,7 @@ import {
   eq,
   gte,
   inArray,
+  isNull,
   lt,
   max,
   notInArray,
@@ -337,7 +338,7 @@ export const executionRoutes =
               cost,
             })
             .from(usageRecord)
-            .where(gte(usageRecord.createdAt, since))
+            .where(and(gte(usageRecord.createdAt, since), isNull(usageRecord.error)))
             .groupBy(usageRecord.model)
             .orderBy(asc(usageRecord.model));
           const costs = await tx

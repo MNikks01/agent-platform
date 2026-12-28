@@ -742,6 +742,9 @@ test('the overview, usage, agent and audit screens show what really happened', a
   await expect(page.getByRole('row', { name: /^Diagnostic 1 1 0 / })).toBeVisible();
   await expect(page.getByRole('row', { name: /^STEP_LIMIT Diagnostic 1 / })).toBeVisible();
   await expect(page.getByRole('row', { name: /^diagnostic\./ }).first()).toBeVisible();
+  await expect(page.getByRole('row', { name: /^Diagnostic .* None waits 0$/ })).toBeVisible();
+  await page.getByLabel('Agent', { exact: true }).selectOption('Diagnostic');
+  await expect(page.getByRole('row', { name: /^STEP_LIMIT Diagnostic 1 / })).toBeVisible();
   await inspect(page, 'performance');
 
   await page.getByRole('link', { name: 'Test results' }).click();
