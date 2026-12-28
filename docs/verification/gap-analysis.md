@@ -44,7 +44,7 @@ evaluations with a real model are separate, and only the last say something abou
 | Agent                | Real model, free | Version tested | Version now | Verdict                     |
 | -------------------- | ---------------- | -------------- | ----------- | --------------------------- |
 | Deep Research        | 6 of 6           | 7              | 7           | Passed                      |
-| Software Engineering | 4 of 4           | 7              | 7           | Passed, in local containers |
+| Software Engineering | 4 of 4           | 8              | 8           | Passed, in local containers |
 | Incident Response    | 6 of 6           | 9              | 9           | Passed, not every time      |
 | Security Analyst     | 8 of 8           | 3              | 3           | Passed                      |
 | DevOps               | 13 of 13         | 4              | 4           | Passed                      |

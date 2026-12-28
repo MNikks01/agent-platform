@@ -134,7 +134,7 @@ The owner's third document, of 28 December 2026: [next evolution](next-evolution
 - [x] 8f People rate finished reports: helpful or not, accuracy, evidence, what was wrong, a comment. A page counts them by agent and version, with the most frequent problem. No model gets them. The test results page compares evaluations over time. _Tested against a real database and in the browser._
 - [ ] 8g Integrations: GitHub Actions and deployments, then CloudTrail and AWS costs. Waits for the owner's accounts.
 - [x] 8h Architecture review as an agent ([ADR 14](adr/0014-agents-beyond-the-five.md)): code counts how files depend on each other, the model judges, and every finding quotes a file. _Tested in local containers and in the browser. 4 of 4 cases with a free real model; the real sandbox service is still open._
-- [ ] 8h2 More test engineering in Software Engineering: files that no test reaches, tests that pass only sometimes.
+- [x] 8h2 More test engineering in Software Engineering: a review names files that no test reaches, and tests that pass only sometimes are noticed. _Tested in local containers. 4 of 4 cases with a free real model._
 - [ ] 8h3 Costs in DevOps. Waits for an AWS account.
 - [x] 8i A supervisor on top of handoffs ([ADR 15](adr/0015-supervisor-on-handoffs.md)): up to three agents, one after the other, then one report that quotes theirs and shows where they disagree. _Tested on the real runtime and in the browser. 5 of 5 cases with a free real model, which had written reports in place of the other agents._
 
