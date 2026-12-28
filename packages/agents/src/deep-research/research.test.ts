@@ -254,8 +254,8 @@ describe('the agent', () => {
     const replies = { claims: quoteFirst, same: () => noReview };
     const { report } = await run('known answer', {
       ...replies,
-      answer: (material) =>
-        asked++ ? writeAll(material) : { answer: [{ text: ' ', claims: [] }], sections: [] },
+      answer: (material, call) =>
+        asked++ ? writeAll(material, call) : { answer: [{ text: ' ', claims: [] }], sections: [] },
     });
     expect(report.answer[0]!.claims).not.toEqual([]);
     await expect(
