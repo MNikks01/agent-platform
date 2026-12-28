@@ -214,7 +214,8 @@ const reviewShape = z.object({
   unanswered: z.array(z.string()),
 });
 const writeShape = z.object({
-  answer: z.array(paragraph),
+  // It is asked only when there is evidence, so an answer without words is a mistake.
+  answer: z.array(paragraph).refine((all) => all.some(({ text }) => text.trim())),
   sections: z.array(z.object({ heading: z.string(), paragraphs: z.array(paragraph) })),
 });
 
@@ -261,9 +262,13 @@ const periodOf = ({ input: { publishedAfter, publishedBefore } }: State): Period
 const tidyQueries = (queries: string[], max: number) =>
   [...new Set(queries.map((query) => query.trim().slice(0, 400)).filter(Boolean))].slice(0, max);
 
-/** Differences in spacing, quotation marks and dashes are typesetting, not content. */
+/**
+ * Differences in spacing, quotation marks and dashes are typesetting, not content. Some models write a
+ * line break as the two characters \n.
+ */
 const normalise = (text: string) =>
   text
+    .replace(/\\[nrt]/g, ' ')
     .normalize('NFKC')
     .replace(/[\u2018\u2019\u201a\u201b]/g, "'")
     .replace(/[\u201c-\u201f]/g, '"')
@@ -419,7 +424,7 @@ export function createResearchAgent(adapters: Partial<ResearchAdapters> = {}) {
 
   return defineAgent({
     id: 'deep-research',
-    version: '5',
+    version: '6',
     name: 'Deep Research',
     description:
       'Answers a question from public web pages and PDFs. Every statement links to a quotation that was checked against its page.',

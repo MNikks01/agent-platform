@@ -62,6 +62,14 @@ describe('quotations', () => {
     expect(occursIn('"The bridge - all of it - opened in 1988."', text)).toBe(false);
     expect(occursIn('The bridge ... opened in 1987.', text)).toBe(false);
   });
+  it('accepts a line break that a model wrote as two characters', () => {
+    expect(occursIn(String.raw`He said:\n"The bridge - all of it - opened in 1987."`, text)).toBe(
+      true,
+    );
+    expect(occursIn(String.raw`He said:\n"The bridge - all of it - opened in 1988."`, text)).toBe(
+      false,
+    );
+  });
   it('rejects passages too short to prove anything', () => {
     expect(occursIn('1987', text)).toBe(false);
     expect(occursIn('', text)).toBe(false);
@@ -239,6 +247,20 @@ describe('the agent', () => {
     await expect(run('known answer', { queries: () => undefined })).rejects.toMatchObject({
       code: 'MODEL_OUTPUT_INVALID',
     });
+  });
+
+  it('does not hand over a report without an answer when there is evidence for one', async () => {
+    let asked = 0;
+    const replies = { claims: quoteFirst, same: () => noReview };
+    const { report } = await run('known answer', {
+      ...replies,
+      answer: (material) =>
+        asked++ ? writeAll(material) : { answer: [{ text: ' ', claims: [] }], sections: [] },
+    });
+    expect(report.answer[0]!.claims).not.toEqual([]);
+    await expect(
+      run('known answer', { ...replies, answer: () => ({ answer: [], sections: [] }) }),
+    ).rejects.toMatchObject({ code: 'MODEL_OUTPUT_INVALID' });
   });
 
   it('says which parts of the question stay open', async () => {
