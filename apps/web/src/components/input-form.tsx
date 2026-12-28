@@ -4,6 +4,7 @@ import { controlClass, Field } from './ui.tsx';
 
 interface Property {
   type?: string;
+  format?: string;
   title?: string;
   description?: string;
   enum?: string[];
@@ -20,9 +21,11 @@ interface Schema {
 
 const isNumber = ({ type }: Property) => type === 'integer' || type === 'number';
 
+const isTime = ({ format }: Property) => format === 'date-time';
+
 /**
  * A form for an agent's own input schema, so a new agent needs no new screen. It covers text,
- * numbers, choices and switches. The server validates the result against the full schema.
+ * numbers, choices, switches, days and times. The server validates the result against the full schema.
  */
 export function InputFields({ schema }: { schema: Schema }) {
   return Object.entries(schema.properties ?? {}).map(([name, property]) => (
@@ -85,6 +88,8 @@ function Control({
       />
     );
   }
+  if (property.format === 'date') return <input {...common} type="date" />;
+  if (isTime(property)) return <input {...common} type="datetime-local" />;
   const { minLength, maxLength } = property;
   if ((maxLength ?? 0) <= 500) {
     return <input {...common} defaultValue={start} minLength={minLength} maxLength={maxLength} />;
@@ -114,6 +119,9 @@ export function readInput(schema: Schema, form: FormData): Record<string, unknow
   for (const [name, property] of Object.entries(schema.properties ?? {})) {
     const value = form.get(name);
     if (property.type === 'boolean') input[name] = value === 'on';
+    // The browser gives the reader's local time without saying so.
+    else if (typeof value === 'string' && value && isTime(property))
+      input[name] = new Date(value).toISOString();
     else if (value) input[name] = isNumber(property) ? Number(value) : value;
   }
   return input;

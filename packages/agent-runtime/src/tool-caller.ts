@@ -1,30 +1,46 @@
-import { roleHasPermission } from '@platform/contracts';
+import { metrics, SpanStatusCode, trace } from '@opentelemetry/api';
+import { decide, roleHasPermission } from '@platform/contracts';
 import { schema, writeAudit, type Transaction } from '@platform/database';
-import { and, count, eq, gt, sql } from 'drizzle-orm';
+import { and, count, eq, gt, isNull, sql } from 'drizzle-orm';
 import type { z } from 'zod';
-import type { CallOptions, Limits } from './agent.ts';
+import type { Agent, AgentRegistry, CallOptions, Limits } from './agent.ts';
 import { RunError, RunStopped, toFailure, ToolError } from './errors.ts';
+import { childOf, prepareHandoff, resultOf, startHandoff } from './handoff.ts';
 import { operationHash, storable } from './json.ts';
+import { isFinished } from './lifecycle.ts';
+import { currentMode } from './settings.ts';
 import {
   currentRole,
+  familyUsage,
   lockExecution,
   updateExecution,
   type Execution,
   type ExecutionRef,
   type NewEvent,
 } from './store.ts';
-import { needsApproval, type ToolDefinition } from './tool.ts';
+import type { ToolDefinition } from './tool.ts';
 
-const { approval, toolExecution } = schema;
+const { agentExecution, approval, toolExecution } = schema;
 type ToolRow = typeof toolExecution.$inferSelect;
 
 const APPROVAL_LIFETIME_MS = 24 * 60 * 60 * 1000;
 
+/** Refusals that say an agent reached for something it may not have. They go to the audit log too. */
+const OVERREACH = ['TOOL_NOT_ALLOWED', 'PERMISSION_DENIED', 'MODE_FORBIDS'];
+
+const tracer = trace.getTracer('agent-runtime');
+const meter = metrics.getMeter('agent-runtime');
+const callTime = meter.createHistogram('agent.tool.duration', { unit: 'ms' });
+const refusals = meter.createCounter('agent.tool.refused');
+
 export interface ToolCallerOptions {
   ref: ExecutionRef;
   lease: string;
-  tools: ToolDefinition[];
+  agent: Pick<Agent, 'id' | 'tools' | 'defaultMode'>;
+  /** For handing over to another agent. */
+  agents: AgentRegistry;
   limits: Limits;
+  maxCostUsd: number | null;
   stepNumber: number;
   signal: AbortSignal;
   /** Runs a transaction in the run's workspace. */
@@ -42,10 +58,11 @@ const refuse = (error: ToolError | RunError | RunStopped): Admission => ({ kind:
 /**
  * The only way from an agent to an effect. Admission checks, in order: the tool is on the agent's
  * list, the input fits, the run is still ours, the budget and rate allow it, the initiating person
- * may do it now, and, where the risk needs it, a person approved exactly this.
+ * may do it now, the mode of the agent allows it, and, where that needs it, a person approved exactly
+ * this. A refusal is recorded like a call.
  */
 export function createToolCaller(options: ToolCallerOptions) {
-  const { ref, limits, transaction } = options;
+  const { ref, agent, limits, transaction } = options;
   let nextCall = 0;
   let free = limits.maxParallelTools;
   const waiting: (() => void)[] = [];
@@ -75,10 +92,20 @@ export function createToolCaller(options: ToolCallerOptions) {
     callOptions: CallOptions,
   ): Promise<unknown> {
     options.signal.throwIfAborted();
-    const tool = options.tools.find((candidate) => candidate.name === name);
-    if (!tool) throw new ToolError('TOOL_NOT_ALLOWED', `This agent has no tool "${name}"`);
+    const tool = agent.tools.find((candidate) => candidate.name === name);
+    if (!tool) {
+      // The name can come from a model, so it is kept short and out of the metrics.
+      const wanted = storable(name.slice(0, 100));
+      const error = new ToolError('TOOL_NOT_ALLOWED', `This agent has no tool "${wanted}"`);
+      await transaction((tx) => recordRefusal(tx, wanted, error));
+      throw error;
+    }
     const parsed = tool.input.safeParse(rawInput);
-    if (!parsed.success) throw new ToolError('INVALID_INPUT', describe(parsed.error));
+    if (!parsed.success) {
+      const error = new ToolError('INVALID_INPUT', describe(parsed.error));
+      await transaction((tx) => recordRefusal(tx, tool.name, error));
+      throw error;
+    }
     const input = storable(parsed.data);
     const hash = operationHash(tool, input);
 
@@ -94,7 +121,7 @@ export function createToolCaller(options: ToolCallerOptions) {
     tool: ToolDefinition,
     input: unknown,
     hash: string,
-    { reason = '', impact = '' }: CallOptions,
+    callOptions: CallOptions,
   ): Promise<Admission> {
     const run = await lockExecution(tx, ref.executionId);
     if (run?.leaseOwner !== options.lease) return refuse(new RunStopped('lease_lost'));
@@ -117,50 +144,136 @@ export function createToolCaller(options: ToolCallerOptions) {
       }
       const settled = await settle(tx, tool, previous);
       if (settled) return settled;
-    } else {
-      const refusal = await checkBudget(tx, run, tool);
-      if (refusal) return refuse(refusal);
     }
+    const forbid = async (error: ToolError | RunError) => {
+      if (previous) await finish(tx, previous.id, tool, 'DENIED', { error: toFailure(error) });
+      await recordRefusal(tx, tool.name, error, previous);
+      return refuse(error);
+    };
+    const refusal = previous ? undefined : await checkBudget(tx, run, tool);
+    if (refusal) return forbid(refusal);
 
     const role = await currentRole(tx, ref.workspaceId, ref.userId);
     if (!role || !roleHasPermission(role, tool.permission)) {
-      const error = new RunError(
-        'PERMISSION_DENIED',
-        'The person who started this run lost the right to do this',
+      return forbid(
+        new RunError(
+          'PERMISSION_DENIED',
+          'The person who started this run lost the right to do this',
+        ),
       );
-      return refuse(error);
     }
 
-    if (!needsApproval(tool)) {
-      return start(tx, previous?.id ?? (await insert(tx, callKey, tool, input, hash)), tool, input);
+    const mode = await currentMode(tx, ref.workspaceId, agent, run);
+    const verdict = decide(mode, tool);
+    if (verdict === 'deny') {
+      return forbid(
+        new ToolError(
+          'MODE_FORBIDS',
+          mode === 'ASSISTED'
+            ? `This agent prepares changes and leaves them to a person, so it may not use "${tool.name}"`
+            : `In its present mode this agent may not use "${tool.name}"`,
+        ),
+      );
     }
-    if (!previous) {
-      const id = await insert(tx, callKey, tool, input, hash);
-      const [request] = await tx
-        .insert(approval)
-        .values({
-          workspaceId: ref.workspaceId,
-          executionId: ref.executionId,
-          toolExecutionId: id,
-          tool: tool.name,
-          requiredPermission: tool.permission,
-          risk: tool.risk,
-          target: tool.target(input),
-          parameters: input,
-          operationHash: hash,
-          agentReason: storable(reason.slice(0, 2000)),
-          expectedImpact: storable(impact.slice(0, 2000)),
-          requestedBy: ref.userId,
-          expiresAt: new Date(Date.now() + APPROVAL_LIFETIME_MS),
-        })
-        .returning();
-      await record(tx, {
-        type: 'approval.requested',
-        payload: { approvalId: request!.id, tool: tool.name, target: request!.target },
+
+    // Once a person was asked, their answer counts, even if the mode no longer asks.
+    const request = previous && (await findApproval(tx, previous.id));
+    if (request) return useApproval(tx, tool, input, hash, previous.id, request);
+    if (tool.handoff && verdict === 'allow') {
+      const terms = { ...options, run, role, mode, terms: tool.handoff };
+      return handOver(tx, terms, tool, input, previous, forbid, () =>
+        insert(tx, callKey, tool, input, hash),
+      );
+    }
+    const id = previous?.id ?? (await insert(tx, callKey, tool, input, hash));
+    if (verdict === 'allow') return start(tx, id, tool, input);
+    await requestApproval(tx, id, tool, input, hash, callOptions);
+    return refuse(new RunStopped('suspended'));
+  }
+
+  /** The run pauses while another agent works, and comes back here when that has ended. */
+  async function handOver(
+    tx: Transaction,
+    asking: Omit<Parameters<typeof prepareHandoff>[1], 'maxTokens'>,
+    tool: ToolDefinition,
+    input: unknown,
+    previous: ToolRow | undefined,
+    forbid: (error: ToolError) => Promise<Admission>,
+    insertCall: () => Promise<string>,
+  ): Promise<Admission> {
+    const child = previous && (await childOf(tx, previous.id));
+    if (child) {
+      if (!isFinished(child.status)) return refuse(new RunStopped('suspended'));
+      const output = storable(tool.output.parse(resultOf(child, tool.maxOutputBytes)));
+      await finish(tx, previous.id, tool, 'SUCCEEDED', { output });
+      // What the other agent used is taken from this run's limit, not added to its own use.
+      const { tokens } = await familyUsage(tx, child.id);
+      await updateExecution(tx, ref, {
+        from: ['RUNNING'],
+        set: { maxTokens: limits.maxTokens - tokens },
+        events: [],
       });
-      return refuse(new RunStopped('suspended'));
+      return { kind: 'replay', output };
     }
-    return useApproval(tx, tool, input, hash, previous);
+    const [open] = await tx
+      .select({ id: agentExecution.id })
+      .from(agentExecution)
+      .where(
+        and(
+          eq(agentExecution.parentExecutionId, ref.executionId),
+          isNull(agentExecution.finishedAt),
+        ),
+      );
+    // One at a time. This call gets its turn when the step runs again.
+    if (open) return refuse(new RunStopped('suspended'));
+    const given = tool.input.parse(input) as Parameters<typeof prepareHandoff>[2];
+    const prepared = await prepareHandoff(tx, { ...asking, maxTokens: limits.maxTokens }, given);
+    if (prepared instanceof ToolError) return forbid(prepared);
+    const id = await insertCall();
+    const { id: childExecutionId } = await startHandoff(tx, ref, id, prepared);
+    await start(tx, id, tool, input, { childExecutionId });
+    return refuse(new RunStopped('suspended'));
+  }
+
+  async function findApproval(tx: Transaction, toolExecutionId: string) {
+    const [request] = await tx
+      .select()
+      .from(approval)
+      .where(eq(approval.toolExecutionId, toolExecutionId))
+      .for('update');
+    return request;
+  }
+
+  async function requestApproval(
+    tx: Transaction,
+    id: string,
+    tool: ToolDefinition,
+    input: unknown,
+    hash: string,
+    { reason = '', impact = '' }: CallOptions,
+  ): Promise<void> {
+    const [request] = await tx
+      .insert(approval)
+      .values({
+        workspaceId: ref.workspaceId,
+        executionId: ref.executionId,
+        toolExecutionId: id,
+        tool: tool.name,
+        requiredPermission: tool.permission,
+        risk: tool.risk,
+        target: tool.target(input),
+        parameters: input,
+        operationHash: hash,
+        agentReason: storable(reason.slice(0, 2000)),
+        expectedImpact: storable(impact.slice(0, 2000)),
+        requestedBy: ref.userId,
+        expiresAt: new Date(Date.now() + APPROVAL_LIFETIME_MS),
+      })
+      .returning();
+    await record(tx, {
+      type: 'approval.requested',
+      payload: { approvalId: request!.id, tool: tool.name, target: request!.target },
+    });
   }
 
   /** Handles a call made before this step was repeated. Undefined means it should go ahead. */
@@ -218,17 +331,12 @@ export function createToolCaller(options: ToolCallerOptions) {
     tool: ToolDefinition,
     input: unknown,
     hash: string,
-    row: ToolRow,
+    id: string,
+    request: typeof approval.$inferSelect,
   ): Promise<Admission> {
-    const [request] = await tx
-      .select()
-      .from(approval)
-      .where(eq(approval.toolExecutionId, row.id))
-      .for('update');
-    if (!request) throw new Error(`Tool execution ${row.id} has no approval`);
     const deny = async (code: string, message: string) => {
       const error = new ToolError(code, message);
-      await finish(tx, row.id, tool, 'DENIED', { error: toFailure(error) });
+      await finish(tx, id, tool, 'DENIED', { error: toFailure(error) });
       return refuse(error);
     };
     if (request.expiresAt <= new Date() && !request.consumedAt) {
@@ -259,7 +367,7 @@ export function createToolCaller(options: ToolCallerOptions) {
         requestId: ref.executionId,
       });
     }
-    return start(tx, row.id, tool, input);
+    return start(tx, id, tool, input);
   }
 
   async function insert(
@@ -297,6 +405,7 @@ export function createToolCaller(options: ToolCallerOptions) {
     id: string,
     tool: ToolDefinition,
     input: unknown,
+    more: Record<string, unknown> = {},
   ): Promise<Admission> {
     await tx
       .update(toolExecution)
@@ -304,12 +413,30 @@ export function createToolCaller(options: ToolCallerOptions) {
       .where(eq(toolExecution.id, id));
     await record(tx, {
       type: 'tool.started',
-      payload: { toolExecutionId: id, tool: tool.name, target: tool.target(input) },
+      payload: { toolExecutionId: id, tool: tool.name, target: tool.target(input), ...more },
     });
     return { kind: 'execute', id };
   }
 
-  async function execute(tool: ToolDefinition, input: unknown, id: string): Promise<unknown> {
+  function execute(tool: ToolDefinition, input: unknown, id: string): Promise<unknown> {
+    const attributes = { 'gen_ai.operation.name': 'execute_tool', 'gen_ai.tool.name': tool.name };
+    return tracer.startActiveSpan(`execute_tool ${tool.name}`, { attributes }, async (span) => {
+      const began = performance.now();
+      let outcome = 'ok';
+      try {
+        return await attempt(tool, input, id);
+      } catch (error) {
+        outcome = error instanceof ToolError || error instanceof RunError ? error.code : 'stopped';
+        span.setStatus({ code: SpanStatusCode.ERROR, message: outcome });
+        throw error;
+      } finally {
+        callTime.record(performance.now() - began, { tool: tool.name, outcome });
+        span.end();
+      }
+    });
+  }
+
+  async function attempt(tool: ToolDefinition, input: unknown, id: string): Promise<unknown> {
     const timeout = AbortSignal.timeout(tool.timeoutMs);
     const signal = AbortSignal.any([options.signal, timeout]);
     let output: unknown;
@@ -329,6 +456,10 @@ export function createToolCaller(options: ToolCallerOptions) {
         throw new Error(`"${tool.name}" returned too much`);
       }
     } catch (cause) {
+      const stopped: unknown = options.signal.reason;
+      // The call did not fail, this worker lost the run. Left as started, the next worker repeats it if
+      // that is safe. A recorded failure would be replayed instead.
+      if (stopped instanceof RunStopped && stopped.reason === 'lease_lost') throw stopped;
       const error = classify(tool, cause, timeout.aborted);
       const status = error instanceof RunError ? 'UNKNOWN' : 'FAILED';
       await transaction((tx) => finish(tx, id, tool, status, { error: toFailure(error) }));
@@ -364,6 +495,28 @@ export function createToolCaller(options: ToolCallerOptions) {
         tool: tool.name,
         ...(result.error && { error: result.error }),
       },
+    });
+  }
+
+  /** `finished` is the call the refusal ended, whose event is written already. */
+  async function recordRefusal(
+    tx: Transaction,
+    tool: string,
+    error: ToolError | RunError,
+    finished?: ToolRow,
+  ): Promise<void> {
+    refusals.add(1, { code: error.code });
+    if (!finished) {
+      await record(tx, { type: 'tool.denied', payload: { tool, error: toFailure(error) } });
+    }
+    if (!OVERREACH.includes(error.code)) return;
+    await writeAudit(tx, {
+      workspaceId: ref.workspaceId,
+      actorUserId: ref.userId,
+      action: 'tool.refused',
+      target: ['execution', ref.executionId],
+      metadata: { agent: agent.id, tool, code: error.code },
+      requestId: ref.executionId,
     });
   }
 

@@ -1,7 +1,15 @@
-import { roleHasPermission, type Permission } from '@platform/contracts';
+import { roleHasPermission, type AgentSettings, type Permission } from '@platform/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { useParams } from 'next/navigation';
-import { api, type Agent, type Approval, type Page, type Workspace } from './api.ts';
+import {
+  api,
+  type Agent,
+  type Approval,
+  type Integration,
+  type Page,
+  type UsageSummary,
+  type Workspace,
+} from './api.ts';
 
 export const useWorkspaceId = () => useParams<{ workspaceId: string }>().workspaceId;
 
@@ -26,13 +34,19 @@ export function useCan(permission: Permission): boolean {
   return data ? roleHasPermission(data.role, permission) : false;
 }
 
-export const useAgents = () =>
-  useQuery({
+/** Only agents this person's role may start. The server checks again. */
+export function useAgents() {
+  const { data: workspace } = useWorkspace();
+  return useQuery({
     queryKey: ['agents'],
     queryFn: () => api<{ data: Agent[] }>('GET', '/agents'),
-    select: ({ data }) => data,
+    select: ({ data }) =>
+      data.filter(
+        ({ readPermission }) => !workspace || roleHasPermission(workspace.role, readPermission),
+      ),
     staleTime: Infinity,
   });
+}
 
 export function usePendingApprovals() {
   const id = useWorkspaceId();
@@ -42,5 +56,41 @@ export function usePendingApprovals() {
       api<Page<Approval>>('GET', `/workspaces/${id}/approvals?status=PENDING&limit=100`),
     select: ({ data }) => data,
     refetchInterval: 10_000,
+  });
+}
+
+export function useAgentName() {
+  const { data } = useAgents();
+  return (agentId: string) => data?.find(({ id }) => id === agentId)?.name ?? agentId;
+}
+
+export function useUsage(days: number) {
+  const id = useWorkspaceId();
+  return useQuery({
+    queryKey: ['usage', id, days],
+    queryFn: () => api<{ data: UsageSummary }>('GET', `/workspaces/${id}/usage?days=${days}`),
+    select: ({ data }) => data,
+    staleTime: 0,
+    refetchInterval: 30_000,
+  });
+}
+
+/** Read again on every visit, because an admin may have turned the agent off since. */
+export function useAgentSettings(agentId: string) {
+  const id = useWorkspaceId();
+  return useQuery({
+    queryKey: ['agent-settings', id],
+    queryFn: () => api<{ data: AgentSettings[] }>('GET', `/workspaces/${id}/agent-settings`),
+    select: ({ data }) => data.find((settings) => settings.agentId === agentId),
+    staleTime: 0,
+  });
+}
+
+export function useIntegrations() {
+  const id = useWorkspaceId();
+  return useQuery({
+    queryKey: ['integrations', id],
+    queryFn: () => api<{ data: Integration[] }>('GET', `/workspaces/${id}/integrations`),
+    select: ({ data }) => data,
   });
 }

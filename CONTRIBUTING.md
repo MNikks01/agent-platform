@@ -43,15 +43,35 @@ AI tools are not named as co-authors.
 `pnpm install` turns on the Git hooks in `.githooks`. They check staged files and the message at each
 commit, and types and unit tests at each push.
 
-| Stage in CI | What runs                                                                             |
-| ----------- | ------------------------------------------------------------------------------------- |
-| 1           | Branch and commit rules. Format, lint, types, unit tests, migrations. Security scans. |
-| 2           | Integration tests with coverage limits. Agent tests in containers.                    |
-| 3           | Production images, browser and accessibility tests, image scan.                       |
-| 4           | On `main` only: publish the images and write the release.                             |
+| Stage in CI | What runs                                                                             | When                          |
+| ----------- | ------------------------------------------------------------------------------------- | ----------------------------- |
+| 1           | Branch and commit rules. Format, lint, types, unit tests, migrations. Security scans. | Always                        |
+| 2           | Integration tests with coverage limits. Agent tests in containers.                    | If the change can affect them |
+| 3           | Browser and accessibility tests. Failures, a server's life, image scan.               | If the change can affect them |
+| 4           | One check that is green only if every job the change needs has passed.                | Always                        |
+| 5           | Publish the images and write the release.                                             | On `main` only                |
+
+Stages 2 and 3 start together once stage 1 passed. [scripts/ci-plan.ts](scripts/ci-plan.ts) decides which of
+their jobs run, from the files that changed and the packages that use them:
+
+| Changed                                       | Coverage | Agents in containers | Browser | Server |
+| --------------------------------------------- | -------- | -------------------- | ------- | ------ |
+| Documents, issue templates, Git hooks         |          |                      |         |        |
+| `apps/web`                                    |          |                      | yes     |        |
+| `apps/api`                                    | yes      |                      | yes     | yes    |
+| `apps/worker`, `packages/*`                   | yes      | yes                  | yes     | yes    |
+| Only tests of the API                         | yes      |                      |         |        |
+| Only tests of the worker, or evaluation sets  | yes      | yes                  |         |        |
+| `deploy`, `load`                              |          |                      |         | yes    |
+| `Dockerfile`, `docker-compose.yml`            |          |                      | yes     | yes    |
+| Dependencies, workflows, settings, or unknown | yes      | yes                  | yes     | yes    |
+
+Everything also runs for pull requests into `main`, for `main`, every week, and when started by hand. A merge
+into `development` that leaves the files exactly as its pull request had them, with a green CI, repeats only
+stage 1. When you add a folder at the top of the repository, everything runs for it until you add a rule.
 
 Run most of it locally with `pnpm check`. Agent quality is measured apart, because it calls paid models:
 `pnpm eval:research` and `pnpm eval:engineering`.
 
-GitHub does not enforce any of this on a private repository on the free plan: it shows a failed check but
+GitHub does not enforce any of this, because no branch protection is set up: it shows a failed check but
 still allows the merge. Do not merge while a check is red.

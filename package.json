@@ -1,6 +1,6 @@
 {
   "name": "agent-platform",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@12.26.0",
@@ -21,6 +21,9 @@
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test",
     "eval:research": "node --env-file-if-exists=.env apps/worker/evals/research.ts",
     "eval:engineering": "node --env-file-if-exists=.env apps/worker/evals/engineering.ts",
+    "eval:incident": "node --env-file-if-exists=.env apps/worker/evals/incident.ts",
+    "eval:security": "node --env-file-if-exists=.env apps/worker/evals/security.ts",
+    "eval:devops": "node --env-file-if-exists=.env apps/worker/evals/devops.ts",
     "test:sandbox": "vitest run --project sandbox",
     "prepare": "git config core.hooksPath .githooks || true",
     "test:coverage": "vitest run --project unit --project integration --coverage",
@@ -28,7 +31,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@types/node": "^24.19.5",
+    "@types/node": "^26.6.12",
     "@vitest/coverage-v8": "^5.1.2",
     "eslint": "^10.17.0",
     "eslint-plugin-react-hooks": "^7.1.1",

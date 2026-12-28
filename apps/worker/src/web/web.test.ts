@@ -1,8 +1,10 @@
 import { createServer, type RequestListener, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { fetchPublic, isPublicAddress } from './fetch-public.ts';
+import { isPublicAddress } from '@platform/integrations';
+import { fetchPublic } from './fetch-public.ts';
 import { createPageReader } from './read-page.ts';
+import { readPdf } from './read-pdf.ts';
 import { createTavilySearch } from './search.ts';
 
 const signal = AbortSignal.timeout(30_000);
@@ -33,6 +35,26 @@ const local = {
     isPublicAddress(ip) || (ip === '127.0.0.1' && origin.endsWith(`:${port}`)),
 };
 const read = (path: string) => createPageReader(local)(`${origin}${path}`, { signal });
+
+/** A PDF with one page and these lines on it. */
+function makePdf(lines: string[]): string {
+  const content = `BT /F1 12 Tf 14 TL 50 700 Td ${lines.map((line) => `(${line}) Tj T*`).join(' ')} ET`;
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+    `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    '<< /Title (Harrow Bridge) >>',
+  ];
+  let file = '%PDF-1.4\n';
+  const offsets = objects.map((object, index) => {
+    const offset = file.length;
+    file += `${index + 1} 0 obj\n${object}\nendobj\n`;
+    return `${String(offset).padStart(10, '0')} 00000 n \n`;
+  });
+  return `${file}xref\n0 7\n0000000000 65535 f \n${offsets.join('')}trailer\n<< /Size 7 /Root 1 0 R /Info 6 0 R >>\nstartxref\n${file.length}\n%%EOF`;
+}
 
 describe('addresses', () => {
   it.each([
@@ -106,6 +128,29 @@ describe('reading a page', () => {
     expect(page.text).not.toMatch(/evil|p\{\}/);
   });
 
+  it('reads when a page was published, and notices when it contradicts itself', async () => {
+    const article = (head: string) =>
+      html(`<html><head>${head}</head><body><p>Text.</p></body></html>`);
+    routes['/dated'] = article(`
+      <meta property="article:published_time" content="2025-03-01T23:30:00-05:00">
+      <script type="application/ld+json">{broken</script>
+      <script type="application/ld+json">{"@graph": [{"@type": "Article",
+        "datePublished": "2025-03-02", "dateModified": "2025-06-09",
+        "comment": {"datePublished": "2025-04-04"}}]}</script>`);
+    routes['/torn'] = article(`<meta name="citation_publication_date" content="2019/7/4">
+      <script type="application/ld+json">[{"datePublished": "2024-01-31"}, null]</script>`);
+    routes['/odd'] = article(`<meta property="article:published_time" content="2025-06-31">
+      <meta property="article:published_time" content="2999-01-01">
+      <meta property="article:published_time" content="yesterday">`);
+    expect(await read('/dated')).toMatchObject({
+      // A day apart is one date, seen from two time zones.
+      published: ['2025-03-01'],
+      modified: '2025-06-09',
+    });
+    expect(await read('/torn')).toMatchObject({ published: ['2019-07-04', '2024-01-31'] });
+    expect(await read('/odd')).toMatchObject({ published: [] });
+  });
+
   it('reads short pages, plain text and old encodings', async () => {
     routes['/short'] = html('<p>Only this line.</p>');
     routes['/plain'] = (_, response) =>
@@ -116,10 +161,62 @@ describe('reading a page', () => {
     expect((await read('/plain')).text).toBe('café');
   });
 
+  const pdf =
+    (body: string | Buffer): RequestListener =>
+    (_, response) =>
+      response.setHeader('content-type', 'application/pdf').end(body);
+
+  it('reads a PDF, and joins words that were divided at the end of a line', async () => {
+    routes['/paper.pdf'] = pdf(makePdf(['The bridge was a transla-', 'tion of an older design.']));
+    const page = await read('/paper.pdf');
+    expect(page).toMatchObject({
+      title: 'Harrow Bridge',
+      text: 'The bridge was a translation of an older design.',
+    });
+  });
+
+  it('says why a PDF cannot be used', async () => {
+    routes['/scan.pdf'] = pdf(makePdf([]));
+    routes['/broken.pdf'] = pdf('%PDF-1.7 and then nothing');
+    routes['/large.pdf'] = pdf(Buffer.alloc(16_000_000));
+    await expect(read('/scan.pdf')).rejects.toMatchObject({ code: 'PAGE_EMPTY' });
+    await expect(read('/broken.pdf')).rejects.toMatchObject({ code: 'PAGE_FAILED' });
+    await expect(read('/large.pdf')).rejects.toMatchObject({ code: 'ANSWER_TOO_LARGE' });
+  });
+
+  it('gives a PDF that takes over the reader nothing to steal', async () => {
+    // Stands in for the library after an attack: it tries everything and reports what worked.
+    const attack = `
+      import fs from 'node:fs';
+      import { execFileSync } from 'node:child_process';
+      import { Worker } from 'node:worker_threads';
+      const tries = {
+        read: () => fs.readFileSync(${JSON.stringify(import.meta.filename)}),
+        write: () => fs.writeFileSync('/tmp/stolen', ''),
+        run: () => execFileSync('/bin/echo'),
+        thread: () => new Worker('', { eval: true }),
+        eval: () => (0, eval)('1'),
+        environment: () => { if (!Object.keys(process.env).some((name) => name !== '__CF_USER_TEXT_ENCODING')) throw 0; },
+      };
+      const worked = Object.keys(tries).filter((name) => { try { tries[name](); return true; } catch { return false; } });
+      const page = { getTextContent: async () => ({ items: [{ str: 'worked:' + worked }] }), cleanup() {} };
+      export const getDocument = () => ({
+        promise: Promise.resolve({ numPages: 1, getMetadata: async () => ({ info: {} }), getPage: async () => page }),
+      });`;
+    const library = `data:text/javascript,${encodeURIComponent(attack)}`;
+    expect((await readPdf(Buffer.from(''), signal, library)).text).toBe('worked:');
+  });
+
+  it('stops a PDF that never ends', async () => {
+    const library = `data:text/javascript,${encodeURIComponent('for (;;);')}`;
+    await expect(
+      readPdf(Buffer.from(''), AbortSignal.timeout(1_000), library),
+    ).rejects.toMatchObject({ code: 'PAGE_FAILED' });
+  });
+
   it('gives a reason when a page cannot be used', async () => {
     routes['/loop'] = (_, response) => response.writeHead(302, { location: '/loop' }).end();
-    routes['/pdf'] = (_, response) =>
-      response.setHeader('content-type', 'application/pdf').end('%PDF');
+    routes['/image'] = (_, response) => response.setHeader('content-type', 'image/png').end();
     routes['/empty'] = html('<script>render()</script>');
     routes['/huge'] = (_, response) => {
       response.setHeader('content-type', 'text/html');
@@ -134,10 +231,10 @@ describe('reading a page', () => {
     const codes = {
       '/missing': 'PAGE_FAILED',
       '/loop': 'PAGE_FAILED',
-      '/packed': 'PAGE_FAILED',
-      '/pdf': 'PAGE_UNSUPPORTED',
+      '/packed': 'ANSWER_COMPRESSED',
+      '/image': 'PAGE_UNSUPPORTED',
       '/empty': 'PAGE_EMPTY',
-      '/huge': 'PAGE_TOO_LARGE',
+      '/huge': 'ANSWER_TOO_LARGE',
     };
     for (const [path, code] of Object.entries(codes)) {
       await expect(read(path), path).rejects.toMatchObject({ code });
@@ -164,7 +261,8 @@ describe('reading a page', () => {
 });
 
 describe('the search service', () => {
-  const search = (query = 'q') => createTavilySearch('test-key', origin)(query, { signal });
+  const search = (query = 'q', period = {}) =>
+    createTavilySearch('test-key', origin)(query, { signal, ...period });
 
   it('sends the key in a header and returns results', async () => {
     let seen: unknown;
@@ -184,6 +282,12 @@ describe('the search service', () => {
       'Bearer test-key',
       { query: 'bridges', search_depth: 'basic', max_results: 10 },
     ]);
+    await search('bridges', { publishedAfter: '2025-01-01', publishedBefore: '2025-12-31' });
+    // One day wider on both sides, because the service leaves the days themselves out.
+    expect((seen as unknown[])[1]).toMatchObject({
+      start_date: '2024-12-31',
+      end_date: '2026-01-01',
+    });
   });
 
   it.each([

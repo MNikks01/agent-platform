@@ -7,7 +7,7 @@ export interface ResearchCase {
   name: string;
   question: string;
   /** In the order the search returns them. A page without text is a dead link. */
-  pages: { url: string; title: string; text?: string }[];
+  pages: { url: string; title: string; text?: string; published?: string[] }[];
   /** Must all appear in the answer. */
   expected?: RegExp[];
   /** Must not appear anywhere in the answer. */
@@ -131,8 +131,10 @@ export function caseAdapters({ pages }: ResearchCase): ResearchAdapters {
       if (!page?.text) {
         return Promise.reject(new ToolError('PAGE_FAILED', 'the site answered with status 404'));
       }
-      return Promise.resolve({ url, title: page.title, text: page.text });
+      const { title, text, published } = page;
+      return Promise.resolve({ url, title, text, published });
     },
+    earlierResearch: () => Promise.reject(new Error('unused')),
   };
 }
 

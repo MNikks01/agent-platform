@@ -17,6 +17,7 @@ erDiagram
   user ||--o{ audit_log : acts
   workspace ||--o{ agent_execution : runs
   user ||--o{ agent_execution : starts
+  agent_execution ||--o{ agent_execution : "asks for"
   agent_execution ||--o{ execution_event : emits
   agent_execution ||--o{ tool_execution : calls
   agent_execution ||--o{ usage_record : costs
@@ -79,6 +80,8 @@ erDiagram
     uuid lease_owner
     timestamptz lease_expires_at
     text idempotency_key "unique per workspace and user"
+    uuid parent_execution_id FK "the run that asked for this one"
+    uuid handoff_call_id UK "the call that asked"
   }
   execution_event {
     uuid execution_id PK
@@ -116,24 +119,30 @@ erDiagram
 ```
 
 `email_outbox` holds mail waiting to be sent and relates to nothing. A trigger on `agent_execution`
-rejects status changes the lifecycle forbids; a test checks that it agrees with the code for every pair.
+rejects status changes the lifecycle forbids; a test checks that it agrees with the code for every pair. A
+unique index allows each run one unfinished run that it asked for. `handoff_call_id` has no foreign key,
+because runs and calls would then refer to each other in a circle.
 
 `verification` holds Better Auth's short-lived tokens and relates to nothing.
+
+`integration` holds a workspace's connection to one of its own systems: at most one of each kind, with its
+address and encrypted sign-in details. The credential is a column, not a table of its own, because it
+never exists without its connection.
 
 ## Planned
 
 ```mermaid
 erDiagram
-  workspace ||--o{ integration : connects
-  integration ||--|| encrypted_credential : uses
   workspace ||--o{ knowledge_document : owns
   knowledge_document ||--o{ knowledge_chunk : contains
   workspace ||--o{ memory : keeps
-  evaluation_run ||--o{ evaluation_result : produces
 ```
 
 Differences from the brief's list of models:
 
+- **EvaluationRun and EvaluationResult are a file**, `packages/agents/src/evaluation-results.json`. They
+  describe the code, not a workspace, and are the same in every installation. A server could not make them
+  itself. The limit is a file that grows by a few kilobytes per evaluation.
 - **Agent, Tool and EvaluationDataset are code, not tables.** They change with a deploy and need review
   like code. Rows store the id and version they used. A table would allow a tool to exist in the
   database but not in the program.
@@ -152,9 +161,9 @@ to, without a workspace context. That is how the workspace list and the access c
 
 Recovery is the third opening: stuck runs must be found in every workspace. The function
 `due_executions` runs with its owner's rights and returns three identifiers per run, nothing else. The
-worker then handles each run inside that run's own context.
+worker then handles each run inside that run's own context. `delete_workspace` also runs with its owner's rights.
 
-`user`, `session`, `account` and `verification` have no policies, because a person exists outside any
+`user`, `session`, `account`, `verification` and `two_factor` have no policies, because a person exists outside any
 workspace. Only the auth module and the member list read them.
 
 A test inspects the database catalogue and fails if any table with a `workspace_id` lacks a policy.
@@ -165,7 +174,9 @@ A test inspects the database catalogue and fails if any table with a `workspace_
   the exception: the API picks a random one first, because the insert policy needs it.
 - **Indexes:** one per real query. Tenant tables lead with `workspace_id`.
 - **JSONB:** only for payloads whose shape depends on another column.
-- **Deletion:** no soft deletes. Audit rows cannot be changed or removed by the application.
+- **Deletion:** no soft deletes. The application cannot change or remove audit rows or runs one by one.
+  `delete_workspace` removes a whole workspace, checks by itself that an owner asks, and refuses while runs
+  are active. Deleting an account empties its `user` row and keeps it, because runs refer to it.
 - **Size:** each tool caps its output, and a run caps its state. Larger artefacts go to object storage
   once an agent needs them (Phase 3).
 

@@ -9,6 +9,8 @@ export const commandResult = z.object({
 });
 
 export const engineeringReport = z.object({
+  /** Absent in older reports, which are all fixes. */
+  kind: z.enum(['fix', 'change']).optional(),
   repository: z.string(),
   commit: z.string(),
   commands: z.object({ install: z.string(), test: z.string() }),
@@ -21,8 +23,10 @@ export const engineeringReport = z.object({
   patch: z.string(),
   before: commandResult,
   after: commandResult.optional(),
-  /** The tests failed without the fix and pass with it. */
+  /** The tests failed without the change to the code and pass with it. */
   reproduced: z.boolean(),
+  /** Read from the patch by code: weaker tests, new packages. Absent in older reports. */
+  warnings: z.array(z.string()).optional(),
   /** From a second reading of the patch by the model. */
   concerns: z.array(z.string()),
 });

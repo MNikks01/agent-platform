@@ -1,3 +1,4 @@
+import { roleHasPermission, type Mode, type Permission, type Role } from '@platform/contracts';
 import type { z } from 'zod';
 import type { ModelRequest, ModelResponse } from './model.ts';
 import type { ToolDefinition } from './tool.ts';
@@ -62,10 +63,17 @@ export interface AgentDefinition<I extends JsonObject, S extends JsonObject, O e
   version: string;
   name: string;
   description: string;
+  /** Its duties and its limits, for people. What it can reach is decided by `tools` alone. */
+  isFor: string[];
+  isNotFor: string[];
   input: I;
   state: S;
   output: O;
   tools: ToolDefinition[];
+  /** What a role needs to start this agent and to see its runs. */
+  readPermission?: Permission;
+  /** What it may do where a workspace has set nothing. `ASSISTED` if not given. */
+  defaultMode?: Mode;
   limits?: Partial<Limits>;
   start(input: z.output<I>): { next: string; state: z.input<S> };
   steps: Record<string, Step<z.output<S>>>;
@@ -77,8 +85,12 @@ export interface Agent {
   version: string;
   name: string;
   description: string;
+  isFor: string[];
+  isNotFor: string[];
   input: z.ZodType;
   tools: ToolDefinition[];
+  readPermission: Permission;
+  defaultMode: Mode;
   limits: Limits;
   start(input: unknown): { next: string; state: unknown };
   run(step: string, context: StepContext<unknown>): Promise<StepResult<unknown>>;
@@ -93,8 +105,12 @@ export function defineAgent<I extends JsonObject, S extends JsonObject, O extend
     version,
     name,
     description,
+    isFor: definition.isFor,
+    isNotFor: definition.isNotFor,
     input,
     tools,
+    readPermission: definition.readPermission ?? 'execution:read',
+    defaultMode: definition.defaultMode ?? 'ASSISTED',
     limits: { ...DEFAULT_LIMITS, ...definition.limits },
     start: (raw) => definition.start(raw as z.output<I>),
     async run(stepName, context) {
@@ -112,12 +128,27 @@ export function defineAgent<I extends JsonObject, S extends JsonObject, O extend
 
 export type AgentRegistry = ReadonlyMap<string, Agent>;
 
+/** Agents whose runs hold more than this role may see. */
+export const hiddenFrom = (agents: AgentRegistry, role: Role): string[] =>
+  [...agents.values()]
+    .filter(({ readPermission }) => !roleHasPermission(role, readPermission))
+    .map(({ id }) => id);
+
 export function createRegistry(agents: Agent[]): AgentRegistry {
   const registry = new Map(agents.map((agent) => [agent.id, agent]));
   if (registry.size !== agents.length) throw new Error('Two agents share an id');
-  for (const { id, tools } of agents) {
+  for (const { id, tools, readPermission } of agents) {
     if (new Set(tools.map((tool) => tool.name)).size !== tools.length) {
       throw new Error(`Agent ${id} has two tools with one name`);
+    }
+    for (const { handoff } of tools) {
+      if (!handoff) continue;
+      const target = registry.get(handoff.to);
+      if (!target) throw new Error(`Agent ${id} hands over to unknown agent "${handoff.to}"`);
+      // Whoever may read a report may read what it took from the other agent.
+      if (![readPermission, 'execution:read'].includes(target.readPermission)) {
+        throw new Error(`Runs of ${id} would show results of ${handoff.to} to people who may not`);
+      }
     }
   }
   return registry;

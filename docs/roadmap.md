@@ -45,24 +45,63 @@ Each step is usable and tested before the next.
 - [x] 3.2a Software Engineering for public repositories: workflow, sandbox adapter, tested patch, report view, evaluation set. _Tested with scripted model replies, real git and real commands in containers._
 - [ ] 3.2b The same with a real model and E2B key: `pnpm eval:engineering` passes, then a real repository. Check that the network is really off after installing.
 - [ ] 3.2c GitHub App: private repositories, and pull requests after approval
-- [ ] 3.3 Incident Response
-- [ ] 3.4 Security Analyst
-- [ ] 3.5 DevOps
+- [x] 3.3a Incident Response from metrics and logs: encrypted connections, Prometheus and Loki adapters, workflow, report view, evaluation set. _Tested with scripted model replies and real Prometheus and Loki in containers._
+- [ ] 3.3b The same with a real model: `pnpm eval:incident` passes, then a real incident.
+- [ ] 3.3c Incidents that start from an alert, deployments from GitHub, traces
+- [x] 3.4a Security Analyst from sign-in logs in Loki and the workspace's audit log: event reader, detections, scoring, report view, evaluation set, restricted visibility. _Tested with scripted model replies, a real Loki and a real audit log._
+- [ ] 3.4b The same with a real model: `pnpm eval:security` passes.
+- [ ] 3.4c CloudTrail and GitHub security alerts. Needs an AWS account to be validated.
+- [ ] 3.4d Containment after approval, such as ending a session
+- [x] 3.5a DevOps for Kubernetes and Terraform plans: read-only adapter, diagnosis, plan review, report view, evaluation set. _Tested with scripted model replies, a real cluster (k3s) and the real Terraform in containers._
+- [ ] 3.5b The same with a real model: `pnpm eval:devops` passes.
+- [ ] 3.5c GitHub Actions: failed workflows and deployments. Shares the GitHub App of 3.2c.
+- [ ] 3.5d Changes after approval, such as restarting a workload
+
+The owner decided on 27 December 2026 to test all agents with real keys together, after everything is
+built. So 2.8, 3.1b, 3.2b, 3.3b, 3.4b and 3.5b stay open until then.
+
+First runs with a real model, on 2026-12-27, with the free `nvidia/nemotron-3.5-super-vl` through
+OpenRouter: Security Analyst 8 of 8 cases, Deep Research 6 of 6, DevOps 12 of 13. The failed DevOps case
+passes after a change to the agent and to the check itself; the full DevOps and Security sets have not run
+again since. This says nothing yet about the default model.
 
 Each needs its workflow, tools, one real integration, evaluation set, interface and stated limits.
 The web shell moves here from Phase 4, because the brief wants each agent finished with its interface.
 
 ## Phase 4: Product interface
 
-- [ ] Overview, execution history, integrations, usage, evaluations, audit, settings
+- [x] 4a Overview, a page for each agent, runs with filters, usage and costs, audit log, navigation. _Every number comes from recorded runs. Driven in a browser, desktop and phone, with accessibility checks and by keyboard._
+- [x] 4b Evaluations screen ("Test results"): the kept results of each agent, per case, model and date, and what changed since the last test with the same model.
 
 ## Phase 5: Hardening
 
-- [ ] Load tests against the brief's targets, failure injection, security review, gaps in the threat model
+- [x] 5a Load tests against the brief's targets, failure tests, security review, a sign-in limit per account. _Measured on one Mac: [results](load-tests.md)._
+- [x] 5b Account security: a second factor at sign-in, recovery codes, signed-in devices. _Driven in a browser with real codes, desktop and phone._
+- [x] 5c Deleting an account or a workspace. _A test looks in every tenant table and finds nothing left; driven in a browser._
 
 ## Phase 6: Deployment
 
-- [ ] Target environment, infrastructure code, alerts, backups with a tested restore, runbooks
+- [x] 6a Setup for one server: HTTPS, deploy with return to the old version, encrypted backups, alerts, runbook. _Rehearsed on a Mac and in CI, including a lost database. [How](deployment.md)_
+- [ ] 6b The owner chooses where it runs. Then: rent, deploy, copy backups elsewhere, measure again
+- [ ] 6c Before going live: a Caddy image without known holes, audit entries in write-once storage, a decision on a key service
+
+## Phase 7: The operational specification
+
+The owner's second document, of 27 December 2026: [specification](agent-specification.md). What it asks for
+and what exists is compared in [general requirements](verification/requirements.md) and
+[use cases](verification/use-cases.md). Safety comes first, then what needs no new account.
+
+- [x] 7a Every agent declares what it is for and what it is not for, shown from the code.
+- [x] 7b Settings for each agent and workspace: on or off, model, tokens, minutes, dollars for one run. Versioned and audited. A mail at 80% of the monthly budget. Each run records its settings and the release it ran on, which fixes its prompts, tools and workflow.
+- [x] 7c Close the gaps in Software Engineering: secrets in files, removed tests, new packages pointed out (SE-A02, SE-A13).
+- [x] 7d Scenarios that need no new connection: slow climbs, stale data, earlier incidents, checking that a fix worked, publication dates, PDFs, export of a report, reviewing a repository or a change. Done so far: new packages are looked up in a list of known vulnerabilities (SE-A14); Incident Response checks whether an incident is over (IR-16); Deep Research reads PDFs (DR-11, DR-A11); slow climbs (IR-06); old answers from monitoring and Kubernetes are pointed out (IR-A04, DO-A08); publication dates and a chosen period (DR-06, DR-15, DR-A06); Deep Research report as Markdown (DR-18); earlier incidents with the same signs (IR-17); review of a repository or a change (SE-01, SE-06, SE-07, SE-08, SE-14), not yet tried with a real model.
+- [x] 7j Four modes for each agent and workspace, decided in one place; a record of refused tool calls; spans and metrics for tool calls.
+- [x] 7e One agent asks another for help, with its own permission check, depth, time and cost limits. _Incident Response asks DevOps when what changed belongs to Kubernetes. Tested with scripted replies, not with a real model._
+- [x] 7k More scenarios without a new connection: features, refactorings and tests (SE-04, SE-05, SE-09), packages of a repository (SE-12), problems gone after a fix (DO-20), who stood out before (SA-17), further questions (DR-17), limits of sources (DR-16), and tests for what had none. _What is new was tested with scripted replies only. The evaluations of Incident Response and Software Engineering with a free real model cover what they did before._
+- [ ] 7f Feedback on reports, and a dashboard with durations, failures and approvals.
+- [ ] 7g Export of a workspace, and a retention time for runs.
+- [ ] 7h A runbook, a review from five perspectives and a verification report for each agent. Then the acceptance report.
+- [ ] 7i Waiting for the owner: a GitHub App (SE-13, SE-18, DO-11), an AWS account (SA-06, SA-14, DO-01, DO-02, DO-14), E2B (SE-A06).
 
 ## Risks
 

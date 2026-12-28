@@ -1,6 +1,6 @@
-import { createAgents, diagnosticAgent } from '@platform/agents';
-import type { ExecutionEvent } from '@platform/contracts';
-import { createDatabase } from '@platform/database';
+import { createAgents, diagnosticAgent, evaluationResults } from '@platform/agents';
+import type { AgentEvaluations, AgentSettings, ExecutionEvent } from '@platform/contracts';
+import { createDatabase, schema, withContext } from '@platform/database';
 import { createLogger } from '@platform/observability';
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
@@ -12,6 +12,7 @@ let t: TestApp;
 let owner: TestUser;
 let workspaceId: string;
 let origin: string;
+let database: ReturnType<typeof createDatabase>;
 const cleanup: (() => Promise<unknown>)[] = [];
 
 beforeAll(async () => {
@@ -24,7 +25,7 @@ beforeAll(async () => {
   url.pathname = `/${name}`;
   const redisUrl = `${inject('redisUrl')}/3`;
   t = await startApp({ DATABASE_URL: url.href, REDIS_URL: redisUrl, MAX_ACTIVE_RUNS: '4' });
-  const database = createDatabase({ url: url.href, maxConnections: 5, onIdleError: () => {} });
+  database = createDatabase({ url: url.href, maxConnections: 5, onIdleError: () => {} });
   const worker = startWorker({
     db: database.db,
     redisUrl,
@@ -35,6 +36,7 @@ beforeAll(async () => {
     log: createLogger('silent'),
     concurrency: 5,
     leaseMs: 2_000,
+    release: 'test',
   });
   cleanup.push(
     () => worker.stop(),
@@ -114,7 +116,77 @@ describe('agents and runs', () => {
       inputSchema: { type: 'object', required: ['scenario'] },
       limits: { maxSteps: diagnosticAgent.limits.maxSteps },
     });
-    expect(agent).toHaveProperty('tools.1.needsApproval', true);
+    expect(agent).toMatchObject({ defaultMode: 'CONTROLLED' });
+    expect(agent).toHaveProperty('tools.1.effect', 'changes');
+    // People see for each agent what it is for, and where its limits are.
+    for (const { id, isFor, isNotFor } of createAgents().values()) {
+      expect(isFor.length, id).toBeGreaterThan(0);
+      expect(isNotFor.length, id).toBeGreaterThan(0);
+    }
+  });
+
+  it('lets admins set an agent, one version after the other', async () => {
+    const url = `/workspaces/${workspaceId}/agent-settings`;
+    const change = {
+      version: 0,
+      enabled: false,
+      mode: 'ADVISORY',
+      model: null,
+      maxTokens: 5_000,
+      maxMinutes: null,
+      maxCostUsd: 0.5,
+    };
+    const engineer = await t.addMember(owner, workspaceId, 'ENGINEER');
+    expect((await engineer.call('PUT', `${url}/devops`, change)).statusCode).toBe(403);
+    const stranger = await t.createUser('stranger');
+    expect((await stranger.call('GET', url)).statusCode).toBe(404);
+    expect((await owner.call('PUT', `${url}/nobody`, change)).statusCode).toBe(404);
+    const bad = await owner.call('PUT', `${url}/devops`, { ...change, model: 'no provider' });
+    expect(bad.statusCode).toBe(400);
+    const unheardOf = await owner.call('PUT', `${url}/devops`, { ...change, mode: 'FREE' });
+    expect(unheardOf.statusCode).toBe(400);
+
+    // Two people save at once: one wins, the other learns of it.
+    const both = await Promise.all([1, 2].map(() => owner.call('PUT', `${url}/devops`, change)));
+    expect(both.map(({ statusCode }) => statusCode).sort()).toEqual([200, 409]);
+    const read = await engineer.call('GET', url);
+    const { data } = read.json<{ data: AgentSettings[] }>();
+    expect(data).toHaveLength(createAgents().size);
+    expect(data.find(({ agentId }) => agentId === 'devops')).toMatchObject({
+      version: 1,
+      enabled: false,
+      mode: 'ADVISORY',
+      maxTokens: 5_000,
+      maxCostUsd: 0.5,
+    });
+
+    // Where nothing was set, no agent but the diagnostic one may change anything.
+    expect(data.filter(({ mode }) => mode === 'CONTROLLED').map(({ agentId }) => agentId)).toEqual([
+      'diagnostic',
+    ]);
+
+    const refused = await owner.call('POST', path(), { agentId: 'devops', input: {} });
+    expect(refused.statusCode).toBe(409);
+    expect(refused.body).toContain('turned off');
+    const log = await owner.call('GET', `/workspaces/${workspaceId}/audit-logs`);
+    expect(log.body).toContain('agent.settings_changed');
+    const again = { ...change, version: 1, enabled: true };
+    expect((await owner.call('PUT', `${url}/devops`, again)).statusCode).toBe(200);
+  });
+
+  it('shows how the agents did in their evaluations, to people who are signed in', async () => {
+    const { data } = (await owner.call('GET', '/evaluations')).json<{ data: AgentEvaluations[] }>();
+    expect(data.map(({ agentId }) => agentId)).toEqual(
+      [...createAgents().keys()].filter((id) => id !== 'diagnostic'),
+    );
+    // Every kept result belongs to an agent that exists, and the newest comes first.
+    expect(data.flatMap(({ runs }) => runs)).toHaveLength(evaluationResults.length);
+    for (const { runs } of data) {
+      const times = runs.map(({ finishedAt }) => finishedAt);
+      expect(times).toEqual(times.toSorted().toReversed());
+    }
+    const stranger = await t.app.inject({ url: '/api/v1/evaluations' });
+    expect(stranger.statusCode).toBe(401);
   });
 
   it('runs an agent and reports the result', async () => {
@@ -147,9 +219,12 @@ describe('agents and runs', () => {
 
   it('caps the active runs of a workspace', async () => {
     await vi.waitFor(async () => {
-      const queued = await owner.call('GET', `${path()}?status=RUNNING`);
-      expect(queued.json<{ data: Run[] }>().data).toEqual([]);
-    });
+      // Runs of earlier tests count too, also while they are still queued.
+      for (const status of ['QUEUED', 'RUNNING', 'WAITING_FOR_APPROVAL']) {
+        const active = await owner.call('GET', `${path()}?status=${status}`);
+        expect(active.json<{ data: Run[] }>().data).toEqual([]);
+      }
+    }, 15_000);
     const all = await Promise.all(
       Array.from({ length: 7 }, () => start({ scenario: 'ok', delayMs: 2_000 })),
     );
@@ -247,4 +322,151 @@ it('keeps runs, events and approvals inside their workspace and roles', async ()
   expect((await start({ scenario: 'ok' }, viewer)).statusCode).toBe(403);
   expect((await viewer.call('POST', path(`/${id}/cancel`))).statusCode).toBe(403);
   await owner.call('POST', path(`/${id}/cancel`));
+});
+
+describe('an agent whose results not everyone may see', () => {
+  it('is out of reach for roles that may not read the audit log', async () => {
+    const analyst = await t.addMember(owner, workspaceId, 'SECURITY_ANALYST');
+    const others = [
+      await t.addMember(owner, workspaceId, 'ENGINEER'),
+      await t.addMember(owner, workspaceId, 'VIEWER'),
+    ];
+    const body = { agentId: 'security-analyst', input: {} };
+    const started = await analyst.call('POST', path(), body);
+    expect(started.statusCode, started.body).toBe(201);
+    const { id } = started.json<{ data: Run }>().data;
+    expect((await analyst.call('GET', path(`/${id}`))).statusCode).toBe(200);
+    expect((await owner.call('GET', path())).body).toContain(id);
+
+    for (const user of others) {
+      expect((await user.call('POST', path(), body)).statusCode).toBe(403);
+      expect((await user.call('GET', path('?limit=100'))).body).not.toContain(id);
+      for (const [method, rest] of [
+        ['GET', ''],
+        ['GET', '/events'],
+        ['GET', '/stream'],
+      ] as const) {
+        expect((await user.call(method, path(`/${id}${rest}`))).statusCode, rest).toBe(404);
+      }
+    }
+    const [engineer] = others;
+    expect((await engineer!.call('POST', path(`/${id}/cancel`))).statusCode).toBe(404);
+
+    // What such a run asks approval for shows its parameters, so that is hidden too.
+    await withContext(database.db, { workspaceId, userId: owner.id }, async (tx) => {
+      const call = { workspaceId, executionId: id, tool: 'logs.read', target: 'auth-logs' };
+      const [asked] = await tx
+        .insert(schema.toolExecution)
+        .values({
+          ...call,
+          callKey: 'hidden',
+          toolVersion: '1',
+          status: 'PENDING_APPROVAL',
+          operationHash: 'hash',
+          input: {},
+        })
+        .returning();
+      await tx.insert(schema.approval).values({
+        ...call,
+        toolExecutionId: asked!.id,
+        requiredPermission: 'audit:read',
+        risk: 'high',
+        parameters: {},
+        operationHash: 'hash',
+        agentReason: 'test',
+        expectedImpact: 'none',
+        requestedBy: analyst.id,
+        expiresAt: new Date(Date.now() + 60_000),
+      });
+    });
+    const approvals = `/workspaces/${workspaceId}/approvals?limit=100`;
+    expect((await analyst.call('GET', approvals)).body).toContain(id);
+    for (const user of others) {
+      const seen = await user.call('GET', approvals);
+      expect(seen.statusCode).toBe(200);
+      expect(seen.body).not.toContain(id);
+    }
+  });
+});
+
+describe('usage', () => {
+  interface Usage {
+    agents: {
+      agentId: string | null;
+      runs: number;
+      failed: number;
+      estimatedCostUsd: number | null;
+    }[];
+    days: { day: string; runs: number; failed: number; estimatedCostUsd: number }[];
+    executions: Record<string, number>;
+    spentThisMonthUsd: number;
+  }
+  it('adds up by agent and day, and does not name agents a role may not see', async () => {
+    const user = await t.createUser('counter');
+    const id = await t.createWorkspace(user);
+    const own = `/workspaces/${id}`;
+    const context = { workspaceId: id, userId: user.id };
+    const empty = await user.call('GET', `${own}/usage?days=7`);
+    const nothing = empty.json<{ data: Usage }>().data;
+    expect(nothing).toMatchObject({ agents: [], spentThisMonthUsd: 0 });
+    expect(nothing.days).toHaveLength(7);
+
+    const runs = await withContext(database.db, context, async (tx) => {
+      const make = (agentId: string, status: 'COMPLETED' | 'FAILED') => ({
+        workspaceId: id,
+        initiatedBy: user.id,
+        agentId,
+        agentVersion: '1',
+        status,
+        input: {},
+        currentStep: 'x',
+        state: {},
+        requestHash: 'x',
+      });
+      const made = await tx
+        .insert(schema.agentExecution)
+        .values([
+          make('deep-research', 'COMPLETED'),
+          make('deep-research', 'FAILED'),
+          make('security-analyst', 'COMPLETED'),
+        ])
+        .returning({ id: schema.agentExecution.id });
+      const call = (index: number, costMicroUsd: number | null) => ({
+        workspaceId: id,
+        executionId: made[index]!.id,
+        model: 'm',
+        inputTokens: 1,
+        outputTokens: 1,
+        costMicroUsd,
+      });
+      await tx
+        .insert(schema.usageRecord)
+        .values([call(0, 500_000), call(1, 250_000), call(2, null)]);
+      return made;
+    });
+    expect(runs).toHaveLength(3);
+
+    const usageFor = async (reader: TestUser) =>
+      (await reader.call('GET', `${own}/usage?days=2`)).json<{ data: Usage }>().data;
+    const seen = await usageFor(user);
+    expect(seen.agents).toMatchObject([
+      { agentId: 'deep-research', runs: 2, completed: 1, failed: 1, estimatedCostUsd: 0.75 },
+      { agentId: 'security-analyst', runs: 1, failed: 0, estimatedCostUsd: null },
+    ]);
+    expect(seen.days).toMatchObject([{ runs: 0 }, { runs: 3, failed: 1, estimatedCostUsd: 0.75 }]);
+    expect(seen.days[1]!.day).toBe(new Date().toISOString().slice(0, 10));
+    expect(seen.spentThisMonthUsd).toBe(0.75);
+
+    const viewer = await t.addMember(user, id, 'VIEWER');
+    const partly = await usageFor(viewer);
+    expect(partly.agents.map(({ agentId }) => agentId)).toEqual(['deep-research', null]);
+    expect(JSON.stringify(partly)).not.toContain('security');
+    const filtered = await user.call(
+      'GET',
+      `${own}/executions?agentId=deep-research&status=FAILED`,
+    );
+    expect(filtered.json<{ data: Run[] }>().data).toHaveLength(1);
+    const audit = await user.call('GET', `${own}/audit-logs`);
+    expect(audit.json<{ data: { actorName: string }[] }>().data[0]!.actorName).toBeTruthy();
+  });
 });

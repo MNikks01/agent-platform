@@ -29,7 +29,8 @@ const {
   workspaceMember,
 } = schema;
 
-export const LEASE_MS = 1_500;
+/** Longer than a busy machine stalls, or a healthy worker loses its run and the test sees it twice. */
+export const LEASE_MS = 5_000;
 
 /** Fails every call, so a test that reaches a model by accident notices. */
 const noModel: LanguageModel = {
@@ -134,6 +135,7 @@ export async function startRuntime(redisDb: number) {
         log,
         concurrency: 5,
         leaseMs: LEASE_MS,
+        release: 'test',
       });
       workers.push(worker);
       return worker;

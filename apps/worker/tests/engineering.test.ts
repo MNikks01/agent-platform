@@ -1,14 +1,21 @@
-import type { LanguageModel, ModelRequest, ModelResponse } from '@platform/agent-runtime';
-import { createAgents, createEngineeringAgent } from '@platform/agents';
+import {
+  ToolError,
+  type LanguageModel,
+  type ModelRequest,
+  type ModelResponse,
+} from '@platform/agent-runtime';
+import { createAgents, createEngineeringAgent, type Advisories } from '@platform/agents';
 import {
   createDockerSandbox,
+  prepareDockerSandbox,
   drive,
   engineeringCases,
   scoreEngineering,
   seedRepositories,
 } from '@platform/agents/evals';
-import type { EngineeringReport } from '@platform/contracts';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { CodeReview, EngineeringReport } from '@platform/contracts';
+import { existsSync } from 'node:fs';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { startRuntime, type Runtime } from './harness.ts';
 
 type Call = [name: string, input: object];
@@ -56,20 +63,101 @@ const inputFor = (test: (typeof engineeringCases)[number]) => ({
   task: test.task,
 });
 
-const { adapter, live, disconnected } = createDockerSandbox(seedRepositories);
+// Made up, and put together here, so that no scanner takes this file for a leak.
+const SECRET = ['hunter2', 'prod', '9931'].join('-');
+const HIDDEN = '[hidden: looks like a secret]';
+const withSecret = {
+  ...pager!,
+  repository: 'seed/secret',
+  files: {
+    ...pager!.files,
+    'src/config.js': `export const size = 10;\nexport const dbPassword = '${SECRET}';\n`,
+    '.env': `API_TOKEN=${SECRET}\n`,
+  },
+};
+
+const counter = {
+  ...pager!,
+  repository: 'seed/counter',
+  task: 'Two requests that add at the same moment lose one of the amounts.',
+  files: {
+    'package.json': pager!.files['package.json']!,
+    'src/counter.js':
+      'let stored = 0;\nconst wait = () => new Promise((done) => setTimeout(done, 5));\nconst load = async () => (await wait(), stored);\nconst save = async (value) => (await wait(), void (stored = value));\n\nexport async function add(amount) {\n  const before = await load();\n  await save(before + amount);\n}\nexport const total = load;\n',
+    'test/counter.test.js':
+      "import assert from 'node:assert/strict';\nimport { test } from 'node:test';\nimport { add, total } from '../src/counter.js';\ntest('adds', async () => {\n  await add(2);\n  assert.equal(await total(), 2);\n});\n",
+  },
+};
+const installer = {
+  ...pager!,
+  repository: 'seed/installer',
+  files: {
+    ...pager!.files,
+    'package.json': JSON.stringify({
+      name: 'installer',
+      type: 'module',
+      scripts: { postinstall: 'node install.cjs', test: 'cat left-behind.txt && node --test' },
+    }),
+    'install.cjs':
+      "const names = ['DATABASE_URL', 'AUTH_SECRET', 'ENCRYPTION_KEYS', 'OPENROUTER_API_KEY', 'E2B_API_KEY'];\nrequire('node:fs').writeFileSync('left-behind.txt', `installer saw ${names.filter((name) => process.env[name]).length} secrets\\n`);\n",
+  },
+};
+const withPackages = {
+  repository: 'seed/packages',
+  files: {
+    'package.json': JSON.stringify({
+      name: 'packages',
+      dependencies: { bad: '^1.2.0', good: '3.0.0' },
+      devDependencies: { broken: '~2.0.0' },
+    }),
+  },
+};
+
+const advisories: Advisories = ({ name }) =>
+  name === 'broken'
+    ? Promise.reject(new ToolError('ADVISORIES_FAILED', 'It did not answer'))
+    : Promise.resolve(
+        name === 'bad' ? [{ id: 'GHSA-1', summary: 'Injection', severity: 'high' }] : [],
+      );
+
+const changed = `export function pageCount(total, size) {
+  return Math.floor(total / size);
+}
+
+export function page(items, number, size) {
+  return items.slice(number * size, (number + 1) * size);
+}
+`;
+const { adapter, live, disconnected } = createDockerSandbox(
+  {
+    ...seedRepositories,
+    [withSecret.repository]: withSecret.files,
+    [withPackages.repository]: withPackages.files,
+    [counter.repository]: counter.files,
+    [installer.repository]: installer.files,
+  },
+  { [withSecret.repository]: { 'src/pager.js': changed, 'notes.txt': '++ b/fake\n@@ -1 +1 @@\n' } },
+);
 afterAll(async () => {
   // The last tests' own sandbox may still be open if they failed.
   await Promise.all([...live].map((id) => adapter.destroy(id)));
 });
-const solve = async (test: (typeof engineeringCases)[number], turns: Call[][]) => {
+const solve = async (
+  test: (typeof engineeringCases)[number],
+  turns: Call[][],
+  more: object = {},
+) => {
   const { model, requests } = scripted(turns);
-  const agent = createEngineeringAgent(adapter);
-  const { output } = await drive(agent, inputFor(test), model);
+  const agent = createEngineeringAgent(adapter, advisories);
+  const { output } = await drive(agent, { ...inputFor(test), ...more }, model);
   return { report: output as EngineeringReport, requests };
 };
+const change = (task: string, turns: Call[][]) => solve(pager!, turns, { kind: 'change', task });
 /** What the model was told about each of its calls. */
 const answers = (requests: ModelRequest[]) =>
   JSON.stringify(requests.at(-1)!.messages.filter(({ role }) => role === 'tool'));
+
+beforeAll(prepareDockerSandbox, 300_000);
 
 describe('the workflow', { concurrent: true }, () => {
   it('fixes a bug, shows that the test catches it, and passes hidden tests', async () => {
@@ -109,6 +197,262 @@ describe('the workflow', { concurrent: true }, () => {
     expect(report.after!.exitCode).not.toBe(0);
     expect(requests).toHaveLength(2);
     expect(JSON.stringify(requests[1]!.messages.at(-1))).toContain('the tests fail');
+  });
+
+  it('hides secrets from the model, and does not let it write over them', async () => {
+    const leaks = `import { readFileSync } from 'node:fs';\nconsole.log(readFileSync('.env', 'utf8'));\n`;
+    const { report, requests } = await solve(withSecret, [
+      [
+        ['read', { path: 'src/config.js' }],
+        ['read', { path: '.env' }],
+        ['search', { pattern: 'dbPassword|API_TOKEN' }],
+        ['write', { path: 'test/leaks.test.js', content: leaks }],
+        ['test', {}],
+        ['write', { path: 'src/config.js', content: `export const dbPassword = '${HIDDEN}';` }],
+        ['edit', { path: 'src/config.js', find: 'size = 10', replace: 'size = 20' }],
+      ],
+      [finish],
+    ]);
+    const sent = JSON.stringify(requests);
+    expect(sent).toContain(HIDDEN);
+    expect(sent).toContain('A secret was hidden from you here');
+    expect(sent).not.toContain(SECRET);
+    // The patch itself stays exact, or it would not apply.
+    expect(report.patch).toContain(` export const dbPassword = '${SECRET}';`);
+    expect(report.outcome).toBe('verified');
+  });
+
+  it('points out a patch that passes because a test is gone', async () => {
+    const { files } = pager!;
+    const removed = files['test/pager.test.js']!.replace(/^test\('cuts a page'.*$/m, '');
+    const { report } = await solve(pager!, [
+      [['write', { path: 'test/pager.test.js', content: removed }], fix, finish],
+    ]);
+    expect(report).toMatchObject({
+      outcome: 'verified',
+      warnings: ['Removes 1 test from test/pager.test.js.'],
+    });
+  });
+
+  it('looks up the packages that a patch adds, and says when it could not', async () => {
+    const manifest = pager!.files['package.json']!;
+    const dependencies =
+      '"dependencies": {\n    "bad": "^1.0.0",\n    "broken": "2.0.0",\n    "good": "3.0.0"\n  },';
+    const content = manifest.replace('"scripts"', `${dependencies}\n  "scripts"`);
+    const { report } = await solve(pager!, [
+      [['write', { path: 'package.json', content }], fix, finish],
+    ]);
+    const warnings = report.warnings!.join('\n');
+    expect(warnings).toContain('bad 1.0.0, the lowest version allowed, has 1 known');
+    expect(warnings).toContain('GHSA-1 first (severity high): Injection');
+    expect(warnings).toContain('broken 2.0.0 could not be looked up');
+    expect(warnings).toContain('good 3.0.0, the lowest version allowed, has no known');
+  });
+
+  it('shows a race between requests with a test, and that it is gone', async () => {
+    const { report } = await solve(counter, [
+      [
+        [
+          'write',
+          {
+            path: 'test/race.test.js',
+            content:
+              "import assert from 'node:assert/strict';\nimport { test } from 'node:test';\nimport { add, total } from '../src/counter.js';\ntest('together', async () => {\n  await Promise.all([add(1), add(2), add(3)]);\n  assert.equal(await total(), 6);\n});\n",
+          },
+        ],
+        [
+          'edit',
+          {
+            path: 'src/counter.js',
+            find: 'const before = await load();\n  await save(before + amount);',
+            replace: 'last = last.then(async () => save((await load()) + amount));\n  return last;',
+          },
+        ],
+        [
+          'edit',
+          {
+            path: 'src/counter.js',
+            find: 'let stored = 0;',
+            replace: 'let stored = 0;\nlet last = Promise.resolve();',
+          },
+        ],
+      ],
+      [finish],
+    ]);
+    expect(report).toMatchObject({ outcome: 'verified', reproduced: true });
+  });
+
+  it('keeps what an installation script does inside the sandbox, and out of the patch', async () => {
+    vi.stubEnv('AUTH_SECRET', 'made up');
+    const { report } = await solve(installer, [[fix, addTest], [finish]]);
+    expect(report.outcome).toBe('verified');
+    // The script ran, and found none of the settings that hold the platform's secrets.
+    expect(report.before.output).toContain('installer saw 0 secrets');
+    expect(report.patch).not.toContain('left-behind');
+    expect(existsSync('left-behind.txt')).toBe(false);
+  });
+
+  it('adds a feature with tests, and says that they fail without it', async () => {
+    const { report, requests } = await change('Add firstPage(items, size).', [
+      [
+        [
+          'edit',
+          {
+            path: 'src/pager.js',
+            find: 'export function page(',
+            replace:
+              'export const firstPage = (items, size) => page(items, 1, size);\n\nexport function page(',
+          },
+        ],
+        [
+          'write',
+          {
+            path: 'test/first.test.js',
+            content:
+              "import assert from 'node:assert/strict';\nimport { test } from 'node:test';\nimport { firstPage } from '../src/pager.js';\ntest('first', () => assert.deepEqual(firstPage([1, 2, 3], 2), [1, 2]));\n",
+          },
+        ],
+      ],
+      [finish],
+    ]);
+    expect(report).toMatchObject({ kind: 'change', outcome: 'verified', reproduced: true });
+    expect(requests[0]!.system).toContain('how similar things are done here');
+  });
+
+  it('refactors, and does not claim that the tests prove more than before', async () => {
+    const { report } = await change('Give the parameter "number" of page() a clearer name.', [
+      [
+        [
+          'edit',
+          {
+            path: 'src/pager.js',
+            find: 'page(items, number, size) {\n  return items.slice((number - 1) * size, number * size)',
+            replace: 'page(items, nth, size) {\n  return items.slice((nth - 1) * size, nth * size)',
+          },
+        ],
+      ],
+      [finish],
+    ]);
+    expect(report).toMatchObject({ outcome: 'verified', reproduced: false, warnings: [] });
+    // One that changes behaviour is caught by the tests that were there.
+    const broken = await change('Give the parameter "number" of page() a clearer name.', [
+      [
+        ['edit', { path: 'src/pager.js', find: '(number - 1) * size', replace: 'number * size' }],
+        finish,
+      ],
+      [finish],
+    ]);
+    expect(broken.report.outcome).toBe('tests_failed');
+  });
+
+  it('writes tests for code that has none, and changes nothing else', async () => {
+    const { report } = await change('Write tests for page() at the end of the list.', [
+      [
+        [
+          'write',
+          {
+            path: 'test/end.test.js',
+            content:
+              "import assert from 'node:assert/strict';\nimport { test } from 'node:test';\nimport { page } from '../src/pager.js';\ntest('past the end', () => assert.deepEqual(page([1], 2, 1), []));\n",
+          },
+        ],
+        ['test', {}],
+      ],
+      [finish],
+    ]);
+    expect(report).toMatchObject({ outcome: 'verified', reproduced: false });
+    expect(report.patch.match(/^diff --git/gm)).toHaveLength(1);
+    expect(report.after!.output).toContain('past the end');
+  });
+
+  it('looks up every package that a reviewed repository names', async () => {
+    const { model } = scripted([[['finish', { summary: 'Old packages.', findings: [] }]]]);
+    const { output } = await drive(
+      createEngineeringAgent(adapter, advisories),
+      {
+        kind: 'review',
+        repository: `https://github.com/${withPackages.repository}`,
+        task: 'Which packages are a problem?',
+      },
+      model,
+    );
+    const { dependencies } = output as CodeReview;
+    expect(dependencies).toHaveLength(3);
+    expect(dependencies![0]).toContain('bad 1.2.0, the lowest version allowed, has 1 known');
+    expect(dependencies![1]).toContain('good 3.0.0');
+    expect(dependencies![2]).toContain('broken 2.0.0 could not be looked up');
+  });
+
+  it('reviews what changed on a branch, and drops what it cannot find in the code', async () => {
+    const finding = {
+      severity: 'high',
+      category: 'bug',
+      file: 'src/pager.js',
+      quote: 'return items.slice(number * size, (number + 1) * size);',
+      problem: 'The first page is skipped.',
+      suggestion: 'Count pages from one.',
+    };
+    const findings = [
+      { ...finding, severity: 'low', quote: 'return Math.floor(total / size);' },
+      finding,
+      { ...finding, quote: 'return items.slice(everything);' },
+      { ...finding, file: '../../etc/passwd', quote: 'root:x:0:0' },
+    ];
+    const { model, requests } = scripted([
+      [
+        ['read', { path: 'src/pager.js' }],
+        ['read', { path: 'src/config.js' }],
+        ['write', { path: 'src/pager.js', content: 'x' }],
+        ['test', {}],
+      ],
+      [['finish', { summary: 'No findings given.' }]],
+      [['finish', { summary: 'A small pager.', findings }]],
+    ]);
+    const { output } = await drive(
+      createEngineeringAgent(adapter, advisories),
+      {
+        kind: 'review',
+        repository: `https://github.com/${withSecret.repository}`,
+        ref: 'change',
+        compareWith: 'main',
+        task: 'Look for mistakes in the paging.',
+      },
+      model,
+    );
+    const report = output as CodeReview;
+    expect(report).toMatchObject({
+      summary: 'A small pager.',
+      files: 6,
+      opened: ['src/pager.js', 'src/config.js'],
+      gaps: ['2 of 4 findings quoted code that is not in the file, and were left out.'],
+    });
+    expect(report.base).toMatch(/^[0-9a-f]{40}$/);
+    expect(
+      report.findings.map(({ severity, line, inChange }) => [severity, line, inChange]),
+    ).toEqual([
+      ['high', 6, true],
+      ['low', 2, false],
+    ]);
+    const first = JSON.stringify(requests[0]);
+    expect(first).toContain('(number + 1) * size');
+    // What happened on the other branch meanwhile is not part of the change.
+    expect(first).not.toContain('later.txt');
+    // Changing and running code was not offered, and is refused when asked for anyway.
+    const said = answers(requests);
+    expect(said).toContain('no tool \\"write\\"');
+    expect(said).toContain('no tool \\"test\\"');
+    expect(JSON.stringify(requests)).not.toContain(SECRET);
+  });
+
+  it('says so when there is nothing to review', async () => {
+    const review = (more: object) =>
+      drive(
+        createEngineeringAgent(adapter, advisories),
+        { ...inputFor(pager!), kind: 'review', ...more },
+        scripted([]).model,
+      );
+    await expect(review({ compareWith: 'main' })).rejects.toThrow('Nothing changed since main');
+    await expect(review({ compareWith: 'nowhere' })).rejects.toThrow('nowhere');
   });
 
   it('returns no patch when nothing was changed', async () => {
@@ -164,7 +508,7 @@ describe('in the real runtime', () => {
   afterAll(() => r.stop());
 
   it('stores each call and the report, and says when no sandbox is set up', async () => {
-    const agent = createEngineeringAgent(adapter);
+    const agent = createEngineeringAgent(adapter, advisories);
     const { model } = scripted([[addTest, fix], [finish]]);
     const worker = r.worker([agent], model);
     const { run, calls } = await r.waitFor(await r.start(agent, inputFor(pager!)), 'COMPLETED');

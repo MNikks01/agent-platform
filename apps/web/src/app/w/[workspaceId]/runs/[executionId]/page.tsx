@@ -1,10 +1,19 @@
 'use client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useMemo, useState, type ReactNode } from 'react';
 import { ApprovalCard } from '../../../../../components/approval-card.tsx';
 import { Output } from '../../../../../components/output.tsx';
-import { Button, Confirm, Failure, Json, Loading, Status } from '../../../../../components/ui.tsx';
+import {
+  Button,
+  Confirm,
+  Fact,
+  Failure,
+  Json,
+  Loading,
+  Status,
+} from '../../../../../components/ui.tsx';
 import { api, type ExecutionDetail } from '../../../../../lib/api.ts';
 import { describeInput } from '../../../../../lib/describe.ts';
 import { dollars, duration, isActive, when } from '../../../../../lib/format.ts';
@@ -44,6 +53,13 @@ export default function Run() {
         <Fact name="Agent">
           {agents?.find((agent) => agent.id === data.agentId)?.name ?? data.agentId}
         </Fact>
+        {data.parentExecutionId && (
+          <Fact name="Asked for by">
+            <Link href={`/w/${workspaceId}/runs/${data.parentExecutionId}`}>
+              another agent’s run
+            </Link>
+          </Fact>
+        )}
         <Fact name="Started">{when(data.createdAt)}</Fact>
         <Fact name="Working time">{duration(data.usage.activeMs)}</Fact>
         <Fact name="Tokens">{data.usage.tokens.toLocaleString()}</Fact>
@@ -84,10 +100,16 @@ export default function Run() {
                 selected={entry.toolExecutionId !== undefined && entry.toolExecutionId === selected}
                 onSelect={setSelected}
               >
-                {entry.state === 'waiting' &&
+                {entry.childExecutionId ? (
+                  <Link href={`/w/${workspaceId}/runs/${entry.childExecutionId}`}>
+                    Open the other agent’s run
+                  </Link>
+                ) : (
+                  entry.state === 'waiting' &&
                   pending
                     ?.filter((approval) => approval.id === entry.approvalId)
-                    .map((approval) => <ApprovalCard key={approval.id} approval={approval} />)}
+                    .map((approval) => <ApprovalCard key={approval.id} approval={approval} />)
+                )}
               </TimelineRow>
             ))}
           </ol>
@@ -131,12 +153,6 @@ export default function Run() {
   );
 }
 
-const Fact = ({ name, children }: { name: string; children: ReactNode }) => (
-  <div>
-    <dt className="text-sm text-soft">{name}</dt>
-    <dd>{children}</dd>
-  </div>
-);
 const Labelled = ({ name, children }: { name: string; children: ReactNode }) => (
   <div>
     <p className="mb-1 text-sm text-soft">{name}</p>

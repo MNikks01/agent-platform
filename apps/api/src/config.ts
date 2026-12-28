@@ -1,4 +1,5 @@
 import { parseEnv } from '@platform/contracts';
+import { integrationSettings } from '@platform/integrations';
 import { z } from 'zod';
 
 const secret = z.string().min(32, 'must be at least 32 characters');
@@ -27,6 +28,7 @@ const schema = z
     DATABASE_POOL_SIZE: z.coerce.number().int().min(1).max(100).default(10),
     REDIS_URL: z.url({ protocol: /^rediss?$/ }),
     AUTH_SECRET: secret,
+    ...integrationSettings,
     /** Requests per minute per client IP. */
     RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(1).default(300),
     AUTH_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(1).default(20),
@@ -42,6 +44,9 @@ const schema = z
     }
     if (/change-?me|development/i.test(env.AUTH_SECRET)) {
       ctx.addIssue({ code: 'custom', path: ['AUTH_SECRET'], message: 'is a placeholder' });
+    }
+    if (Buffer.from(env.ENCRYPTION_KEYS, 'base64').includes('development')) {
+      ctx.addIssue({ code: 'custom', path: ['ENCRYPTION_KEYS'], message: 'is a placeholder' });
     }
   })
   .transform((env) => ({

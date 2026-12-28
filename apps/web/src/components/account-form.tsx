@@ -10,6 +10,7 @@ interface Input {
   autoComplete: string;
   hint?: string;
   minLength?: number;
+  inputMode?: 'numeric';
 }
 
 export const EMAIL: Input = {
@@ -17,6 +18,14 @@ export const EMAIL: Input = {
   label: 'Email',
   type: 'email',
   autoComplete: 'email',
+};
+export const CODE: Input = {
+  name: 'code',
+  label: 'Code',
+  type: 'text',
+  autoComplete: 'one-time-code',
+  inputMode: 'numeric',
+  hint: 'The six digits your authenticator app shows now.',
 };
 export const NEW_PASSWORD: Input = {
   name: 'password',
@@ -34,9 +43,13 @@ export function AccountForm({
   action,
   submit,
   explain,
+  heading: Heading = 'h1',
+  before,
   children,
 }: {
   title: string;
+  heading?: 'h1' | 'h2';
+  before?: ReactNode;
   inputs: Input[];
   action: string;
   submit: (values: Record<string, string>) => Promise<void>;
@@ -47,7 +60,8 @@ export function AccountForm({
   const explained = send.error && explain?.(send.error, send.variables);
   return (
     <>
-      <h1>{title}</h1>
+      <Heading>{title}</Heading>
+      {before}
       <form
         className="mt-8 space-y-5"
         onSubmit={(event) => {

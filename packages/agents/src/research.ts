@@ -14,6 +14,7 @@ import {
   type ResearchReport,
 } from '@platform/contracts';
 import { z } from 'zod';
+import type { MonitoringContext } from './monitoring.ts';
 
 type Claim = ResearchReport['claims'][number];
 
@@ -35,11 +36,21 @@ export interface Page {
   url: string;
   title: string;
   text: string;
+  /** Days, as the page states them. Several contradict each other. Missing if it states none. */
+  published?: string[] | undefined;
+  modified?: string | undefined;
+}
+/** Days, both included. */
+export interface Period {
+  publishedAfter?: string | undefined;
+  publishedBefore?: string | undefined;
 }
 /** Implemented in the worker. Both throw ToolError with a reason that people can read. */
 export interface ResearchAdapters {
-  search: (query: string, options: { signal: AbortSignal }) => Promise<SearchResult[]>;
+  search: (query: string, options: { signal: AbortSignal } & Period) => Promise<SearchResult[]>;
   readPage: (url: string, options: { signal: AbortSignal }) => Promise<Page>;
+  /** The report of a finished run of this agent in the same workspace, or a ToolError. */
+  earlierResearch: (executionId: string, context: MonitoringContext) => Promise<unknown>;
 }
 
 const MAX_PAGE_CHARS = 30_000;
@@ -52,43 +63,73 @@ const DEPTH = {
 } as const;
 const FOLLOW_UP = { queries: 3, pages: 4 };
 
+const period = {
+  publishedAfter: z.iso.date().optional(),
+  publishedBefore: z.iso.date().optional(),
+};
 const result = z.object({ url: z.string(), title: z.string(), snippet: z.string() });
 
-const researchTools = ({ search, readPage }: ResearchAdapters) => ({
+const researchTools = ({ search, readPage, earlierResearch }: ResearchAdapters) => ({
+  earlier: defineTool({
+    name: 'reports.read',
+    version: '1',
+    description: 'Reads the report of an earlier run of this agent in this workspace.',
+    input: z.object({ executionId: z.uuid() }),
+    output: z.object({ report: researchReport }),
+    permission: 'execution:read',
+    risk: 'low',
+    effect: 'reads',
+    repeatable: true,
+    timeoutMs: 15_000,
+    maxOutputBytes: 1_000_000,
+    maxPerMinute: 60,
+    target: ({ executionId }) => executionId,
+    async execute({ executionId }, context) {
+      const parsed = researchReport.safeParse(await earlierResearch(executionId, context));
+      if (parsed.success) return { report: parsed.data };
+      throw new ToolError('NOT_REPEATABLE', 'That run has no report to build on');
+    },
+  }),
   search: defineTool({
     name: 'web.search',
     version: '1',
     description: 'Searches the public web.',
-    input: z.object({ query: z.string().min(1).max(400) }),
+    input: z.object({ query: z.string().min(1).max(400), ...period }),
     output: z.object({ results: z.array(result) }),
     permission: 'execution:run',
     risk: 'low',
+    effect: 'reads',
     repeatable: true,
     timeoutMs: 20_000,
     maxOutputBytes: 200_000,
     maxPerMinute: 60,
     target: ({ query }) => query,
-    execute: async ({ query }, options) => ({
-      results: (await search(query, options)).slice(0, 10).map(({ url, title, snippet }) => ({
-        url,
-        title: title.slice(0, 300),
-        snippet: snippet.slice(0, 1_000),
-      })),
+    execute: async ({ query, ...days }, { signal }) => ({
+      results: (await search(query, { signal, ...days }))
+        .slice(0, 10)
+        .map(({ url, title, snippet }) => ({
+          url,
+          title: title.slice(0, 300),
+          snippet: snippet.slice(0, 1_000),
+        })),
     }),
   }),
   read: defineTool({
     name: 'web.read',
     version: '1',
-    description: 'Reads the text of one public web page.',
+    description: 'Reads the text of one public web page or PDF.',
     input: z.object({ url: z.url({ protocol: /^https?$/ }).max(2_000) }),
     output: z.object({
       url: z.string(),
       title: z.string(),
       text: z.string(),
       truncated: z.boolean(),
+      published: z.array(z.iso.date()).optional(),
+      modified: z.iso.date().optional(),
     }),
     permission: 'execution:run',
     risk: 'low',
+    effect: 'reads',
     repeatable: true,
     timeoutMs: 30_000,
     maxOutputBytes: 300_000,
@@ -101,27 +142,47 @@ const researchTools = ({ search, readPage }: ResearchAdapters) => ({
         title: page.title.slice(0, 300),
         text: page.text.slice(0, MAX_PAGE_CHARS),
         truncated: page.text.length > MAX_PAGE_CHARS,
+        published: page.published,
+        modified: page.modified,
       };
     },
   }),
 });
 
-const input = z.object({
-  question: z.string().trim().min(10).max(2_000).meta({
-    title: 'Question',
-    description: 'It is sent to the model provider and the search service.',
-  }),
-  depth: z.enum(['quick', 'thorough']).default('quick').meta({
-    title: 'Depth',
-    description: 'Quick reads up to 4 pages. Thorough reads up to 12, in two rounds.',
-  }),
-  model: z.string().max(100).default('anthropic/claude-sonnet-5-6').meta({ title: 'Model' }),
-});
+const input = z
+  .object({
+    question: z.string().trim().min(10).max(2_000).meta({
+      title: 'Question',
+      description: 'It is sent to the model provider and the search service.',
+    }),
+    depth: z.enum(['quick', 'thorough']).default('quick').meta({
+      title: 'Depth',
+      description: 'Quick reads up to 4 pages. Thorough reads up to 12, in two rounds.',
+    }),
+    publishedAfter: period.publishedAfter.meta({
+      title: 'Published on or after',
+      description:
+        'Leaves out older pages. Pages that do not state a date are used and pointed out.',
+    }),
+    publishedBefore: period.publishedBefore.meta({ title: 'Published on or before' }),
+    earlierRun: z.uuid().optional().meta({
+      title: 'Finished run to build on',
+      description:
+        'Its id. What that run found and checked is used again, and only new pages are read.',
+    }),
+    model: z.string().max(100).default('anthropic/claude-sonnet-5-6').meta({ title: 'Model' }),
+  })
+  .refine(
+    ({ publishedAfter, publishedBefore }) =>
+      !publishedAfter || !publishedBefore || publishedAfter <= publishedBefore,
+    { path: ['publishedBefore'], error: 'Must not be before the first day' },
+  );
 
 const source = reportSource.extend({
-  status: z.enum(['pending', 'read', 'failed']),
+  status: z.enum(['pending', 'read', 'failed', 'outside_period']),
   /** Emptied once its claims are extracted. The tool call keeps the full record. */
   text: z.string(),
+  isCut: z.boolean().optional(),
 });
 
 const state = z.object({
@@ -133,6 +194,9 @@ const state = z.object({
   claims: z.array(claim),
   disputes: z.array(dispute),
   gaps: z.array(z.string()),
+  unanswered: z.array(z.string()),
+  /** The question of the run this one builds on. */
+  before: z.string().optional(),
 });
 type State = z.output<typeof state>;
 
@@ -146,6 +210,7 @@ const reviewShape = z.object({
   same: z.array(z.array(z.string())),
   conflicts: z.array(dispute),
   followUpQueries: z.array(z.string()),
+  unanswered: z.array(z.string()),
 });
 const writeShape = z.object({
   answer: z.array(paragraph),
@@ -186,6 +251,11 @@ function required<T>(answer: T | undefined): T {
   }
   return answer;
 }
+
+const periodOf = ({ input: { publishedAfter, publishedBefore } }: State): Period => ({
+  publishedAfter,
+  publishedBefore,
+});
 
 const tidyQueries = (queries: string[], max: number) =>
   [...new Set(queries.map((query) => query.trim().slice(0, 400)).filter(Boolean))].slice(0, max);
@@ -284,6 +354,48 @@ export function judge(
   }));
 }
 
+const isOutside = (day: string, { publishedAfter, publishedBefore }: Period) =>
+  day < (publishedAfter ?? day) || day > (publishedBefore ?? day);
+
+/** What the dates of the pages behind the report leave open. */
+function dateGaps(sources: { url: string; published?: string[] | undefined }[]): string[] {
+  const undated = sources.filter(({ published }) => !published?.length).map(({ url }) => url);
+  return [
+    ...(undated.length
+      ? [`These pages do not say when they were published: ${undated.join(', ')}.`]
+      : []),
+    ...sources.flatMap(({ url, published = [] }) =>
+      published.length > 1
+        ? [`${url} gives different dates of publication: ${published.join(' and ')}.`]
+        : [],
+    ),
+  ];
+}
+
+/** What speaks for caution about a source, as far as code can count it. */
+export function limitsOf(
+  {
+    id,
+    published,
+    isCut,
+  }: { id: string; published?: string[] | undefined; isCut?: boolean | undefined },
+  claims: z.output<typeof claim>[],
+): string[] {
+  const own = claims.filter(({ sourceId }) => sourceId === id);
+  const count = (status: (typeof own)[number]['status']) =>
+    own.filter((item) => item.status === status).length;
+  const misquoted = own.filter(({ quoted }) => !quoted).length;
+  return [
+    ...(published?.length ? [] : ['It does not say when it was published.']),
+    ...(isCut ? ['Only its beginning was read, because it is long.'] : []),
+    ...(count('disputed') ? ['Another page contradicts it.'] : []),
+    ...(count('single_source') && !count('corroborated')
+      ? ['No other site that was read confirms what it says.']
+      : []),
+    ...(misquoted ? [`${misquoted} of ${own.length} quotations were not found in it.`] : []),
+  ];
+}
+
 const messageOf = (error: unknown): string => {
   if (error instanceof ToolError) return error.message;
   throw error;
@@ -294,17 +406,29 @@ export function createResearchAgent(adapters: ResearchAdapters) {
 
   return defineAgent({
     id: 'deep-research',
-    version: '1',
+    version: '4',
     name: 'Deep Research',
     description:
-      'Answers a question from public web pages. Every statement links to a quotation that was checked against its page.',
+      'Answers a question from public web pages and PDFs. Every statement links to a quotation that was checked against its page.',
+    isFor: [
+      'Questions that public web pages and PDFs can answer',
+      'Comparing what independent sources say, and showing where they disagree',
+      'Pages published in a certain period, as far as they state a date',
+      'Saying what could not be found or verified',
+      'A further question that builds on an earlier answer',
+    ],
+    isNotFor: [
+      'Scanned PDFs, pages behind a login, and pages that need scripts to show their text',
+      'Judging who runs a site. It says what it could count, such as a missing date',
+      'Decisions. It gives evidence, people decide',
+    ],
     input,
     state,
     output: researchReport,
-    tools: [tools.search, tools.read],
+    tools: [tools.search, tools.read, tools.earlier],
     limits: { maxSteps: 40, maxToolCalls: 30, maxTokens: 400_000, maxActiveMs: 20 * 60_000 },
     start: (parsed) => ({
-      next: 'scope',
+      next: parsed.earlierRun ? 'recall' : 'scope',
       state: {
         input: parsed,
         round: 1,
@@ -314,12 +438,43 @@ export function createResearchAgent(adapters: ResearchAdapters) {
         claims: [],
         disputes: [],
         gaps: [],
+        unanswered: [],
       },
     }),
     steps: {
+      /** Takes over what was checked before. Its pages are known, so they are not chosen again. */
+      async recall({ state, call }) {
+        const { report } = await call(tools.earlier, { executionId: state.input.earlierRun! });
+        const checked = report.claims.filter(({ status }) => status !== 'unverified');
+        const used = new Set(checked.map(({ sourceId }) => sourceId));
+        const sources = report.sources.filter(({ id }) => used.has(id));
+        const sourceIds = new Map(sources.map(({ id }, index) => [id, `s${index + 1}`]));
+        return {
+          next: 'scope',
+          state: {
+            ...state,
+            before: report.question,
+            sources: sources.map(({ limits: _, ...item }) => ({
+              ...item,
+              id: sourceIds.get(item.id)!,
+              text: '',
+              isEarlier: true,
+            })),
+            claims: checked.map((item, index) => ({
+              ...item,
+              id: `c${index + 1}`,
+              sourceId: sourceIds.get(item.sourceId)!,
+            })),
+          },
+        };
+      },
+
       /** First, because a missing or broken search service should stop the run before it costs. */
       async scope({ state, call }) {
-        const { results } = await call(tools.search, { query: state.input.question.slice(0, 400) });
+        const { results } = await call(tools.search, {
+          query: state.input.question.slice(0, 400),
+          ...periodOf(state),
+        });
         return { next: 'plan', state: { ...state, results: [results] } };
       },
 
@@ -333,7 +488,14 @@ export function createResearchAgent(adapters: ResearchAdapters) {
 Make them differ in angle, and prefer wording that finds primary sources. The results of searching \
 for the question itself are given.`,
             planShape,
-            { question: state.input.question, results: state.results[0] },
+            {
+              question: state.input.question,
+              results: state.results[0],
+              ...(state.before && {
+                earlierQuestion: state.before,
+                alreadyKnown: state.claims.map(({ statement }) => statement),
+              }),
+            },
           ),
         );
         return { next: 'search', state: { ...state, queries: tidyQueries(plan.queries, max) } };
@@ -343,7 +505,7 @@ for the question itself are given.`,
         const gaps: string[] = [];
         const found = await Promise.all(
           state.queries.map((query) =>
-            call(tools.search, { query }).then(
+            call(tools.search, { query, ...periodOf(state) }).then(
               ({ results }) => results,
               (error: unknown) => {
                 gaps.push(`The search "${query}" failed: ${messageOf(error)}.`);
@@ -378,14 +540,13 @@ for the question itself are given.`,
             if (item.status !== 'pending') return item;
             try {
               const page = await call(tools.read, { url: item.url });
-              const { url, text } = page;
-              return {
-                ...item,
-                url,
-                title: page.title || item.title,
-                text,
-                status: 'read' as const,
-              };
+              const { url, text, published, modified, truncated: isCut } = page;
+              const seen = { ...item, url, title: page.title || item.title, published, modified };
+              // A page that contradicts itself stays if one of its dates fits. The report says so.
+              if (published?.length && published.every((day) => isOutside(day, state.input))) {
+                return { ...seen, status: 'outside_period' as const };
+              }
+              return { ...seen, text, isCut, status: 'read' as const };
             } catch (error) {
               return { ...item, status: 'failed' as const, problem: messageOf(error) };
             }
@@ -440,13 +601,16 @@ claims if the page does not help.`,
 - "same": groups of claims that state the same fact.
 - "conflicts": groups of claims that cannot all be true, each with one sentence on how they differ.
 - "followUpQueries": up to ${FOLLOW_UP.queries} web searches for parts of the question that no \
-claim answers, or to settle a conflict. None if the question is answered.`,
+claim answers, or to settle a conflict. None if the question is answered.
+- "unanswered": each part of the question that no claim answers, in a few words. Take the question \
+apart first. Empty if every part is answered.`,
             reviewShape,
             {
               question: state.input.question,
               claims: quoted.map(({ id, sourceId, statement, quote }) => ({
                 id,
                 sourceId,
+                published: state.sources.find((item) => item.id === sourceId)?.published,
                 statement,
                 quote,
               })),
@@ -463,7 +627,8 @@ claim answers, or to settle a conflict. None if the question is answered.`,
           }))
           .filter(({ claims: ids }) => ids.length > 1);
         const queries = tidyQueries(review.followUpQueries, FOLLOW_UP.queries);
-        const judged = { ...state, claims, disputes };
+        const unanswered = review.unanswered.slice(0, 10).map((part) => part.slice(0, 300));
+        const judged = { ...state, claims, disputes, unanswered };
         return moreRounds && queries.length > 0
           ? { next: 'search', state: { ...judged, queries, round: state.round + 1 } }
           : { next: 'write', state: judged };
@@ -473,10 +638,23 @@ claim answers, or to settle a conflict. None if the question is answered.`,
         const { state } = context;
         const usable = state.claims.filter((item) => item.status !== 'unverified');
         const failed = state.sources.filter((item) => item.status === 'failed');
+        const outside = state.sources.filter((item) => item.status === 'outside_period');
+        const used = new Set(usable.map(({ sourceId }) => sourceId));
         const dropped = state.claims.length - usable.length;
         const gaps = [
           ...state.gaps,
           ...failed.map((item) => `${item.url} could not be read: ${item.problem}.`),
+          ...outside.map(
+            ({ url, published }) =>
+              `${url} was not used: published on ${published!.join(' or ')}, outside the period asked for.`,
+          ),
+          ...state.unanswered.map((part) => `Not answered: ${part}`),
+          ...(state.before
+            ? [
+                `${state.sources.filter(({ isEarlier }) => isEarlier).length} pages were taken over from the earlier answer to "${state.before.slice(0, 200)}" and not read again.`,
+              ]
+            : []),
+          ...dateGaps(state.sources.filter(({ id }) => used.has(id))),
           ...(dropped
             ? [
                 `${dropped} of ${state.claims.length} extracted claims failed the check and were not used.`,
@@ -489,7 +667,12 @@ claim answers, or to settle a conflict. None if the question is answered.`,
           sections: [],
           claims: state.claims,
           disputes: state.disputes,
-          sources: state.sources.map(({ text: _, ...item }) => item),
+          sources: state.sources.map(({ text: _, isCut, ...item }) => ({
+            ...item,
+            ...(item.status === 'read' && {
+              limits: limitsOf({ id: item.id, published: item.published, isCut }, state.claims),
+            }),
+          })),
           gaps,
         };
         // Without evidence there is nothing to write, and the model must not fill the hole.
@@ -502,17 +685,17 @@ claim answers, or to settle a conflict. None if the question is answered.`,
             `Answer the question using only the claims given. "answer" is one or two short \
 paragraphs that answer directly. "sections" hold the detail, and are empty for a simple question. \
 List in each paragraph's "claims" the ids of every claim it relies on. Say plainly when a claim is \
-disputed, giving both sides, or rests on a single source. Say what the claims leave open. Do not \
-put ids in the text.`,
+disputed, giving both sides, or rests on a single source. Say what the claims leave open. \
+"published" is the day the page behind a claim says it was published. Where facts change with time, \
+prefer the newer claim, say how old the information is, and never present old information as \
+current. Do not guess a date that is not given. Do not put ids in the text.`,
             writeShape,
             {
               question: state.input.question,
-              claims: usable.map(({ id, statement, status, sourceId }) => ({
-                id,
-                statement,
-                status,
-                source: state.sources.find((item) => item.id === sourceId)?.title,
-              })),
+              claims: usable.map(({ id, statement, status, sourceId }) => {
+                const from = state.sources.find((item) => item.id === sourceId);
+                return { id, statement, status, source: from?.title, published: from?.published };
+              }),
               disputes: state.disputes,
             },
           ),

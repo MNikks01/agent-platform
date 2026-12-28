@@ -13,16 +13,26 @@ const REASONS: Record<number, [code: string, message: string]> = {
   433: ['SEARCH_QUOTA_USED', 'The search plan has reached its spending limit'],
 };
 
+const shift = (day: string, days: number) =>
+  new Date(Date.parse(day) + days * 86_400_000).toISOString().slice(0, 10);
+
 /** https://docs.tavily.com/documentation/api-reference/endpoint/search */
 export function createTavilySearch(
   apiKey: string,
   origin = 'https://api.tavily.com',
 ): ResearchAdapters['search'] {
-  return async (query, { signal }) => {
+  return async (query, { signal, publishedAfter, publishedBefore }) => {
     const response = await fetch(`${origin}/search`, {
       method: 'POST',
       headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ query, search_depth: 'basic', max_results: 10 }),
+      body: JSON.stringify({
+        query,
+        search_depth: 'basic',
+        max_results: 10,
+        // The service leaves the days themselves out. The agent checks the exact days itself.
+        ...(publishedAfter && { start_date: shift(publishedAfter, -1) }),
+        ...(publishedBefore && { end_date: shift(publishedBefore, 1) }),
+      }),
       redirect: 'error',
       signal,
     }).catch((cause: unknown) => {

@@ -8,9 +8,11 @@ import {
   type Limits,
   type Step,
   type ToolDefinition,
+  type Agent,
+  type LanguageModel,
 } from '@platform/agent-runtime';
 import { diagnosticAgent } from '@platform/agents';
-import { EXECUTION_STATUSES } from '@platform/contracts';
+import { EXECUTION_STATUSES, type Mode } from '@platform/contracts';
 import { schema, withContext } from '@platform/database';
 import { and, eq, sql } from 'drizzle-orm';
 import { spawn } from 'node:child_process';
@@ -38,6 +40,7 @@ const testTool = (overrides: Partial<ToolDefinition>, run: ToolDefinition['execu
     output: z.unknown(),
     permission: 'execution:run',
     risk: 'low',
+    effect: 'reads',
     repeatable: false,
     timeoutMs: 5_000,
     maxOutputBytes: 1_000,
@@ -47,17 +50,44 @@ const testTool = (overrides: Partial<ToolDefinition>, run: ToolDefinition['execu
     ...overrides,
   });
 
+const refusalsOf = async (executionId: string) => {
+  const rows = await withContext(r.db, r.owner, (tx) =>
+    tx
+      .select()
+      .from(auditLog)
+      .where(and(eq(auditLog.targetId, executionId), eq(auditLog.action, 'tool.refused'))),
+  );
+  return rows.map(({ metadata }) => metadata);
+};
+
+/** Settings of the workspace, as a new version. */
+const set = (agent: Agent, version: number, settings: object = {}) =>
+  withContext(r.db, r.owner, (tx) =>
+    tx.insert(schema.agentSettings).values({
+      workspaceId: r.owner.workspaceId,
+      agentId: agent.id,
+      version,
+      enabled: true,
+      changedBy: r.owner.userId,
+      ...settings,
+    }),
+  );
+
 let agents = 0;
 const testAgent = (
   tools: ToolDefinition[],
   steps: Record<string, Step<Record<string, unknown>>>,
   limits: Partial<Limits> = {},
+  defaultMode: Mode = 'CONTROLLED',
 ) =>
   defineAgent({
     id: `test-${agents++}`,
+    defaultMode,
     version: '1',
     name: 'Test',
     description: 'test',
+    isFor: [],
+    isNotFor: [],
     input: z.record(z.string(), z.unknown()),
     state: z.record(z.string(), z.unknown()),
     output: z.unknown(),
@@ -272,9 +302,73 @@ describe('limits', () => {
     const { run } = await r.waitFor(await r.start(agent, {}), 'FAILED');
     expect(run.error?.code).toBe('BUDGET_REACHED');
     expect(asked).toBe(3);
+    // Told once, before the limit was reached, and not again by the call that was refused.
+    const mails = () => r.sent.filter(({ subject }) => subject.includes('budget'));
+    await vi.waitFor(() => expect(mails()).toHaveLength(1), { timeout: 10_000 });
+    expect(mails()[0]!.text).toContain('about $0.80 of its $1');
     await admin.query(`update usage_record set created_at = now() - interval '32 days'`);
     await admin.end();
     await setBudget(50);
+  });
+});
+
+describe('settings of a workspace', () => {
+  const asking = () =>
+    testAgent([], {
+      async first({ generate, state }) {
+        await generate({ model: String(state.model), system: '', messages: [] });
+        return { next: 'first', state };
+      },
+    });
+  const costing = (costMicroUsd: number | null, asked: string[] = []): LanguageModel => ({
+    generate: ({ model }) => {
+      asked.push(model);
+      return Promise.resolve({
+        text: '',
+        object: undefined,
+        toolCalls: [],
+        finishReason: 'stop',
+        inputTokens: 400,
+        outputTokens: 100,
+        costMicroUsd,
+      });
+    },
+  });
+
+  it('stops a run at its own limit in dollars, and uses the model that was set', async () => {
+    const agent = asking();
+    const asked: string[] = [];
+    await set(agent, 1, { model: 'test/set', maxCostUsd: 0.02 });
+    work([agent], costing(10_000, asked));
+    const id = await r.start(agent, { model: 'test/chosen' });
+    const { run } = await r.waitFor(id, 'FAILED');
+    expect(run.error).toMatchObject({ code: 'COST_LIMIT' });
+    expect(asked).toEqual(['test/set', 'test/set']);
+    expect(run).toMatchObject({ settingsVersion: 1, input: { model: 'test/set' } });
+  });
+
+  it('keeps the settings a run started with, and records which build ran it', async () => {
+    const agent = asking();
+    await set(agent, 1, { maxTokens: 1_000 });
+    const id = await r.start(agent, { model: 'test/one' });
+    await set(agent, 2, { enabled: false });
+    await expect(r.start(agent, { model: 'test/one' })).rejects.toThrow('turned off');
+    work([agent], costing(null));
+    const { run } = await r.waitFor(id, 'FAILED');
+    expect(run.error?.code).toBe('TOKEN_LIMIT');
+    expect(run).toMatchObject({ settingsVersion: 1, tokensUsed: 1_000 });
+    const [started] = await withContext(r.db, r.owner, (tx) =>
+      tx
+        .select()
+        .from(schema.executionEvent)
+        .where(
+          and(
+            eq(schema.executionEvent.executionId, id),
+            eq(schema.executionEvent.type, 'execution.started'),
+          ),
+        ),
+    );
+    expect(started!.payload).toEqual({ release: 'test' });
   });
 });
 
@@ -295,9 +389,15 @@ describe('tools', () => {
       },
     });
     work([agent]);
-    const { run: result } = await r.waitFor(await r.start(agent, {}), 'COMPLETED');
+    const id = await r.start(agent, {});
+    const { run: result, events } = await r.waitFor(id, 'COMPLETED');
     expect(result.output).toEqual(['TOOL_NOT_ALLOWED', 'INVALID_INPUT']);
     expect(run).not.toHaveBeenCalled();
+    // Both are on the record of the run. Reaching for a foreign tool is in the audit log as well.
+    expect(events.filter((type) => type === 'tool.denied')).toHaveLength(2);
+    expect(await refusalsOf(id)).toEqual([
+      { agent: agent.id, tool: other.name, code: 'TOOL_NOT_ALLOWED' },
+    ]);
   });
 
   it('checks the starter’s role again before each call', async () => {
@@ -324,6 +424,7 @@ describe('tools', () => {
     work([agent]);
     expect((await r.waitFor(id, 'FAILED')).run.error?.code).toBe('PERMISSION_DENIED');
     expect(run).not.toHaveBeenCalled();
+    expect(await refusalsOf(id)).toMatchObject([{ code: 'PERMISSION_DENIED' }]);
   });
 
   it('limits calls per minute and output size', async () => {
@@ -393,7 +494,8 @@ describe('tools', () => {
     let most = 0;
     const tool = testTool({}, async () => {
       most = Math.max(most, ++now);
-      await delay(30);
+      // Longer than starting a call takes, or on a busy computer they would never overlap.
+      await delay(200);
       now--;
       return null;
     });
@@ -561,6 +663,7 @@ describe('approval', () => {
       notifier: r.notifier,
       log: { info() {}, warn() {}, error() {} },
       leaseMs: LEASE_MS,
+      release: 'test',
       heartbeatMs: 500,
     };
     const ref = { executionId: id, workspaceId: r.owner.workspaceId, userId: r.owner.userId };
@@ -596,6 +699,27 @@ describe('approval', () => {
     expect(effects).toHaveLength(1);
   });
 
+  it('does not miss a cancellation that arrives just before the run pauses', async () => {
+    const agent = testAgent([testTool({ risk: 'high' }, async () => 'ran')], {
+      async first({ callByName }) {
+        try {
+          return { done: await callByName('test.tool', { target: 'x' }) };
+        } finally {
+          await delay(400);
+        }
+      },
+    });
+    work([agent]);
+    const id = await r.start(agent, {});
+    await vi.waitFor(
+      async () => expect((await r.read(id)).events).toContain('approval.requested'),
+      { timeout: 5_000, interval: 20 },
+    );
+    expect((await r.cancel(id)).status).toBe('RUNNING');
+    const { approvals } = await r.waitFor(id, 'CANCELLED');
+    expect(approvals[0]!.status).toBe('CANCELLED');
+  });
+
   it('withdraws open requests when the run is cancelled', async () => {
     const test = risky();
     work([test.agent]);
@@ -603,6 +727,103 @@ describe('approval', () => {
     await r.cancel(id);
     expect((await r.read(id)).approvals[0]?.status).toBe('CANCELLED');
     await expect(r.decide(request.id, 'approve')).rejects.toThrow('already cancelled');
+  });
+});
+
+describe('execution modes', () => {
+  /** An agent with one tool of each effect, which reports how each call went. */
+  const versatile = (defaultMode?: Mode) => {
+    const effects: string[] = [];
+    const tools = (['reads', 'prepares', 'changes'] as const).map((effect) =>
+      testTool({ name: effect, effect }, async () => {
+        effects.push(effect);
+        return effect;
+      }),
+    );
+    const agent = testAgent(
+      tools,
+      {
+        async first({ callByName }) {
+          const outcomes: unknown[] = [];
+          for (const { name } of tools) {
+            const outcome = callByName(name, { target: 'x' });
+            outcomes.push(
+              await outcome.catch((error: unknown) => {
+                if (error instanceof ToolError) return error.code;
+                throw error;
+              }),
+            );
+          }
+          return { done: outcomes };
+        },
+      },
+      {},
+      defaultMode,
+    );
+    return { agent, effects };
+  };
+
+  it.each([
+    ['RESTRICTED', ['reads', 'MODE_FORBIDS', 'MODE_FORBIDS']],
+    ['ADVISORY', ['reads', 'MODE_FORBIDS', 'MODE_FORBIDS']],
+    ['ASSISTED', ['reads', 'prepares', 'MODE_FORBIDS']],
+  ] as const)('%s lets only the right tools run, and records the rest', async (mode, expected) => {
+    const { agent, effects } = versatile();
+    await set(agent, 1, { mode });
+    work([agent]);
+    const id = await r.start(agent, {});
+    const { run, events, approvals } = await r.waitFor(id, 'COMPLETED');
+    expect(run.output).toEqual(expected);
+    expect(effects).toEqual(expected.filter((outcome) => outcome !== 'MODE_FORBIDS'));
+    expect(approvals).toEqual([]);
+    const refused = expected.length - effects.length;
+    expect(events.filter((type) => type === 'tool.denied')).toHaveLength(refused);
+    expect(await refusalsOf(id)).toHaveLength(refused);
+  });
+
+  it('CONTROLLED carries out a change only after a person approved it, however small', async () => {
+    const { agent, effects } = versatile('CONTROLLED');
+    work([agent]);
+    const id = await r.start(agent, {});
+    const { approvals } = await r.waitFor(id, 'WAITING_FOR_APPROVAL');
+    expect(effects).toEqual(['reads', 'prepares']);
+    expect(approvals).toMatchObject([{ tool: 'changes', risk: 'low' }]);
+    await r.decide(approvals[0]!.id, 'approve');
+    const { run } = await r.waitFor(id, 'COMPLETED');
+    expect(run.output).toEqual(['reads', 'prepares', 'changes']);
+    expect(effects).toEqual(['reads', 'prepares', 'changes']);
+  });
+
+  it('a stricter mode stops a change that was approved already, a wider one frees no run', async () => {
+    const { agent, effects } = versatile('CONTROLLED');
+    const first = work([agent]);
+    const id = await r.start(agent, {});
+    const { approvals } = await r.waitFor(id, 'WAITING_FOR_APPROVAL');
+    await first.stop();
+    await r.decide(approvals[0]!.id, 'approve');
+    await set(agent, 1, { mode: 'ASSISTED' });
+    const second = work([agent]);
+    expect((await r.waitFor(id, 'COMPLETED')).run.output).toEqual([
+      'reads',
+      'prepares',
+      'MODE_FORBIDS',
+    ]);
+    expect(effects).not.toContain('changes');
+    await second.stop();
+
+    const narrow = await r.start(agent, {});
+    await set(agent, 2, { mode: 'CONTROLLED' });
+    work([agent]);
+    expect((await r.waitFor(narrow, 'COMPLETED')).run.output).toContain('MODE_FORBIDS');
+    expect(effects).not.toContain('changes');
+  });
+
+  it('keeps what settings meant before there were modes', async () => {
+    const { agent } = versatile('ASSISTED');
+    await set(agent, 1, { mode: null });
+    work([agent]);
+    const { run } = await r.waitFor(await r.start(agent, {}), 'COMPLETED');
+    expect(run.output).toEqual(['reads', 'prepares', 'MODE_FORBIDS']);
   });
 });
 
@@ -637,6 +858,7 @@ describe('crash recovery', () => {
       notifier: r.notifier,
       log: { info() {}, warn() {}, error() {} },
       leaseMs: 200,
+      release: 'test',
       heartbeatMs: 1_000_000,
     };
     const ref = { executionId: id, workspaceId: r.owner.workspaceId, userId: r.owner.userId };
@@ -664,6 +886,39 @@ describe('crash recovery', () => {
     expect(keys).toHaveLength(1);
   });
 
+  it('does not record a failure for a call it stopped only because the worker froze', async () => {
+    let calls = 0;
+    const tool = testTool({ repeatable: true }, async (_input, { signal }) => {
+      if (++calls > 1) return 'ok';
+      // The whole process stands still for longer than its lease, as when a machine is suspended.
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
+      return new Promise((_, reject) => {
+        const fail = () => reject(new ToolError('UNREACHABLE', 'The connection was closed'));
+        signal.addEventListener('abort', fail);
+      });
+    });
+    const agent = testAgent([tool], {
+      first: async ({ callByName }) => ({ done: await callByName('test.tool', { target: 'x' }) }),
+    });
+    const id = await r.start(agent, {});
+    const deps = {
+      db: r.db,
+      agents: new Map([[agent.id, agent]]),
+      model: { generate: () => Promise.reject(new Error('unused')) },
+      notifier: r.notifier,
+      log: { info() {}, warn() {}, error() {} },
+      leaseMs: 200,
+      release: 'test',
+      heartbeatMs: 50,
+    };
+    const ref = { executionId: id, workspaceId: r.owner.workspaceId, userId: r.owner.userId };
+    await runExecution(deps, ref, unstoppable);
+    expect((await r.read(id)).calls[0]?.status).toBe('STARTED');
+    work([agent]);
+    expect((await r.waitFor(id, 'COMPLETED')).run.output).toBe('ok');
+    expect(calls).toBe(2);
+  });
+
   it('stops a worker that wakes up after another one took its run', async () => {
     const effects: string[] = [];
     /** The same agent as each worker process would load it, so effects show who caused them. */
@@ -673,6 +928,8 @@ describe('crash recovery', () => {
         version: '1',
         name: 'Test',
         description: 'test',
+        isFor: [],
+        isNotFor: [],
         input: z.object({}),
         state: z.object({}),
         output: z.unknown(),
@@ -698,6 +955,7 @@ describe('crash recovery', () => {
       notifier: r.notifier,
       log: { info() {}, warn() {}, error() {} },
       leaseMs: 200,
+      release: 'test',
       heartbeatMs: 1_000_000,
     };
     const ref = { executionId: id, workspaceId: r.owner.workspaceId, userId: r.owner.userId };
@@ -753,6 +1011,7 @@ describe('crash recovery', () => {
       notifier: r.notifier,
       log: { info() {}, warn() {}, error() {} },
       leaseMs: LEASE_MS,
+      release: 'test',
       heartbeatMs: 500,
     };
     await Promise.all(Array.from({ length: 4 }, () => recoverExecutions(deps, 60_000)));
@@ -788,6 +1047,7 @@ describe('crash recovery', () => {
           MAIL_FROM: 'test@example.com',
           LOG_LEVEL: 'silent',
           WORKER_PORT: '0',
+          ENCRYPTION_KEYS: Buffer.alloc(32, 'k').toString('base64'),
           WORKER_LEASE_MS: String(LEASE_MS),
         },
         stdio: ['ignore', 'ignore', 'inherit'],

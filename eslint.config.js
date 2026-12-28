@@ -11,6 +11,8 @@ export default defineConfig(
       '**/.next',
       '**/next-env.d.ts',
       '**/postcss.config.js',
+      // Runs in k6, which has modules of its own.
+      'load/traffic.js',
     ],
   },
   js.configs.recommended,

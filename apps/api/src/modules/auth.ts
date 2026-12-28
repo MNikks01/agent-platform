@@ -2,7 +2,10 @@ import { queueEmail, schema, type Database } from '@platform/database';
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { fromNodeHeaders } from 'better-auth/node';
+import { twoFactor } from 'better-auth/plugins/two-factor';
 import type { FastifyBaseLogger, FastifyInstance } from 'fastify';
+import type { Redis } from 'ioredis';
+import { createHash } from 'node:crypto';
 import type { Config } from '../config.ts';
 
 const BASE_PATH = '/api/v1/auth';
@@ -43,6 +46,17 @@ export function createAuth(config: Config, db: Database, log: FastifyBaseLogger)
     // The Fastify limiter covers these routes with one shared Redis-backed policy.
     rateLimit: { enabled: false },
     telemetry: { enabled: false },
+    // Locks for 15 minutes after ten wrong codes, by itself.
+    plugins: [twoFactor()],
+    // They hand session tokens or the shared secret to the browser. `/account` replaces them.
+    disabledPaths: [
+      '/get-session',
+      '/list-sessions',
+      '/revoke-session',
+      '/revoke-sessions',
+      '/revoke-other-sessions',
+      '/two-factor/get-totp-uri',
+    ],
     advanced: {
       // Explicit, because Better Auth turns both checks off by itself when NODE_ENV is "test".
       disableOriginCheck: false,
@@ -54,8 +68,41 @@ export function createAuth(config: Config, db: Database, log: FastifyBaseLogger)
   });
 }
 
+const MAX_WRONG_PASSWORDS = 10;
+const WRONG_PASSWORD_SECONDS = 15 * 60;
+
+/**
+ * Counts attempts for one account, from wherever they come. Counted before the password is checked, so
+ * that many at once do not slip through. Anyone can use up the attempts of an address they know: its
+ * owner stays signed in elsewhere and waits at most 15 minutes.
+ */
+function createAttempts(redis: Redis) {
+  const keyOf = (email: string) =>
+    `sign-in:${createHash('sha256').update(email.trim().toLowerCase()).digest('hex')}`;
+  return {
+    async isAllowed(email: string): Promise<boolean> {
+      const key = keyOf(email);
+      const results = await redis
+        .multi()
+        .set(key, 0, 'EX', WRONG_PASSWORD_SECONDS, 'NX')
+        .incr(key)
+        .exec();
+      const [error, count] = results?.[1] ?? [new Error('Redis did not answer'), 0];
+      if (error) throw error;
+      return Number(count) <= MAX_WRONG_PASSWORDS;
+    },
+    forget: (email: string) => redis.del(keyOf(email)),
+  };
+}
+
 /** Mounts Better Auth. Its endpoints keep their own request and response shapes. */
-export function registerAuthRoutes(app: FastifyInstance, auth: Auth, config: Config): void {
+export function registerAuthRoutes(
+  app: FastifyInstance,
+  auth: Auth,
+  config: Config,
+  redis: Redis,
+): void {
+  const attempts = createAttempts(redis);
   app.route({
     method: ['GET', 'POST'],
     url: `${BASE_PATH}/*`,
@@ -73,6 +120,15 @@ export function registerAuthRoutes(app: FastifyInstance, auth: Auth, config: Con
       },
     },
     async handler(request, reply) {
+      const { email } = (request.body ?? {}) as { email?: unknown };
+      const isSignIn = request.url.split('?')[0] === `${BASE_PATH}/sign-in/email`;
+      const account = isSignIn && typeof email === 'string' ? email : undefined;
+      if (account !== undefined && !(await attempts.isAllowed(account))) {
+        return reply.status(429).send({
+          code: 'TOO_MANY_ATTEMPTS',
+          message: 'Too many attempts for this account. Try again in 15 minutes.',
+        });
+      }
       const headers = fromNodeHeaders(request.headers);
       headers.delete('content-length');
       headers.set(CLIENT_IP_HEADER, request.ip);
@@ -83,6 +139,7 @@ export function registerAuthRoutes(app: FastifyInstance, auth: Auth, config: Con
           ...(request.body ? { body: JSON.stringify(request.body) } : {}),
         }),
       );
+      if (account !== undefined && response.ok) await attempts.forget(account);
       reply.status(response.status);
       response.headers.forEach((value, name) => void reply.header(name, value));
       // Better Auth's own response with its own content type; helmet adds nosniff and a CSP.

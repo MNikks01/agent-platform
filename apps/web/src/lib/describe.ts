@@ -1,14 +1,51 @@
-import type { EventType } from '@platform/contracts';
+import type { EventType, Mode, Verdict } from '@platform/contracts';
+
+const AUDIT_LABEL: Record<string, string> = {
+  'workspace.created': 'Created the workspace',
+  'workspace.updated': 'Changed the settings',
+  'member.role_changed': 'Changed a role',
+  'member.removed': 'Removed a member',
+  'invitation.created': 'Invited someone',
+  'invitation.revoked': 'Withdrew an invitation',
+  'invitation.accepted': 'Joined',
+  'execution.started': 'Started a run',
+  'execution.cancelled': 'Cancelled a run',
+  'approval.approved': 'Approved an operation',
+  'approval.rejected': 'Rejected an operation',
+  'tool.executed': 'An approved operation ran',
+  'tool.refused': 'An agent was stopped from using a tool',
+  'integration.connected': 'Connected a system',
+  'integration.removed': 'Removed a system',
+  'agent.settings_changed': 'Changed an agent’s settings',
+};
+export const describeAudit = (action: string) => AUDIT_LABEL[action] ?? action;
 
 /** A run's own words for itself: its question, or whatever its input says first. */
 export function describeInput(input: unknown): string {
   if (typeof input !== 'object' || !input) return 'Run';
   const values = input as Record<string, unknown>;
   if (isText(values.scenario)) return `Check: ${values.scenario}`;
-  const text = values.question ?? values.task ?? Object.values(values).find(isText);
+  const text =
+    values.question ??
+    values.task ??
+    values.description ??
+    values.request ??
+    Object.values(values).find(isText);
   return isText(text) ? text : 'Run';
 }
 const isText = (value: unknown): value is string => typeof value === 'string' && value !== '';
+
+export const MODE_LABEL: Record<Mode, string> = {
+  RESTRICTED: 'Restricted: only reads, and only what carries little risk',
+  ADVISORY: 'Advisory: reads and recommends',
+  ASSISTED: 'Assisted: also prepares changes, which a person carries out',
+  CONTROLLED: 'Controlled: also carries out changes that a person approved',
+};
+export const VERDICT_LABEL: Record<Verdict, string> = {
+  allow: 'Runs without asking',
+  approve: 'Asks for approval every time',
+  deny: 'Turned off by the mode of this agent',
+};
 
 /** What happened, for a reader who has never seen the code. */
 export const EVENT_LABEL: Record<EventType, string> = {

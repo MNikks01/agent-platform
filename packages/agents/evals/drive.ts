@@ -11,12 +11,13 @@ import {
  */
 export async function drive(agent: Agent, rawInput: unknown, model: LanguageModel) {
   const signal = AbortSignal.timeout(15 * 60_000);
-  const usage = { tokens: 0, costMicroUsd: 0 };
+  const usage: { tokens: number; costMicroUsd: number | null } = { tokens: 0, costMicroUsd: 0 };
   const callByName: StepContext<unknown>['callByName'] = async (name, input) => {
     const tool = agent.tools.find((candidate) => candidate.name === name)!;
     // Tools fail here with the same kind of error as in the runtime.
     const parsed = tool.input.safeParse(input);
     if (!parsed.success) throw new ToolError('INVALID_INPUT', parsed.error.message);
+    if (tool.handoff) throw new ToolError('AGENT_OFF', 'There are no other agents here');
     const output = await tool.execute(parsed.data, {
       workspaceId: 'eval',
       userId: 'eval',
@@ -38,7 +39,11 @@ export async function drive(agent: Agent, rawInput: unknown, model: LanguageMode
           { signal, maxRetries: 2 },
         );
         usage.tokens += answer.inputTokens + answer.outputTokens;
-        usage.costMicroUsd += answer.costMicroUsd ?? 0;
+        // One unknown price makes the whole cost unknown.
+        usage.costMicroUsd =
+          usage.costMicroUsd === null || answer.costMicroUsd === null
+            ? null
+            : usage.costMicroUsd + answer.costMicroUsd;
         return answer;
       },
     });

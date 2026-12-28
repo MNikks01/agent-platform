@@ -1,5 +1,14 @@
 import { createAgents } from '@platform/agents';
-import { createDatabase } from '@platform/database';
+import { createDatabase, withContext } from '@platform/database';
+import {
+  createAuditSource,
+  createReportSource,
+  createCluster,
+  createMonitoring,
+  createSecretBox,
+  loadConnections,
+  parseNetworks,
+} from '@platform/integrations';
 import { createLogger } from '@platform/observability';
 import { stopTelemetry } from '@platform/observability/telemetry';
 import { sql } from 'drizzle-orm';
@@ -9,6 +18,7 @@ import { loadConfig } from './config.ts';
 import { createSmtpMailer } from './mailer.ts';
 import { configuredProviders, createLanguageModel } from './model.ts';
 import { createPageReader } from './web/read-page.ts';
+import { createOsvAdvisories } from './advisories.ts';
 import { createTavilySearch } from './web/search.ts';
 import { createE2bSandbox } from './sandbox.ts';
 import { startWorker } from './worker.ts';
@@ -24,9 +34,24 @@ const database = createDatabase({
   maxConnections: config.DATABASE_POOL_SIZE,
   onIdleError: (err) => log.error({ err }, 'idle database connection failed'),
 });
+const box = createSecretBox(config.ENCRYPTION_KEYS);
 const providers = configuredProviders(config);
+const systems: Parameters<typeof createMonitoring>[0] = {
+  connections: (context) =>
+    withContext(database.db, context, (tx) => loadConnections(tx, box, context.workspaceId)),
+  isInternal: parseNetworks(config.INTEGRATION_NETWORKS),
+};
+const reports = createReportSource(database.db);
 const agents = createAgents({
   readPage: createPageReader(),
+  advisories: createOsvAdvisories(),
+  audit: createAuditSource(database.db),
+  reports,
+  earlierDevops: reports.devops,
+  earlierResearch: reports.research,
+  pastReviews: reports.reviews,
+  monitoring: createMonitoring(systems),
+  cluster: createCluster(systems),
   ...(config.TAVILY_API_KEY && { search: createTavilySearch(config.TAVILY_API_KEY) }),
   ...(config.E2B_API_KEY && { sandbox: createE2bSandbox(config.E2B_API_KEY) }),
 });
@@ -39,6 +64,7 @@ const worker = startWorker({
   log,
   concurrency: config.WORKER_CONCURRENCY,
   leaseMs: config.WORKER_LEASE_MS,
+  release: config.RELEASE,
 });
 
 /** `/health/live`: the process runs. Anything else: its dependencies answer too. */

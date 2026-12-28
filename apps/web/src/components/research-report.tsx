@@ -1,19 +1,14 @@
 import type { ResearchReport as Report } from '@platform/contracts';
+import { ageOf, CLAIM_STATUS, numbered, researchMarkdown, webAddress } from '../lib/research.ts';
+import { saveFile } from '../lib/save-file.ts';
+import { Button } from './ui.tsx';
 
 type Claim = Report['claims'][number];
 
-const STATUS: Record<Claim['status'], string> = {
-  corroborated: 'Two or more sites agree',
-  single_source: 'One site says so',
-  disputed: 'Sources disagree',
-  unverified: 'Not used: failed the check',
-};
-
 /** Each number in the text leads to the passage behind it, and each passage to its page. */
 export function ResearchReport({ report }: { report: Report }) {
-  const used = report.claims.filter((claim) => claim.status !== 'unverified');
+  const { used, numbers } = numbered(report);
   const dropped = report.claims.filter((claim) => claim.status === 'unverified');
-  const numbers = new Map(used.map((claim, index) => [claim.id, index + 1]));
   const sources = new Map(report.sources.map((source) => [source.id, source]));
 
   const paragraphs = (items: Report['answer']) =>
@@ -39,14 +34,18 @@ export function ResearchReport({ report }: { report: Report }) {
         <p className="font-semibold">{claim.statement}</p>
         <blockquote className="border-l-4 border-line pl-3 text-soft">{claim.quote}</blockquote>
         <p className="text-sm">
-          {STATUS[claim.status]}
+          {CLAIM_STATUS[claim.status]}
           {source && (
             <>
               {'. From '}
-              <PageLink url={source.url} title={source.title} />
+              <PageLink url={source.url} title={source.title} />. {ageOf(source)}
+              {source.isEarlier && ' Read for an earlier answer, not again.'}
             </>
           )}
         </p>
+        {source?.limits && source.limits.length > 0 && (
+          <p className="text-sm text-soft">Be careful with it: {source.limits.join(' ')}</p>
+        )}
       </>
     );
   };
@@ -56,6 +55,9 @@ export function ResearchReport({ report }: { report: Report }) {
       <div className="max-w-prose space-y-4 text-lg">
         {report.answer.length ? paragraphs(report.answer) : <p>No checked answer was found.</p>}
       </div>
+      <Button onClick={() => saveFile('research.md', researchMarkdown(report))}>
+        Download report
+      </Button>
       {report.sections.map(({ heading, paragraphs: items }, index) => (
         <section key={index} className="max-w-prose space-y-3">
           <h3>{heading}</h3>
@@ -111,11 +113,11 @@ export function ResearchReport({ report }: { report: Report }) {
   );
 }
 
-/** Addresses come from the web, so anything but http and https stays plain text. */
 function PageLink({ url, title }: { url: string; title: string }) {
-  const { protocol, hostname } = new URL(url, 'about:blank');
+  const address = webAddress(url);
+  if (!address) return title;
+  const { hostname } = address;
   const label = title || hostname;
-  if (protocol !== 'https:' && protocol !== 'http:') return label;
   return (
     <>
       <a href={url} target="_blank" rel="noreferrer noopener">

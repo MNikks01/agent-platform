@@ -1,10 +1,67 @@
 'use client';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useRouter } from 'next/navigation';
+import { useState } from 'react';
+import { AccountForm } from '../../../../components/account-form.tsx';
+import { Connections } from '../../../../components/connections.tsx';
 import { Button, controlClass, Failure, Field } from '../../../../components/ui.tsx';
 import { api } from '../../../../lib/api.ts';
 import { useCan, useWorkspace, useWorkspaceId } from '../../../../lib/queries.ts';
 
 export default function Settings() {
+  return (
+    <div className="space-y-14">
+      <General />
+      <Connections />
+      {useCan('workspace:delete') && <DeleteWorkspace />}
+    </div>
+  );
+}
+
+function DeleteWorkspace() {
+  const id = useWorkspaceId();
+  const cache = useQueryClient();
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  if (!open) {
+    return (
+      <section>
+        <h2>Delete this workspace</h2>
+        <p className="mt-3 mb-5 max-w-prose">
+          Its runs, reports, connections and audit log are erased for everyone.
+        </p>
+        <Button onClick={() => setOpen(true)}>Delete workspace</Button>
+      </section>
+    );
+  }
+  return (
+    <section className="max-w-lg">
+      <AccountForm
+        heading="h2"
+        title="Delete this workspace"
+        action="Delete for good"
+        inputs={[
+          {
+            name: 'name',
+            label: 'Type the name of the workspace',
+            type: 'text',
+            autoComplete: 'off',
+            hint: 'Nobody can undo this.',
+          },
+        ]}
+        submit={async ({ name }) => {
+          await api('DELETE', `/workspaces/${id}`, { name });
+          router.replace('/');
+          cache.clear();
+        }}
+      >
+        <Button onClick={() => setOpen(false)}>Cancel</Button>
+      </AccountForm>
+    </section>
+  );
+}
+
+function General() {
   const id = useWorkspaceId();
   const cache = useQueryClient();
   const { data } = useWorkspace();

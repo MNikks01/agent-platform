@@ -12,7 +12,7 @@ export default function Home() {
     if (!data) return;
     const last = localStorage.getItem('workspace');
     const target = data.data.find((workspace) => workspace.id === last) ?? data.data[0];
-    router.replace(target ? `/w/${target.id}/runs` : '/workspaces/new');
+    router.replace(target ? `/w/${target.id}` : '/workspaces/new');
   }, [data, router]);
   return <main className="p-8">{error ? <Failure error={error} /> : <Loading />}</main>;
 }

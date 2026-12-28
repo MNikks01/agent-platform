@@ -24,13 +24,23 @@ import { costMicroUsd } from './prices.ts';
 
 type Provider = (modelId: string) => SdkModel;
 
-export function configuredProviders(config: Config): Map<string, Provider> {
+type Keys = Pick<Config, 'ANTHROPIC_API_KEY' | 'OPENAI_API_KEY' | 'OPENROUTER_API_KEY'>;
+
+export function configuredProviders(config: Keys): Map<string, Provider> {
   const providers = new Map<string, Provider>();
   if (config.ANTHROPIC_API_KEY) {
     providers.set('anthropic', createAnthropic({ apiKey: config.ANTHROPIC_API_KEY }));
   }
   if (config.OPENAI_API_KEY) {
     providers.set('openai', createOpenAI({ apiKey: config.OPENAI_API_KEY }));
+  }
+  if (config.OPENROUTER_API_KEY) {
+    const openrouter = createOpenAI({
+      name: 'openrouter',
+      baseURL: 'https://openrouter.ai/api/v1',
+      apiKey: config.OPENROUTER_API_KEY,
+    });
+    providers.set('openrouter', (modelId) => openrouter.chat(modelId));
   }
   return providers;
 }
@@ -98,13 +108,23 @@ function respond(
   };
 }
 
-/** The library's errors carry the whole prompt, so only the status leaves this file. */
+/** Anthropic says it in a sentence, or with status 402; OpenAI with a code, on status 429. */
+const NO_CREDIT = /credit balance is too low|"billing_error"|"insufficient_quota"/;
+
+/** The library's errors carry the whole prompt, so only what is written here leaves this file. */
 function describeFailure(error: unknown): RunError {
   const last = RetryError.isInstance(error) ? error.lastError : error;
-  const status = APICallError.isInstance(last) ? last.statusCode : undefined;
+  if (!APICallError.isInstance(last)) return new RunError('MODEL_FAILED', 'The model call failed');
+  const { statusCode, responseBody = '' } = last;
+  if (NO_CREDIT.test(responseBody)) {
+    return new RunError('MODEL_NO_CREDIT', 'The account at the model provider is out of credit');
+  }
+  if (statusCode === 401 || statusCode === 403) {
+    return new RunError('MODEL_KEY_REJECTED', 'The model provider rejected its API key');
+  }
   return new RunError(
     'MODEL_FAILED',
-    status ? `The model provider answered with status ${status}` : 'The model call failed',
+    statusCode ? `The model provider answered with status ${statusCode}` : 'The model call failed',
   );
 }
 

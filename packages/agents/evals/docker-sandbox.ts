@@ -6,14 +6,21 @@ import type { SandboxAdapter } from '../src/repository.ts';
  * Stands in for the sandbox service in tests and evaluations. It runs only the small repositories
  * written in this folder. A container is not a safe place for other people's code.
  */
-const IMAGE = 'node:24-bookworm';
+const IMAGE = 'node:26-bookworm';
 const run = promisify(execFile);
 
 export type SeedRepositories = Record<string, Record<string, string>>;
 
+/** Downloads the image if it is missing. Call it first, so that no test's time limit pays for it. */
+export const prepareDockerSandbox = () => run('docker', ['run', '--rm', IMAGE, 'true']);
+
 const quote = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`;
 
-export function createDockerSandbox(repositories: SeedRepositories) {
+export function createDockerSandbox(
+  repositories: SeedRepositories,
+  /** For a repository, files that differ on its branch `change`. */
+  changes: SeedRepositories = {},
+) {
   const live = new Set<string>();
   const disconnected = new Set<string>();
   const send = (id: string, script: string, input: string) =>
@@ -53,6 +60,23 @@ export function createDockerSandbox(repositories: SeedRepositories) {
          for repo in seed/*/*; do (cd "$repo" && git init -q && git add -A && git commit -qm seed); done`,
         '',
       );
+      for (const [name, files] of Object.entries(changes)) {
+        const inSeed = `cd ${quote(`seed/${name}`)} && export GIT_AUTHOR_DATE=2026-01-02T00:00:00Z GIT_COMMITTER_DATE=2026-01-02T00:00:00Z`;
+        // The main branch moves on as well, which must not look like part of the change.
+        await send(
+          id,
+          `${inSeed} && git branch change && echo later > later.txt && git add -A && git commit -qm later && git checkout -q change`,
+          '',
+        );
+        for (const [path, content] of Object.entries(files)) {
+          await put(id, `seed/${name}/${path}`, content);
+        }
+        await send(
+          id,
+          `${inSeed} && git add -A && git commit -qm change && git checkout -q main`,
+          '',
+        );
+      }
       return id;
     },
     disconnect: (id) => {

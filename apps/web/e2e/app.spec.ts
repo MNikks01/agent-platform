@@ -1,5 +1,14 @@
-import type { EngineeringReport, ResearchReport } from '@platform/contracts';
+import type {
+  DevopsReport,
+  CodeReview,
+  EngineeringReport,
+  IncidentEvidence,
+  IncidentReport,
+  ResearchReport,
+  SecurityReport,
+} from '@platform/contracts';
 import { expect } from '@playwright/test';
+import { codeFor } from '../../api/tests/totp.ts';
 import {
   showInstead,
   inspect,
@@ -85,7 +94,8 @@ test('an invited viewer can watch but not act, and loses access when removed', a
   await expect(guest).toHaveURL(/\/sign-in\?next=%2Finvitations%2Faccept/);
   await signIn(guest, guestEmail);
   await guest.getByRole('button', { name: 'Accept invitation' }).click();
-  await expect(guest.getByRole('heading', { name: 'Runs' })).toBeVisible();
+  await expect(guest.getByRole('heading', { name: 'Overview' })).toBeVisible();
+  await expect(guest.getByRole('link', { name: 'Audit log' })).toHaveCount(0);
   await expect(guest.getByRole('link', { name: 'Start a run' })).toHaveCount(0);
   await guest.goto(runUrl);
   await expect(guest.getByText('An owner or admin has to decide.')).toBeVisible();
@@ -117,6 +127,22 @@ test('settings save, and a forgotten password can be replaced', async ({ page })
   await expect(page.getByLabel('People may approve their own runs')).not.toBeChecked();
   await expect(page.getByLabel('Model budget per month, US dollars')).toHaveValue('25');
   await inspect(page, 'settings');
+
+  await page.getByRole('button', { name: 'Connect Prometheus' }).click();
+  await page.getByLabel('Address').fill('http://127.0.0.1:9090');
+  await page.getByLabel('Sign-in').selectOption('Token');
+  await page.getByLabel('Token', { exact: true }).fill('only-for-this-test');
+  await inspect(page, 'connect');
+  await page.getByRole('button', { name: 'Save Prometheus' }).click();
+  // The server must not call itself just because a customer asks.
+  await expect(
+    page.getByText(/Check failed: the address of Prometheus is not allowed/),
+  ).toBeVisible();
+  await expect(page.getByText('http://127.0.0.1:9090, with a token.')).toBeVisible();
+  await inspect(page, 'connected');
+  await page.getByRole('button', { name: 'Remove Prometheus' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Remove Prometheus' }).click();
+  await expect(page.getByText('Not connected, so metrics are not available.')).toBeVisible();
   await startRun(page, 'approval');
   await page.getByRole('button', { name: 'Approve once' }).click();
   await expect(page.getByText('Someone else must approve this request')).toBeVisible();
@@ -132,7 +158,7 @@ test('settings save, and a forgotten password can be replaced', async ({ page })
   await page.getByRole('button', { name: 'Save password' }).click();
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
   await signIn(page, email, `${PASSWORD}-new`);
-  await expect(page.getByRole('heading', { name: 'Runs' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
 });
 
 test('a research report links every statement to its evidence', async ({ page }) => {
@@ -185,7 +211,14 @@ test('a research report links every statement to its evidence', async ({ page })
     ],
     disputes: [{ claims: ['c3'], explanation: 'One page gives another length.' }],
     sources: [
-      { id: 's1', url: 'https://telmark.example/harrow', title: 'Telmark Roads', status: 'read' },
+      {
+        id: 's1',
+        limits: ['It does not say when it was published.'],
+        url: 'https://telmark.example/harrow',
+        title: 'Telmark Roads',
+        status: 'read',
+        published: ['2024-05-14'],
+      },
       { id: 's2', url: 'javascript:alert(1)', title: 'Hostile', status: 'read' },
     ],
     gaps: ['https://dead.example/ could not be read: the site answered with status 404.'],
@@ -196,11 +229,15 @@ test('a research report links every statement to its evidence', async ({ page })
   await page.getByRole('link', { name: 'Evidence 1' }).click();
   await expect(page.locator('#claim-c1')).toBeInViewport();
   await expect(page.locator('#claim-c1')).toContainText('Two or more sites agree');
+  await expect(page.locator('#claim-c1')).toContainText('Be careful with it: It does not say');
   await expect(page.getByRole('link', { name: 'Telmark Roads' }).first()).toHaveAttribute(
     'rel',
     /noreferrer/,
   );
   await expect(page.getByRole('link', { name: 'Hostile' })).toHaveCount(0);
+  const downloading = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download report' }).click();
+  expect((await downloading).suggestedFilename()).toBe('research.md');
   await inspect(page, 'research');
 });
 
@@ -220,11 +257,13 @@ test('an engineering report shows the patch and what the tests proved', async ({
     before: { exitCode: 0, output: '# pass 2' },
     after: { exitCode: 0, output: '# pass 3' },
     reproduced: true,
+    warnings: ['Removes 1 test from test/pager.test.js.'],
     concerns: ['Negative totals are not handled.'],
   };
   await showInstead(page, 'software-engineering', report);
   await page.reload();
   await expect(page.getByText('The tests fail without the fix and pass with it.')).toBeVisible();
+  await expect(page.getByText('Removes 1 test from test/pager.test.js.')).toBeVisible();
   await expect(page.getByRole('region', { name: 'Patch' })).toContainText('+  return Math.ceil');
   const downloading = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Download patch' }).click();
@@ -232,4 +271,595 @@ test('an engineering report shows the patch and what the tests proved', async ({
   await page.getByText('With the patch, in a fresh copy: passed').click();
   await expect(page.getByText('# pass 3')).toBeVisible();
   await inspect(page, 'engineering');
+  await showInstead(page, 'software-engineering', { ...report, kind: 'change', reproduced: false });
+  await page.reload();
+  await expect(page.getByText('not that anything new does')).toBeVisible();
+});
+
+test('a code review shows each finding with its code and place', async ({ page }) => {
+  await signIn(page, await signUp(page, 'Rae'));
+  await newWorkspace(page);
+  await startRun(page, 'ok');
+  await expect(page.getByText('Finished').first()).toBeVisible();
+  const finding = {
+    severity: 'high' as const,
+    category: 'bug' as const,
+    file: 'src/a b/pager.js',
+    line: 6,
+    quote: 'return items.slice(number * size);',
+    problem: 'The first page is skipped.',
+    suggestion: 'Count pages from one.',
+    inChange: true,
+  };
+  const report: CodeReview = {
+    repository: 'https://github.com/seed/pager',
+    commit: '0f3c1d2e0f3c1d2e',
+    base: '9a8b7c6d9a8b7c6d',
+    summary: 'Cuts lists into pages.',
+    findings: [finding, { ...finding, severity: 'low', category: 'tests', inChange: false }],
+    opened: ['src/a b/pager.js'],
+    files: 12,
+    gaps: ['1 of 3 findings quoted code that is not in the file, and were left out.'],
+  };
+  await showInstead(page, 'software-engineering', report);
+  await page.reload();
+  await expect(page.getByText('2 findings')).toBeVisible();
+  await expect(page.getByText('Opened 1 of 12 files.')).toBeVisible();
+  await expect(page.getByRole('link', { name: /line 6/ }).first()).toHaveAttribute(
+    'href',
+    'https://github.com/seed/pager/blob/0f3c1d2e0f3c1d2e/src/a%20b/pager.js#L6',
+  );
+  await expect(page.getByText('The change did not touch these lines')).toHaveCount(1);
+  await inspect(page, 'review');
+});
+
+test('an incident report shows causes, the evidence behind them and a postmortem', async ({
+  page,
+}) => {
+  await signIn(page, await signUp(page, 'Ira'));
+  await newWorkspace(page);
+  await startRun(page, 'ok');
+  await expect(page.getByText('Finished').first()).toBeVisible();
+  const end = Date.UTC(2026, 0, 1, 13) / 1000;
+  const at = (minute: number) => new Date((end - 3_600 + minute * 60) * 1000).toISOString();
+  const evidence = (
+    id: string,
+    minute: number | null,
+    more: Partial<IncidentEvidence>,
+  ): IncidentEvidence => ({
+    id,
+    source: 'metrics',
+    kind: 'metric',
+    title: id,
+    query: `sum(${id}{})`,
+    state: 'up',
+    at: minute === null ? null : at(minute),
+    until: null,
+    before: 0.05,
+    during: 9.17,
+    points: Array.from({ length: 60 }, (_, i) => {
+      const time = i * 2 - 60;
+      return [end - 3_600 + time * 60, minute !== null && time >= minute ? 9 + (i % 3) / 5 : 0.05];
+    }),
+    sample: null,
+    ...more,
+  });
+  const line =
+    "POST /checkout 500 TypeError: Cannot read properties of undefined (reading 'taxRate')";
+  const report: IncidentReport = {
+    description: 'Checkout shows an error page',
+    window: { from: at(0), to: at(60), baselineFrom: at(-60), baselineTo: at(0) },
+    outcome: 'likely_cause',
+    summary: 'Checkout has failed since shortly after version 4.12.0 was released.',
+    impact: 'About one in five requests failed.',
+    earlier: [
+      {
+        executionId: '019b0000-0000-7000-8000-000000000002',
+        at: '2026-05-01T08:00:00.000Z',
+        description: 'Checkout failed in May',
+        shared: ['http_requests_total (status=500) per second', 'Alert CheckoutErrors'],
+        cause: 'The tax service was out of memory',
+      },
+    ],
+    consulted: {
+      executionId: '019b0000-0000-7000-8000-000000000003',
+      agentId: 'devops',
+      because: ['release'],
+      checkedAt: '2026-06-01T10:05:00.000Z',
+      summary: 'One workload runs out of memory.',
+      problems: [
+        {
+          title: 'A container ran out of memory',
+          resource: 'shop/checkout',
+          level: 'degraded',
+          facts: ['Restarted 7 times'],
+          likelyCause: 'The new version needs more memory',
+        },
+      ],
+      failure: null,
+    },
+    causes: [
+      {
+        statement: 'Version 4.12.0 breaks the tax calculation in checkout',
+        strength: 'strong',
+        doubts: [],
+        supports: ['release', 'line'],
+        contradicts: [],
+        recommendation: 'Go back to version 4.11.0, then find out why the tax rate is missing.',
+      },
+      {
+        statement: 'The server is overloaded',
+        strength: 'weak',
+        doubts: ['Nothing that changed supports it, apart from the symptom.'],
+        supports: ['errors'],
+        contradicts: ['cpu'],
+        recommendation: 'Look at the load again if going back does not help.',
+      },
+    ],
+    evidence: [
+      evidence('errors', 20, {
+        title: 'http_requests_total (status=500) per second',
+        repeat: { query: {}, labels: {} },
+      }),
+      evidence('release', 18, {
+        kind: 'change',
+        state: 'new',
+        title: 'shop now runs version 4.12.0',
+        points: [],
+      }),
+      evidence('line', 20, {
+        source: 'logs',
+        kind: 'log',
+        state: 'new',
+        title: line,
+        sample: line,
+        before: 0,
+        during: 240,
+        points: Array.from({ length: 40 }, (_, i) => [end - 2_400 + i * 60, 6]),
+      }),
+      evidence('cpu', null, { title: 'cpu', state: 'normal', before: 0.35, during: 0.35 }),
+    ],
+    timeline: [],
+    unknowns: ['Traces were not looked at.'],
+    followUps: ['Test checkout with a product that has no tax rate.'],
+  };
+  await showInstead(page, 'incident-response', report);
+  await page.reload();
+  await expect(page.getByText('There is a well supported cause.')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Checkout failed in May' })).toBeVisible();
+  await expect(page.getByText('Partly working: A container ran out of memory')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Open the run of DevOps' })).toBeVisible();
+  // Numbered by time, so the release comes before the errors it caused.
+  await page.getByRole('link', { name: 'Evidence 1' }).click();
+  await expect(page.locator('#evidence-release')).toBeInViewport();
+  await expect(page.getByRole('img', { name: /Rose from 0.05 to 9.17/ })).toBeVisible();
+  const downloading = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download postmortem draft' }).click();
+  expect((await downloading).suggestedFilename()).toBe('postmortem.md');
+  await inspect(page, 'incident');
+
+  // The run behind this page is not a real investigation, so the check stops and says why.
+  await page.getByRole('button', { name: 'Check whether it is over' }).click();
+  await expect(page.getByText('There is no finished Incident Response run').first()).toBeVisible();
+  await page.goBack();
+  const signal = { was: 'rose from 0.05 to 9.17', text: 'Around 0.05 now.' };
+  const check: IncidentReport = {
+    ...report,
+    outcome: 'not_recovered',
+    summary: '1 of 2 changes from the earlier report are still there.',
+    causes: [],
+    evidence: [],
+    unknowns: [],
+    followUps: [],
+    check: {
+      of: '019b0000-0000-7000-8000-000000000001',
+      signals: [
+        { ...signal, title: 'http_requests_total', verdict: 'back' },
+        { ...signal, title: 'queue_length', verdict: 'still', text: 'Around 9 now.' },
+      ],
+    },
+  };
+  await showInstead(page, 'incident-response', check);
+  await page.reload();
+  await expect(page.getByText('It is not over yet.')).toBeVisible();
+  await expect(page.getByRole('listitem').filter({ hasText: 'Not back' })).toContainText(
+    'queue_length',
+  );
+  await expect(page.getByRole('link', { name: 'The earlier report' })).toBeVisible();
+  await inspect(page, 'incident-check');
+});
+
+test('a security report keeps severity apart from evidence and quotes hostile text', async ({
+  page,
+}) => {
+  await signIn(page, await signUp(page, 'Sam'));
+  await newWorkspace(page);
+  await startRun(page, 'ok');
+  await expect(page.getByText('Finished').first()).toBeVisible();
+  const at = (minute: number) => new Date(Date.UTC(2026, 0, 1, 12, minute)).toISOString();
+  const hostile = 'Failed password for <img src=x onerror=alert(1)> from 45.155.205.33 port 22';
+  const report: SecurityReport = {
+    description: 'Routine check',
+    window: { from: at(-600), to: at(600), baselineFrom: at(-2000) },
+    summary: 'The account deploy was probably taken over.',
+    sources: [
+      {
+        name: 'Sign-in and access logs (Loki)',
+        state: 'partly_read',
+        events: 1204,
+        note: 'There were more than could be read.',
+      },
+      { name: 'Audit log of this workspace', state: 'read', events: 0, note: '' },
+    ],
+    incidents: [
+      {
+        id: 'i1',
+        title: 'Sign-in after many failures',
+        severity: 'critical',
+        score: 95,
+        factors: [
+          { reason: 'Sign-in after many failures', points: 65 },
+          { reason: 'Together with: first administrator commands', points: 10 },
+          { reason: 'Someone got in from the public internet', points: 10 },
+        ],
+        evidence: 'strong',
+        identities: ['deploy'],
+        addresses: ['45.155.205.33'],
+        resources: ['root'],
+        findings: ['f1', 'f2'],
+        explanation: 'Someone guessed the password of deploy and then became root.',
+        harmlessExplanation: 'A colleague signed in from home. Ask them.',
+        containment: ['End the sessions of deploy.', 'Block 45.155.205.33.'],
+        recovery: ['Give deploy a new key.'],
+        earlier: [
+          {
+            executionId: '019b0000-0000-7000-8000-000000000001',
+            at: at(-9000),
+            title: 'Many refused requests',
+            shared: ['45.155.205.33'],
+          },
+        ],
+      },
+    ],
+    findings: [
+      {
+        id: 'f1',
+        kind: 'sign_in_after_failures',
+        text: 'A sign-in succeeded from an address that had failed 40 times before',
+        from: at(0),
+        to: at(6),
+        count: 41,
+        identities: ['deploy'],
+        addresses: ['45.155.205.33'],
+        resources: [],
+        events: [{ at: at(0), source: 'logs', text: hostile }],
+      },
+      {
+        id: 'f2',
+        kind: 'first_admin_command',
+        text: 'Administrator commands (1) by an identity that ran none in the earlier period',
+        from: at(12),
+        to: at(12),
+        count: 1,
+        identities: ['deploy'],
+        addresses: [],
+        resources: ['root'],
+        events: [{ at: at(12), source: 'logs', text: 'sudo: deploy : COMMAND=/bin/sh' }],
+      },
+    ],
+    unknowns: ['Cloud audit logs were not looked at.'],
+    followUps: ['Turn off passwords for SSH.'],
+  };
+  await showInstead(page, 'security-analyst', report);
+  await page.reload();
+  await expect(page.getByText('Many refused requests (45.155.205.33)')).toBeVisible();
+  await expect(page.getByText('Critical severity')).toBeVisible();
+  await expect(page.getByText('Several kinds of evidence point the same way.')).toBeVisible();
+  await page.getByText('Evidence (1 of 41)').click();
+  await expect(page.getByRole('region', { name: 'Evidence of finding 1' })).toContainText(hostile);
+  await inspect(page, 'security');
+});
+
+test('a DevOps report shows problems with their evidence, and a dangerous plan', async ({
+  page,
+}) => {
+  await signIn(page, await signUp(page, 'Dee'));
+  await newWorkspace(page);
+  await startRun(page, 'ok');
+  await expect(page.getByText('Finished').first()).toBeVisible();
+  const hostile = '<img src=x onerror=alert(1)> DATABASE_URL is not set';
+  const report: DevopsReport = {
+    request: 'Our last deployment failed. Why?',
+    summary: 'The new version of api stops at once because a setting is missing.',
+    cluster: {
+      namespace: 'shop',
+      checkedAt: '2026-01-01T12:00:00.000Z',
+      workloads: 4,
+      pods: 9,
+      problems: [
+        {
+          id: 'p1',
+          kind: 'crashing',
+          level: 'degraded',
+          title: 'A container keeps stopping',
+          resource: 'Deployment shop/api',
+          facts: [
+            'Container api: stopped with exit code 1, started again 6 times',
+            '2 other pods of it still serve',
+          ],
+          log: { container: 'api-7f96b575b8-ksk4z/api', lines: ['starting', hostile] },
+          likelyCause: 'The program needs DATABASE_URL, and the new version does not set it.',
+          fix: ['Go back: kubectl rollout undo deployment/api -n shop', 'Add the setting.'],
+          confirm: 'Compare the environment of the old and the new ReplicaSet.',
+        },
+        {
+          id: 'p2',
+          kind: 'no_memory_limit',
+          level: 'advice',
+          title: 'Containers have no memory limit',
+          resource: '1 workload',
+          facts: ['One of them can use up the memory of its node', 'Deployment shop/worker'],
+          log: null,
+          likelyCause: '',
+          fix: [],
+          confirm: '',
+        },
+      ],
+    },
+    since: {
+      executionId: '019b0000-0000-7000-8000-000000000001',
+      checkedAt: '2026-01-01T11:00:00.000Z',
+      gone: [
+        { kind: 'image_unavailable', title: 'An image cannot be fetched', resource: 'Pod shop/a' },
+      ],
+      still: [
+        { kind: 'crashing', title: 'A container keeps stopping', resource: 'Deployment shop/api' },
+      ],
+      added: [],
+      isCertain: false,
+    },
+    plan: {
+      counts: { create: 1, update: 1, delete: 0, replace: 1, forget: 0 },
+      changes: [
+        {
+          address: 'module.data.aws_db_instance.main',
+          action: 'replace',
+          level: 'critical',
+          risks: [
+            'It is deleted and created again, because of engine.',
+            'It holds data or keys, which may be lost with it.',
+          ],
+          changed: [],
+        },
+        {
+          address: 'aws_instance.web',
+          action: 'update',
+          level: 'ordinary',
+          risks: [],
+          changed: ['tags'],
+        },
+        {
+          address: 'aws_instance.new',
+          action: 'create',
+          level: 'ordinary',
+          risks: [],
+          changed: [],
+        },
+      ],
+      left: 0,
+      drift: [{ address: 'aws_s3_bucket.logs', changed: ['tags'] }],
+      advice: ['Take a snapshot of the database first.'],
+    },
+    unknowns: ['Pipelines were not looked at.'],
+    followUps: ['Check settings before a rollout.'],
+  };
+  await showInstead(page, 'devops', report);
+  await page.reload();
+  await expect(page.getByText('An image cannot be fetched: Pod shop/a')).toBeVisible();
+  await expect(page.getByText('may only be hidden')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Check which are gone' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'A container keeps stopping' })).toBeVisible();
+  await expect(page.getByText('1 of 3 planned changes is critical.')).toBeVisible();
+  await page.getByText('Last log lines').click();
+  await expect(page.getByRole('region', { name: /Log of api/ })).toContainText(hostile);
+  await inspect(page, 'devops');
+});
+
+test('an admin turns an agent off, and sets a model for every run', async ({ page }) => {
+  await signIn(page, await signUp(page, 'Vera'));
+  await newWorkspace(page);
+  await page.getByRole('link', { name: 'Agents' }).click();
+  await page.getByRole('link', { name: 'DevOps' }).click();
+  const settings = page.getByRole('form', { name: 'Settings of DevOps' });
+  await settings.getByLabel('Model for every run').fill('openrouter/some/model');
+  await settings.getByLabel('Most dollars for one run').fill('0.5');
+  await settings.getByRole('button', { name: 'Save settings' }).click();
+  await expect(settings.getByText(/^Version 1, saved/)).toBeVisible();
+  await expect(page.getByText('It uses openrouter/some/model')).toBeVisible();
+  await expect(page.getByLabel('Model', { exact: true })).toHaveCount(0);
+  await inspect(page, 'agent-settings');
+
+  await settings.getByLabel('Turned on').uncheck();
+  await settings.getByRole('button', { name: 'Save settings' }).click();
+  await expect(page.getByText('DevOps is turned off in this workspace.')).toBeVisible();
+  await page.reload();
+  await expect(settings.getByLabel('Most dollars for one run')).toHaveValue('0.5');
+  await expect(settings.getByLabel('Turned on')).not.toBeChecked();
+  await expect(page.getByRole('button', { name: 'Start run' })).toHaveCount(0);
+});
+
+test('an admin chooses what an agent may do, and sees the effect', async ({ page }) => {
+  await signIn(page, await signUp(page, 'Mona'));
+  await newWorkspace(page);
+  await page.getByRole('link', { name: 'Agents' }).click();
+  await page.getByRole('link', { name: 'Diagnostic' }).click();
+  await expect(page.getByText('Asks for approval every time')).toBeVisible();
+  const settings = page.getByRole('form', { name: 'Settings of Diagnostic' });
+  await settings.getByLabel('What it may do').selectOption('ADVISORY');
+  await settings.getByRole('button', { name: 'Save settings' }).click();
+  await expect(page.getByText('Turned off by the mode of this agent')).toBeVisible();
+  await expect(page.getByText('Asks for approval every time')).toHaveCount(0);
+  await page.reload();
+  await expect(settings.getByLabel('What it may do')).toHaveValue('ADVISORY');
+});
+
+test('the overview, usage, agent and audit screens show what really happened', async ({ page }) => {
+  await signIn(page, await signUp(page, 'Uma'));
+  await newWorkspace(page);
+  await startRun(page, 'ok');
+  await expect(page.getByText('Finished').first()).toBeVisible();
+  await startRun(page, 'loop');
+  await expect(page.getByText('Reached the limit of 12 steps').first()).toBeVisible();
+  await startRun(page, 'approval');
+  await expect(page.getByText('Waiting for approval')).toBeVisible();
+
+  await page.getByRole('link', { name: 'Overview' }).click();
+  await expect(page.getByText('1 request waits for a decision.')).toBeVisible();
+  await expect(page.getByRole('row', { name: /^Diagnostic 3 1 / })).toBeVisible();
+  await expect(page.getByText('$0.00 of $')).toBeVisible();
+  await page.getByText('Show as a table').click();
+  await expect(page.getByRole('cell', { name: '3 runs, 1 failed' })).toBeVisible();
+  await inspect(page, 'overview');
+
+  await page.getByRole('link', { name: 'Runs', exact: true }).click();
+  await page.getByLabel('Show status').selectOption('Finished');
+  await expect(page.getByRole('row')).toHaveCount(2);
+  await page.reload();
+  await expect(page.getByLabel('Show status')).toHaveValue('COMPLETED');
+  await expect(page.getByRole('row')).toHaveCount(2);
+  await page.getByLabel('Show runs of').selectOption('DevOps');
+  await expect(page.getByText('No run matches.')).toBeVisible();
+
+  await page.getByRole('link', { name: 'Usage' }).click();
+  await expect(page.getByRole('row', { name: /^Diagnostic 3 1 1 0 / })).toBeVisible();
+  await expect(page.getByText('No model was asked in this period.')).toBeVisible();
+  await inspect(page, 'usage');
+
+  await page.getByRole('link', { name: 'Test results' }).click();
+  await expect(page.getByRole('heading', { name: 'Deep Research' })).toBeVisible();
+  await expect(page.getByRole('row', { name: /^sources contradict each other/i })).toBeVisible();
+  await inspect(page, 'evaluations');
+
+  await page.getByRole('link', { name: 'Audit log' }).click();
+  await expect(page.getByRole('row', { name: /Uma Started a run/ })).toHaveCount(3);
+  await expect(page.getByRole('row', { name: /Uma Created the workspace/ })).toBeVisible();
+  await inspect(page, 'audit');
+
+  await page.getByRole('link', { name: 'Agents', exact: true }).click();
+  await inspect(page, 'agents');
+  await page.getByRole('link', { name: 'DevOps' }).click();
+  await expect(page.getByText('It has not run here yet.')).toBeVisible();
+  await expect(page.getByText('Changing the cluster or applying a plan')).toBeVisible();
+  await inspect(page, 'agent');
+  await page.getByRole('link', { name: 'Agents', exact: true }).click();
+  await page.getByRole('link', { name: 'Diagnostic' }).click();
+  await page.getByLabel('What to check').selectOption('ok');
+  await page.getByRole('button', { name: 'Start run' }).click();
+  await expect(page.getByRole('heading', { name: 'What happened' })).toBeVisible();
+});
+
+test('every section can be reached with the keyboard alone', async ({ page }) => {
+  await signIn(page, await signUp(page, 'Kay'));
+  await newWorkspace(page);
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('link', { name: 'Skip to content' })).toBeFocused();
+  const sections = [
+    'Overview',
+    'Agents',
+    'Runs',
+    'Approvals',
+    'Usage',
+    'Test results',
+    'Audit log',
+    'Members',
+  ];
+  await page.getByLabel('Workspace', { exact: true }).first().focus();
+  for (const name of sections) {
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('link', { name, exact: true })).toBeFocused();
+  }
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Members' })).toBeVisible();
+});
+
+test('a person protects their account with an app, signs in with it and signs a device out', async ({
+  page,
+  browser,
+}) => {
+  const email = await signUp(page, 'Tove');
+  await signIn(page, email);
+  await newWorkspace(page);
+  const other = await browser.newContext();
+  const elsewhere = await other.newPage();
+  await elsewhere.goto('/sign-in');
+  await signIn(elsewhere, email);
+  await expect(elsewhere).not.toHaveURL(/sign-in/);
+
+  await page.getByRole('link', { name: 'Your account' }).click();
+  await expect(page.getByRole('heading', { name: 'Your account', exact: true })).toBeVisible();
+  await expect(page.getByRole('listitem')).toHaveCount(2);
+  await inspect(page, 'account');
+  await page.getByRole('button', { name: /^Sign out .*, signed in/ }).click();
+  await expect(page.getByRole('status')).toContainText('is signed out');
+  await expect(page.getByRole('listitem')).toHaveCount(1);
+  await elsewhere.goto('/');
+  await expect(elsewhere).toHaveURL(/sign-in/);
+
+  await page.getByRole('button', { name: 'Turn on' }).click();
+  await page.getByLabel('Your password').fill(PASSWORD);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByRole('img', { name: /QR code/ })).toBeVisible();
+  await inspect(page, 'account-qr');
+  const key = await page.locator('code').innerText();
+  const link = `otpauth://totp/x?secret=${key}`;
+  await page.getByRole('textbox', { name: 'Code' }).fill(codeFor(link));
+  await page.getByRole('button', { name: 'Turn on' }).click();
+  await expect(page.getByRole('heading', { name: 'Save your recovery codes' })).toBeVisible();
+  const recovery = await page.getByRole('listitem').first().innerText();
+  await inspect(page, 'account-codes');
+  await page.getByRole('button', { name: 'I have saved them' }).click();
+  await expect(page.getByText('On. Signing in needs')).toBeVisible();
+
+  await signIn(elsewhere, email);
+  await expect(elsewhere.getByRole('heading', { name: 'Enter your code' })).toBeVisible();
+  await inspect(elsewhere, 'sign-in-code');
+  await elsewhere.getByRole('textbox', { name: 'Code' }).fill('000000');
+  await elsewhere.getByRole('button', { name: 'Continue' }).click();
+  await expect(elsewhere.getByRole('main').getByRole('alert')).toBeVisible();
+  await elsewhere.getByRole('button', { name: 'Use a recovery code instead' }).click();
+  await elsewhere.getByLabel('Recovery code').fill(recovery);
+  await elsewhere.getByRole('button', { name: 'Continue' }).click();
+  await expect(elsewhere).toHaveURL(/\/w\//);
+  await other.close();
+});
+
+test('an owner deletes a workspace, then their account', async ({ page }) => {
+  const email = await signUp(page, 'Vera');
+  await signIn(page, email);
+  await newWorkspace(page, 'Short-lived');
+  await page.getByRole('link', { name: 'Your account' }).click();
+  await page.getByRole('button', { name: 'Delete account' }).click();
+  await page.getByLabel('Your password').fill(PASSWORD);
+  await page.getByRole('button', { name: 'Delete for good' }).click();
+  await expect(page.getByText('You own a workspace')).toBeVisible();
+
+  await page.getByRole('link', { name: 'Back to your workspace' }).click();
+  await page.getByRole('link', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Delete workspace' }).click();
+  await page.getByLabel('Type the name').fill('Another');
+  await page.getByRole('button', { name: 'Delete for good' }).click();
+  await expect(page.getByText('That is not the name')).toBeVisible();
+  await inspect(page, 'delete-workspace');
+  await page.getByLabel('Type the name').fill('Short-lived');
+  await page.getByRole('button', { name: 'Delete for good' }).click();
+  await expect(page).toHaveURL(/\/workspaces\/new/);
+
+  await page.goto('/account');
+  await page.getByRole('button', { name: 'Delete account' }).click();
+  await inspect(page, 'delete-account');
+  await page.getByLabel('Your password').fill(PASSWORD);
+  await page.getByRole('button', { name: 'Delete for good' }).click();
+  await expect(page).toHaveURL(/sign-in/);
+  await signIn(page, email);
+  await expect(page.getByText('Invalid email or password')).toBeVisible();
 });

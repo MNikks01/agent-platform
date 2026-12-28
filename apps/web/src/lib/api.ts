@@ -1,18 +1,28 @@
 import type {
+  accountDetail,
   agentSummary,
   approval,
+  auditEntry,
   execution,
   executionDetail,
+  integration,
+  integrationCheck,
   invitation,
   member,
+  usageSummary,
   workspace,
 } from '@platform/contracts';
 import type { z } from 'zod';
 
+export type Account = z.infer<typeof accountDetail>;
 export type Agent = z.infer<typeof agentSummary>;
 export type Approval = z.infer<typeof approval>;
+export type AuditEntry = z.infer<typeof auditEntry>;
+export type UsageSummary = z.infer<typeof usageSummary>;
 export type Execution = z.infer<typeof execution>;
 export type ExecutionDetail = z.infer<typeof executionDetail>;
+export type Integration = z.infer<typeof integration>;
+export type IntegrationCheck = z.infer<typeof integrationCheck>;
 export type Invitation = z.infer<typeof invitation>;
 export type Member = z.infer<typeof member>;
 export type Workspace = z.infer<typeof workspace>;
@@ -36,7 +46,7 @@ export const apiUrl = (path: string) =>
   `${document.documentElement.dataset.apiOrigin}/api/v1${path}`;
 
 export async function api<T = void>(
-  method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   path: string,
   body?: unknown,
   headers: Record<string, string> = {},

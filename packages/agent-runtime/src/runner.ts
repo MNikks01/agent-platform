@@ -1,16 +1,34 @@
 import { metrics, SpanStatusCode, trace, type Span } from '@opentelemetry/api';
 import type { ExecutionStatus } from '@platform/contracts';
-import { schema, withContext, type Database, type Transaction } from '@platform/database';
-import { and, count, eq, gt, gte, sql } from 'drizzle-orm';
+import {
+  queueEmail,
+  schema,
+  withContext,
+  type Database,
+  type Transaction,
+} from '@platform/database';
+import { and, count, eq, gt, gte, isNull, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
-import type { Agent, AgentRegistry, StepResult } from './agent.ts';
+import type { Agent, AgentRegistry, Limits, StepResult } from './agent.ts';
 import { InfrastructureError, RunError, RunStopped, toFailure, ToolError } from './errors.ts';
 import { storable } from './json.ts';
 import type { LanguageModel, ModelRequest, ModelResponse } from './model.ts';
-import { updateExecution, type Execution, type ExecutionRef, type NewEvent } from './store.ts';
+import { isFinished } from './lifecycle.ts';
+import { findSettings, tighten } from './settings.ts';
+import {
+  lockExecution,
+  familyUsage,
+  updateExecution,
+  type Execution,
+  type ExecutionRef,
+  type NewEvent,
+} from './store.ts';
 import { createToolCaller, untilAborted } from './tool-caller.ts';
 
-const { agentExecution, approval, usageRecord, workspace } = schema;
+const { agentExecution, approval, usageRecord, user, workspace, workspaceMember } = schema;
+
+/** Owners get a mail when this share of the monthly budget is used. */
+const WARN_AT = 0.8;
 
 const tracer = trace.getTracer('agent-runtime');
 const meter = metrics.getMeter('agent-runtime');
@@ -38,6 +56,8 @@ export interface RuntimeDependencies {
   log: RuntimeLogger;
   leaseMs: number;
   heartbeatMs: number;
+  /** Which build this is. Recorded with each run, since it fixes prompts, tools and workflows. */
+  release: string;
 }
 
 const MAX_CRASHES = 5;
@@ -63,7 +83,7 @@ export async function runExecution(
         leaseExpiresAt: leaseUntil(deps),
         startedAt: sql`coalesce(started_at, now())`,
       },
-      events: [{ type: 'execution.started' }],
+      events: [{ type: 'execution.started', payload: { release: deps.release } }],
     }),
   );
   // Delivered twice, cancelled meanwhile, or already taken: all normal.
@@ -101,6 +121,9 @@ class Run {
   private readonly span: Span;
   private execution: Execution;
   private readonly controller = new AbortController();
+  /** The agent's own limits, made tighter by the settings this run started under. */
+  private limits!: Limits;
+  private maxCostUsd: number | null = null;
   /** Active time is counted from here and saved with each step. */
   private countedUntil = performance.now();
 
@@ -133,9 +156,16 @@ class Run {
           'The agent was updated while this run was in progress. Start it again',
         );
       }
+      const { settingsVersion, workspaceId, maxCostUsd } = this.execution;
+      const settings = await this.transaction((tx) =>
+        findSettings(tx, workspaceId, agent.id, settingsVersion),
+      );
+      this.limits = tighten(agent.limits, settings);
+      const costs = [settings?.maxCostUsd, maxCostUsd].filter((usd) => typeof usd === 'number');
+      this.maxCostUsd = costs.length ? Math.min(...costs) : null;
       timer = setTimeout(
         () => stop(new RunStopped('timed_out')),
-        Math.max(0, agent.limits.maxActiveMs - this.execution.activeMs),
+        Math.max(0, this.limits.maxActiveMs - this.execution.activeMs),
       );
       let output: { done: unknown } | undefined;
       while (!output) {
@@ -188,8 +218,12 @@ class Run {
   }
 
   private async step(agent: Agent): Promise<{ done: unknown } | undefined> {
-    const { stepsUsed, currentStep } = this.execution;
-    const { limits } = agent;
+    const { stepsUsed, currentStep, maxTokens } = this.execution;
+    // Lower for a run that another one asked for, and after other agents used some of it.
+    const limits = {
+      ...this.limits,
+      maxTokens: Math.min(this.limits.maxTokens, maxTokens ?? Infinity),
+    };
     if (stepsUsed >= limits.maxSteps) {
       throw new RunError('STEP_LIMIT', `Reached the limit of ${limits.maxSteps} steps`);
     }
@@ -207,8 +241,10 @@ class Run {
     const callTool = createToolCaller({
       ref: this.ref,
       lease: this.lease,
-      tools: agent.tools,
+      agent,
+      agents: this.deps.agents,
       limits,
+      maxCostUsd: this.maxCostUsd,
       stepNumber: stepsUsed,
       signal,
       transaction: (work) => this.transaction(work),
@@ -317,6 +353,50 @@ class Run {
         `This workspace has used its model budget of $${budget} for this month`,
       );
     }
+    if (spent >= budget * WARN_AT) await this.warnOwners(spent, budget);
+  }
+
+  /** Like the monthly budget: checked before each call, so the last call can pass it. */
+  private async checkRunCost(): Promise<void> {
+    const { maxCostUsd } = this;
+    if (maxCostUsd === null) return;
+    const { usd } = await this.transaction((tx) => familyUsage(tx, this.ref.executionId));
+    if (usd >= maxCostUsd) {
+      throw new RunError('COST_LIMIT', `This run reached its limit of $${maxCostUsd}`);
+    }
+  }
+
+  /** Once a month, however many runs notice at the same time. */
+  private async warnOwners(spent: number, budget: number): Promise<void> {
+    const { workspaceId } = this.ref;
+    await this.transaction(async (tx) => {
+      const month = sql`to_char(now() at time zone 'UTC', 'YYYY-MM')`;
+      const [warned] = await tx
+        .update(workspace)
+        .set({ budgetWarnedFor: month })
+        .where(
+          and(
+            eq(workspace.id, workspaceId),
+            sql`${workspace.budgetWarnedFor} is distinct from ${month}`,
+          ),
+        )
+        .returning({ name: workspace.name });
+      if (!warned) return;
+      const owners = await tx
+        .select({ email: user.email })
+        .from(workspaceMember)
+        .innerJoin(user, eq(user.id, workspaceMember.userId))
+        .where(
+          and(eq(workspaceMember.workspaceId, workspaceId), eq(workspaceMember.role, 'OWNER')),
+        );
+      for (const { email } of owners) {
+        await queueEmail(tx, {
+          to: email,
+          subject: 'Most of the model budget is used',
+          text: `The workspace "${warned.name}" has used about $${spent.toFixed(2)} of its $${budget} model budget for this month. Runs that need a model stop when it is used up. An owner or admin can change it under Settings.`,
+        });
+      }
+    });
   }
 
   private async generate(
@@ -329,6 +409,7 @@ class Run {
     if (remaining <= 0)
       throw new RunError('TOKEN_LIMIT', `Reached the limit of ${maxTokens} tokens`);
     await this.checkMonthlyBudget();
+    await this.checkRunCost();
     const maxOutputTokens = Math.min(request.maxOutputTokens ?? 8_192, remaining);
     return tracer.startActiveSpan(
       `chat ${request.model}`,
@@ -464,18 +545,25 @@ class Run {
     if (!row) return;
     this.span.setAttribute('platform.execution.status', to);
     duration.record(row.activeMs, { agent: row.agentId, status: to });
+    await enqueueParent(this.deps, this.ref, row);
   }
 
   /**
-   * Pauses for a person. If they answered between the request and now, nobody would wake the run
-   * again, so it goes straight back to the queue. The row lock makes the two cases exclusive.
+   * Pauses for a person or for another agent. If they finished between the request and now, nobody
+   * would wake the run again, so it goes straight back to the queue. The row lock makes the two cases
+   * exclusive. It also shows a wish to cancel that came too late for the last heartbeat.
    */
   private async suspend(): Promise<void> {
     const activeMs = this.takeActiveMs();
-    const row = await this.transaction(async (tx) => {
-      await tx.execute(
-        sql`select 1 from agent_execution where id = ${this.ref.executionId} for update`,
-      );
+    const { row, child } = await this.transaction(async (tx) => {
+      const run = await lockExecution(tx, this.ref.executionId);
+      const set = { activeMs: sql`active_ms + ${activeMs}` };
+      const from: ExecutionStatus[] = ['RUNNING'];
+      if (run?.cancelRequestedAt) {
+        const events: NewEvent[] = [{ type: 'execution.cancelled' }];
+        const change = { from, to: 'CANCELLED' as const, lease: this.lease, set, events };
+        return { row: await updateExecution(tx, this.ref, change), child: undefined };
+      }
       const [open] = await tx
         .select({ total: count() })
         .from(approval)
@@ -486,16 +574,31 @@ class Run {
             gt(approval.expiresAt, sql`now()`),
           ),
         );
-      const wait = open!.total > 0;
-      return updateExecution(tx, this.ref, {
-        from: ['RUNNING'],
-        to: wait ? 'WAITING_FOR_APPROVAL' : 'QUEUED',
+      const [child] = await tx
+        .select()
+        .from(agentExecution)
+        .where(
+          and(
+            eq(agentExecution.parentExecutionId, this.ref.executionId),
+            isNull(agentExecution.finishedAt),
+          ),
+        );
+      const to = open!.total ? 'WAITING_FOR_APPROVAL' : child ? 'WAITING_FOR_AGENT' : 'QUEUED';
+      const row = await updateExecution(tx, this.ref, {
+        from,
+        to,
         lease: this.lease,
-        set: { activeMs: sql`active_ms + ${activeMs}` },
-        events: [{ type: wait ? 'execution.waiting' : 'execution.queued' }],
+        set,
+        events: [{ type: to === 'QUEUED' ? 'execution.queued' : 'execution.waiting' }],
       });
+      return { row, child };
     });
     if (row?.status === 'QUEUED') await this.requeue(row);
+    if (row?.status === 'CANCELLED') await enqueueParent(this.deps, this.ref, row);
+    if (child?.status === 'QUEUED') {
+      const ref = { ...this.ref, executionId: child.id };
+      await notify(this.deps, this.deps.notifier.enqueue(ref, child.queueGeneration));
+    }
   }
 
   private async release(): Promise<void> {
@@ -537,13 +640,34 @@ class Run {
   }
 }
 
+/** The run that waited for this one is queued already. This only makes a worker look at once. */
+async function enqueueParent(
+  deps: RuntimeDependencies,
+  ref: ExecutionRef,
+  { parentExecutionId }: Execution,
+): Promise<void> {
+  if (!parentExecutionId) return;
+  const wake = async () => {
+    const parent = { ...ref, executionId: parentExecutionId };
+    const [row] = await withContext(deps.db, parent, (tx) =>
+      tx.select().from(agentExecution).where(eq(agentExecution.id, parentExecutionId)),
+    );
+    if (row?.status === 'QUEUED') await deps.notifier.enqueue(parent, row.queueGeneration);
+    await deps.notifier.changed(parentExecutionId);
+  };
+  await notify(deps, wake());
+}
+
 function checkSize(value: unknown, maxBytes: number): void {
   if (Buffer.byteLength(JSON.stringify(value)) > maxBytes) {
     throw new RunError('STATE_LIMIT', `The run produced more than ${maxBytes} bytes of state`);
   }
 }
 
-/** Finds runs whose worker died, whose job was lost or whose approval expired, and requeues them. */
+/**
+ * Finds runs whose worker died, whose job was lost or whose approval expired, and requeues them. Ends
+ * runs made for another one that has finished, or that took too long for it.
+ */
 export async function recoverExecutions(
   deps: RuntimeDependencies,
   queuedGraceMs: number,
@@ -563,9 +687,21 @@ export async function recoverExecutions(
     if (recovered?.status === 'QUEUED') {
       await notify(deps, deps.notifier.enqueue(ref, recovered.queueGeneration));
     }
+    if (recovered && isFinished(recovered.status)) await enqueueParent(deps, ref, recovered);
     await notify(deps, deps.notifier.changed(ref.executionId));
   }
   return due.rows.length;
+}
+
+/** Nobody waits for the result any more. Read without a lock: a run that ends locks the other way. */
+async function isUnwanted(tx: Transaction, run: Execution): Promise<boolean> {
+  if (!run.parentExecutionId) return false;
+  if (run.handoffDeadline && run.handoffDeadline < new Date()) return true;
+  const [parent] = await tx
+    .select({ status: agentExecution.status })
+    .from(agentExecution)
+    .where(eq(agentExecution.id, run.parentExecutionId));
+  return !parent || isFinished(parent.status);
 }
 
 async function recover(tx: Transaction, ref: ExecutionRef): Promise<Execution | undefined> {
@@ -575,7 +711,16 @@ async function recover(tx: Transaction, ref: ExecutionRef): Promise<Execution | 
     .from(agentExecution)
     .where(eq(agentExecution.id, ref.executionId))
     .for('update');
-  if (!run) return undefined;
+  if (!run || isFinished(run.status)) return undefined;
+  if (!run.cancelRequestedAt && (await isUnwanted(tx, run))) {
+    const running = run.status === 'RUNNING';
+    return updateExecution(tx, ref, {
+      from: [run.status],
+      ...(!running && { to: 'CANCELLED' }),
+      set: { cancelRequestedAt: new Date() },
+      events: [{ type: running ? 'execution.cancel_requested' : 'execution.cancelled' }],
+    });
+  }
   if (run.status === 'QUEUED') return run;
   if (run.status === 'WAITING_FOR_APPROVAL') {
     // The step runs again, finds the approval expired and records that.

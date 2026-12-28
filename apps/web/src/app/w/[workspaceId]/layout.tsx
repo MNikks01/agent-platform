@@ -6,6 +6,7 @@ import { useEffect, type ReactNode } from 'react';
 import { controlClass, Failure, Loading } from '../../../components/ui.tsx';
 import { api } from '../../../lib/api.ts';
 import {
+  useCan,
   usePendingApprovals,
   useWorkspace,
   useWorkspaceId,
@@ -13,8 +14,13 @@ import {
 } from '../../../lib/queries.ts';
 
 const SECTIONS = [
+  ['', 'Overview'],
+  ['agents', 'Agents'],
   ['runs', 'Runs'],
   ['approvals', 'Approvals'],
+  ['usage', 'Usage'],
+  ['evaluations', 'Test results'],
+  ['audit', 'Audit log'],
   ['members', 'Members'],
   ['settings', 'Settings'],
 ] as const;
@@ -26,12 +32,12 @@ export default function WorkspaceLayout({ children }: { children: ReactNode }) {
     if (workspace.data) localStorage.setItem('workspace', id);
   }, [workspace.data, id]);
   return (
-    <div className="mx-auto max-w-7xl px-5 pb-20">
+    <div className="mx-auto max-w-[90rem] px-5 pb-20 lg:grid lg:grid-cols-[13rem_minmax(0,1fr)] lg:gap-x-12">
       <a href="#content" className="sr-only focus:not-sr-only focus:absolute focus:p-3">
         Skip to content
       </a>
       <Header />
-      <main id="content">
+      <main id="content" className="min-w-0 lg:pt-8">
         {workspace.data ? (
           children
         ) : workspace.error ? (
@@ -54,6 +60,7 @@ function Header() {
   const cache = useQueryClient();
   const { data: workspaces } = useWorkspaces();
   const { data: pending } = usePendingApprovals();
+  const canAudit = useCan('audit:read');
   const signOut = useMutation({
     mutationFn: () => api('POST', '/auth/sign-out', {}),
     onSuccess: () => {
@@ -62,14 +69,14 @@ function Header() {
     },
   });
   return (
-    <header className="mb-10 flex flex-wrap items-center gap-x-8 gap-y-3 border-b border-line py-4">
+    <header className="mb-10 flex flex-wrap items-center gap-x-8 gap-y-3 border-b border-line py-4 lg:sticky lg:top-0 lg:mb-0 lg:h-dvh lg:flex-col lg:flex-nowrap lg:items-stretch lg:gap-y-6 lg:overflow-y-auto lg:border-r lg:border-b-0 lg:py-8 lg:pr-6">
       <select
         aria-label="Workspace"
         value={id}
         onChange={({ target }) =>
-          router.push(target.value.startsWith('/') ? target.value : `/w/${target.value}/runs`)
+          router.push(target.value.startsWith('/') ? target.value : `/w/${target.value}`)
         }
-        className={`${controlClass} max-w-56 font-semibold`}
+        className={`${controlClass} max-w-56 font-semibold lg:min-h-11 lg:shrink-0`}
       >
         {workspaces?.data.map((workspace) => (
           <option key={workspace.id} value={workspace.id}>
@@ -78,13 +85,17 @@ function Header() {
         ))}
         <option value="/workspaces/new">Create a workspace…</option>
       </select>
-      <nav aria-label="Workspace" className="flex flex-wrap gap-x-6 gap-y-1">
-        {SECTIONS.map(([section, label]) => {
-          const current = path.startsWith(`/w/${id}/${section}`);
+      <nav
+        aria-label="Workspace"
+        className="flex flex-wrap gap-x-6 gap-y-1 lg:flex-col lg:flex-nowrap"
+      >
+        {SECTIONS.filter(([section]) => section !== 'audit' || canAudit).map(([section, label]) => {
+          const href = section ? `/w/${id}/${section}` : `/w/${id}`;
+          const current = section ? path.startsWith(href) : path === href;
           return (
             <Link
               key={section}
-              href={`/w/${id}/${section}`}
+              href={href}
               aria-current={current ? 'page' : undefined}
               className="py-2 text-soft hover:text-ink aria-[current]:font-semibold aria-[current]:text-ink aria-[current]:underline aria-[current]:decoration-2 aria-[current]:underline-offset-8"
             >
@@ -99,7 +110,10 @@ function Header() {
           );
         })}
       </nav>
-      <div className="flex gap-5 text-soft sm:ml-auto">
+      <div className="flex gap-5 text-soft sm:ml-auto lg:mt-auto lg:ml-0 lg:flex-col lg:items-start lg:gap-0">
+        <Link href="/account" className="py-2 hover:text-ink">
+          Your account
+        </Link>
         <button type="button" className="py-2 hover:text-ink" onClick={switchTheme}>
           Switch theme
         </button>

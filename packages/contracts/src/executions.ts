@@ -1,10 +1,14 @@
 import { z } from 'zod';
 import { workspaceParams } from './api.ts';
+import { EFFECTS, MODES } from './policy.ts';
+import { PERMISSIONS } from './roles.ts';
 
 export const EXECUTION_STATUSES = [
   'QUEUED',
   'RUNNING',
   'WAITING_FOR_APPROVAL',
+  /** Another agent works for this run. No worker is held meanwhile. */
+  'WAITING_FOR_AGENT',
   'COMPLETED',
   'FAILED',
   'CANCELLED',
@@ -61,6 +65,12 @@ export const agentSummary = z.object({
   version: z.string(),
   name: z.string(),
   description: z.string(),
+  isFor: z.array(z.string()),
+  isNotFor: z.array(z.string()),
+  /** What a role needs to start it and to see its runs. */
+  readPermission: z.enum(PERMISSIONS),
+  /** What it may do where a workspace has set nothing. */
+  defaultMode: z.enum(MODES),
   /** JSON Schema of the input the agent accepts. */
   inputSchema: z.record(z.string(), z.unknown()),
   tools: z.array(
@@ -68,7 +78,7 @@ export const agentSummary = z.object({
       name: z.string(),
       description: z.string(),
       risk: z.enum(RISK_LEVELS),
-      needsApproval: z.boolean(),
+      effect: z.enum(EFFECTS),
     }),
   ),
   limits: z.record(z.string(), z.number()),
@@ -88,6 +98,8 @@ export const execution = z.object({
   status: z.enum(EXECUTION_STATUSES),
   currentStep: z.string(),
   initiatedBy: z.uuid(),
+  /** The run that asked for this one, if an agent did. */
+  parentExecutionId: z.uuid().nullable(),
   input: z.unknown(),
   output: z.unknown(),
   error: failure.nullable(),
@@ -163,4 +175,28 @@ export const usageSummary = z.object({
       estimatedCostUsd: z.number().nullable(),
     }),
   ),
+  agents: z.array(
+    z.object({
+      /** Null adds up the agents whose runs the reader may not see. */
+      agentId: z.string().nullable(),
+      runs: z.number(),
+      completed: z.number(),
+      failed: z.number(),
+      tokens: z.number(),
+      estimatedCostUsd: z.number().nullable(),
+      lastRunAt: timestamp,
+    }),
+  ),
+  /** Every day of the period, in UTC, also those without a run. */
+  days: z.array(
+    z.object({
+      day: z.iso.date(),
+      runs: z.number(),
+      failed: z.number(),
+      /** Calls whose price is not known are left out. */
+      estimatedCostUsd: z.number(),
+    }),
+  ),
+  /** What counts against the monthly budget. */
+  spentThisMonthUsd: z.number(),
 });

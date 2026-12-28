@@ -1,0 +1,539 @@
+import { defineAgent, defineTool, RunError, ToolError } from '@platform/agent-runtime';
+import {
+  securityFinding,
+  securityIncident,
+  securityReport,
+  type SecurityFinding,
+  type SecurityIncident,
+} from '@platform/contracts';
+import { z } from 'zod';
+import { assess, correlate, detect, TITLES, type Finding, type Importance } from './detections.ts';
+import { explain } from './explain.ts';
+import type { Monitoring, MonitoringContext } from './monitoring.ts';
+import {
+  eventFromAudit,
+  eventFromLine,
+  LOG_FILTER,
+  type AuditRecord,
+  type SecurityEvent,
+} from './security-events.ts';
+
+/**
+ * Looks for signs of an attack in sign-in logs and this workspace's audit log. Code reads the lines,
+ * finds patterns, joins them and scores them. The model only explains the result, and sees neither log
+ * lines nor names: people and addresses are numbered before it is asked, and put back afterwards.
+ */
+
+export type AuditSource = (
+  span: { from: number; to: number },
+  context: MonitoringContext,
+) => Promise<{ complete: boolean; records: AuditRecord[] }>;
+export interface SecuritySources {
+  monitoring: Monitoring;
+  audit: AuditSource;
+  past: PastReviews;
+}
+
+const HOUR = 3_600;
+const SLICES = 12;
+const LINES = 2_000;
+const MAX_INCIDENTS = 15;
+const MAX_LISTED = 20;
+const MAX_NAMES = 30;
+/** Tried in this order. Loki 3 adds the first to everything it stores. */
+const COMMON_LABELS = ['service_name', 'app', 'job', 'container', 'host'];
+
+const span = z.object({ from: z.number(), start: z.number(), to: z.number() });
+const source = securityReport.shape.sources.element;
+const importance = z.enum(['low', 'normal', 'high']);
+const incident = securityIncident.omit({
+  explanation: true,
+  harmlessExplanation: true,
+  containment: true,
+  recovery: true,
+});
+
+const iso = (seconds: number) => new Date(seconds * 1000).toISOString();
+const messageOf = (error: unknown): string => {
+  if (error instanceof ToolError) return error.message;
+  throw error;
+};
+
+interface Read {
+  events: SecurityEvent[];
+  source: z.output<typeof source>;
+}
+const unavailable = (name: string, note: string): Read => ({
+  events: [],
+  source: { name, state: 'unavailable', events: 0, note },
+});
+
+async function readLogs(
+  monitoring: Monitoring,
+  { from, to }: z.output<typeof span>,
+  streams: string,
+  context: MonitoringContext,
+): Promise<Read> {
+  const name = 'Sign-in and access logs (Loki)';
+  try {
+    if (!(await monitoring.connected(context)).logs) {
+      return unavailable(
+        name,
+        'Loki is not connected. An owner or admin can connect it in Settings.',
+      );
+    }
+    let where: Matcher | undefined = matcherOf(streams);
+    if (!where) {
+      const labels = await monitoring.logLabels({ from, to, step: 60 }, context);
+      const label = COMMON_LABELS.find((common) => labels.some((item) => item.label === common));
+      if (!label)
+        return unavailable(name, 'It has no logs with a label this agent knows. Name one.');
+      where = { label, op: '=~', value: '.+' };
+    }
+    const query = { where: [where], contains: '', matching: LOG_FILTER };
+    const width = (to - from) / SLICES;
+    const events: SecurityEvent[] = [];
+    let lines = 0;
+    let complete = true;
+    for (let index = 0; index < SLICES; index++) {
+      const start = from + index * width;
+      const slice = { from: start, to: start + width, step: 60, limit: LINES };
+      const read = await monitoring.logLines(query, slice, context);
+      lines += read.lines.length;
+      complete &&= read.lines.length < LINES;
+      events.push(...read.lines.flatMap(({ time, line }) => eventFromLine(time, line) ?? []));
+    }
+    const understood = `${events.length} of ${lines} lines that could matter were understood.`;
+    return {
+      events,
+      source: complete
+        ? { name, state: 'read', events: events.length, note: understood }
+        : {
+            name,
+            state: 'partly_read',
+            events: events.length,
+            note: `${understood} There were more than could be read, so something may be missing.`,
+          },
+    };
+  } catch (error) {
+    return unavailable(name, `${messageOf(error)}.`);
+  }
+}
+
+async function readAudit(
+  audit: AuditSource,
+  { from, to }: z.output<typeof span>,
+  context: MonitoringContext,
+): Promise<Read> {
+  const name = 'Audit log of this workspace';
+  try {
+    const { complete, records } = await audit({ from, to }, context);
+    const events = records.flatMap((record) => eventFromAudit(record) ?? []);
+    return {
+      events,
+      source: {
+        name,
+        state: complete ? 'read' : 'partly_read',
+        events: events.length,
+        note: complete ? '' : 'Only the newest entries were read.',
+      },
+    };
+  } catch (error) {
+    return unavailable(name, `${messageOf(error)}.`);
+  }
+}
+
+type Matcher = Parameters<Monitoring['logLines']>[0]['where'][number];
+const STREAMS = /^([a-zA-Z_][a-zA-Z0-9_]{0,99})=(.{1,200})$/;
+function matcherOf(streams: string): Matcher | undefined {
+  const [, label, value] = STREAMS.exec(streams) ?? [];
+  return label && value ? { label, op: '=', value } : undefined;
+}
+
+const present = (finding: Finding, id: string): SecurityFinding => {
+  const { kind, text, events, identities, addresses, resources } = finding;
+  // The first ones and the very last, which is often the one that worked.
+  const listed =
+    events.length > MAX_LISTED ? [...events.slice(0, MAX_LISTED - 1), events.at(-1)!] : events;
+  return {
+    id,
+    kind,
+    text,
+    from: iso(events[0]!.time),
+    to: iso(events.at(-1)!.time),
+    count: events.length,
+    identities: identities.slice(0, MAX_NAMES),
+    addresses: addresses.slice(0, MAX_NAMES),
+    resources: resources.slice(0, MAX_NAMES),
+    events: listed.map(({ time, source: from, text: line }) => ({
+      at: iso(time),
+      source: from,
+      text: line,
+    })),
+  };
+};
+
+/** Findings and incidents, the most severe first, ready to be shown. */
+export function analyse(events: SecurityEvent[], start: number, weight: Importance) {
+  const groups = correlate(detect(events, start))
+    .map((group) => ({ group, ...assess(group, weight) }))
+    .sort((a, b) => b.score - a.score);
+  const findings: SecurityFinding[] = [];
+  const incidents = groups.slice(0, MAX_INCIDENTS).map(({ group, ...assessment }, index) => {
+    const own = group
+      .slice(0, MAX_LISTED)
+      .map((finding, i) => present(finding, `f${findings.length + i + 1}`));
+    findings.push(...own);
+    const all = (key: 'identities' | 'addresses' | 'resources') =>
+      [...new Set(own.flatMap((finding) => finding[key]))].slice(0, MAX_NAMES);
+    return {
+      id: `i${index + 1}`,
+      ...assessment,
+      identities: all('identities'),
+      addresses: all('addresses'),
+      resources: all('resources'),
+      findings: own.map(({ id }) => id),
+    };
+  });
+  return { findings, incidents, left: groups.length - incidents.length };
+}
+
+const scanTool = ({ monitoring, audit }: SecuritySources) =>
+  defineTool({
+    name: 'security.scan',
+    description:
+      'Reads sign-in and access logs and the audit log, and looks for known patterns of attack.',
+    version: '1',
+    permission: 'audit:read',
+    risk: 'low',
+    effect: 'reads',
+    repeatable: true,
+    maxPerMinute: 10,
+    timeoutMs: 5 * 60_000,
+    maxOutputBytes: 900_000,
+    input: z.object({ window: span, streams: z.string(), importance }),
+    output: z.object({
+      sources: z.array(source),
+      findings: z.array(securityFinding),
+      incidents: z.array(incident),
+      /** Less severe incidents that did not fit. */
+      left: z.number(),
+    }),
+    target: () => 'sign-in logs and the audit log',
+    async execute({ window, streams, importance: weight }, context) {
+      const read = await Promise.all([
+        readLogs(monitoring, window, streams, context),
+        readAudit(audit, window, context),
+      ]);
+      const events = read.flatMap((item) => item.events);
+      return {
+        sources: read.map((item) => item.source),
+        ...analyse(events, window.start, weight),
+      };
+    },
+  });
+
+const input = z.object({
+  description: z
+    .string()
+    .trim()
+    .min(5)
+    .max(2_000)
+    .default('Routine check of sign-ins and permissions')
+    .meta({
+      title: 'What to look into',
+      description:
+        'Sent to the model provider with what was found. Names and addresses from the logs are not sent.',
+    }),
+  hours: z.number().int().min(1).max(168).default(24).meta({
+    title: 'Hours to examine',
+    description: 'The same time before that, and at least a day, shows what is usual.',
+  }),
+  importance: importance.default('normal').meta({
+    title: 'How important the systems are',
+    description: 'Raises or lowers the severity.',
+  }),
+  streams: z
+    .string()
+    .trim()
+    .max(300)
+    .refine((value) => value === '' || STREAMS.test(value), 'Write it as label=value')
+    .default('')
+    .meta({
+      title: 'Only these logs',
+      description: 'A Loki label, such as app=sshd. Left empty, all logs are searched.',
+    }),
+  model: z.string().max(100).default('anthropic/claude-sonnet-5-6').meta({ title: 'Model' }),
+});
+
+const state = z.object({
+  input,
+  window: span,
+  sources: z.array(source),
+  findings: z.array(securityFinding),
+  incidents: z.array(incident),
+  unknowns: z.array(z.string()),
+});
+
+const explanation = z.object({
+  summary: z.string(),
+  incidents: z.array(
+    z.object({
+      id: z.string(),
+      explanation: z.string(),
+      harmlessExplanation: z.string(),
+      containment: z.array(z.string()),
+      recovery: z.array(z.string()),
+    }),
+  ),
+  followUps: z.array(z.string()),
+});
+
+const SYSTEM = `You are one step of a defensive security review, working like an experienced analyst. \
+Code has already read the logs, found patterns, joined them into incidents and set their severity. You \
+explain them to the people who run these systems.
+
+People, addresses and resources are numbered, such as identity-1. Use these numbers in your text; they \
+are replaced by the real names later. You see no log lines. Do not guess at what is not given.
+
+- "summary": two to four sentences on what matters most.
+- For each incident, with its id:
+  - "explanation": what probably happened, in order, and what it could mean.
+  - "harmlessExplanation": the most likely innocent reason, and what would confirm it.
+  - "containment": steps a person should consider now, the safest and most reversible first. Nobody \
+carries them out automatically.
+  - "recovery": steps after that.
+- "followUps": work that would prevent this or show it sooner.
+Do not state a severity of your own. Do not describe how to attack anything.`;
+
+/** Attackers choose the names they try. A sentence as a name must not end up inside our own text. */
+const ORDINARY = /^[\w.@+:/\\$-]{1,80}$/;
+
+/** Swaps names for numbers and back, so that the model reads neither personal data nor hostile text. */
+export function createAliases() {
+  const names: Record<string, string[]> = { identity: [], address: [], resource: [] };
+  return {
+    hide: (kind: 'identity' | 'address' | 'resource', name: string) => {
+      const list = names[kind]!;
+      if (!list.includes(name)) list.push(name);
+      return `${kind}-${list.indexOf(name) + 1}`;
+    },
+    show: (text: string) =>
+      text.replace(
+        /\b(identity|address|resource)-(\d+)\b/g,
+        (alias, kind: string, number: string) => {
+          const name = names[kind]![Number(number) - 1];
+          if (name === undefined) return alias;
+          return ORDINARY.test(name) ? name : `[${kind} with an unusual name, see the evidence]`;
+        },
+      ),
+  };
+}
+
+const pastReview = z.object({
+  executionId: z.uuid(),
+  /** The time that was examined. */
+  from: z.iso.datetime(),
+  to: z.iso.datetime(),
+  incidents: z.array(securityIncident.pick({ title: true, identities: true, addresses: true })),
+});
+export type PastReview = z.output<typeof pastReview>;
+/** Finished reviews of the same workspace, the latest first, or a ToolError. */
+export type PastReviews = (max: number, context: MonitoringContext) => Promise<PastReview[]>;
+const PAST = 50;
+const SHOWN = 3;
+
+/** Earlier reviews in which one of these identities or addresses stood out. That proves no connection. */
+export function seenBefore(
+  { identities, addresses }: Pick<SecurityIncident, 'identities' | 'addresses'>,
+  start: number,
+  past: PastReview[],
+): NonNullable<SecurityIncident['earlier']> {
+  const own = new Set([...identities, ...addresses]);
+  return past
+    .filter(({ to }) => Date.parse(to) / 1000 <= start)
+    .flatMap(({ executionId, from, incidents }) =>
+      incidents.flatMap(({ title, identities: names, addresses: places }) => {
+        const shared = [...names, ...places].filter((name) => own.has(name));
+        return shared.length ? [{ executionId, at: from, title, shared }] : [];
+      }),
+    )
+    .slice(0, SHOWN);
+}
+
+const LIMITS_OF_VIEW =
+  'Cloud audit logs, endpoint data and vulnerability reports were not looked at: they cannot be connected yet.';
+
+export function createSecurityAgent(sources: SecuritySources) {
+  const scan = scanTool(sources);
+  const recent = defineTool({
+    name: 'reviews.recent',
+    description: 'Lists who and what stood out in the latest reviews of this workspace.',
+    version: '1',
+    permission: 'audit:read',
+    risk: 'low',
+    effect: 'reads',
+    repeatable: true,
+    maxPerMinute: 60,
+    timeoutMs: 15_000,
+    maxOutputBytes: 1_000_000,
+    input: z.object({}),
+    output: z.object({ reviews: z.array(pastReview) }),
+    target: () => 'earlier reviews',
+    execute: async (_, context) => ({ reviews: await sources.past(PAST, context) }),
+  });
+
+  return defineAgent({
+    id: 'security-analyst',
+    version: '2',
+    name: 'Security Analyst',
+    description:
+      'Looks for signs of an attack in your sign-in logs and this workspace’s audit log, rates them and says what to do. It only reads.',
+    isFor: [
+      'Guessed passwords, taken-over accounts, new rights and removed safeguards',
+      'Joining what belongs together into one incident, rated by fixed rules',
+      'Pointing out who or what already stood out in an earlier review',
+      'Defensive steps for a person to take',
+    ],
+    isNotFor: [
+      'Proving that an attack happened. It finds signs',
+      'Blocking, signing out or changing anyone',
+      'Attacking or scanning systems',
+      'Known vulnerabilities, network traffic and cloud accounts',
+    ],
+    input,
+    state,
+    output: securityReport,
+    tools: [scan, recent],
+    // Its reports hold what only these roles may read in the audit log.
+    readPermission: 'audit:read',
+    limits: { maxSteps: 4, maxToolCalls: 3, maxTokens: 100_000 },
+    start(parsed) {
+      const to = Math.ceil(Date.now() / 1000);
+      const start = to - parsed.hours * HOUR;
+      const from = start - Math.max(24, parsed.hours) * HOUR;
+      return {
+        next: 'scan',
+        state: {
+          input: parsed,
+          window: { from, start, to },
+          sources: [],
+          findings: [],
+          incidents: [],
+          unknowns: [],
+        },
+      };
+    },
+    steps: {
+      async scan({ state, call }) {
+        const { window } = state;
+        const { streams, importance: weight } = state.input;
+        const result = await call(scan, { window, streams, importance: weight });
+        if (result.sources.every((item) => item.state === 'unavailable')) {
+          const notes = result.sources.map(({ name, note }) => `${name}: ${note}`);
+          throw new RunError('NOTHING_READABLE', notes.join(' '));
+        }
+        const unknowns = [
+          ...result.sources
+            .filter((item) => item.state !== 'read')
+            .map(({ name, note }) => `${name}: ${note}`),
+          ...(result.left ? [`${result.left} less severe incidents are not listed.`] : []),
+          LIMITS_OF_VIEW,
+        ];
+        const { sources: read, findings } = result;
+        let { incidents } = result;
+        if (incidents.length) {
+          try {
+            const { reviews } = await call(recent, {});
+            incidents = incidents.map((item) => ({
+              ...item,
+              earlier: seenBefore(item, window.start, reviews),
+            }));
+          } catch (error) {
+            unknowns.push(`Earlier reviews could not be compared: ${messageOf(error)}.`);
+          }
+        }
+        return {
+          next: 'explain',
+          state: { ...state, sources: read, findings, incidents, unknowns },
+        };
+      },
+
+      async explain({ state, generate }) {
+        const { window, findings, incidents } = state;
+        const unknowns = [...state.unknowns];
+        const base = {
+          description: state.input.description,
+          window: { from: iso(window.start), to: iso(window.to), baselineFrom: iso(window.from) },
+          sources: state.sources,
+          findings,
+          unknowns,
+        };
+        // Nothing to explain, and the model must not invent something.
+        if (incidents.length === 0) {
+          const summary =
+            'None of the known patterns was found in what could be read. That does not prove that nothing happened.';
+          return { done: { ...base, summary, incidents: [], followUps: [] } };
+        }
+        const aliases = createAliases();
+        const byId = new Map(findings.map((finding) => [finding.id, finding]));
+        const material = {
+          request: state.input.description,
+          incidents: incidents.map((item) => ({
+            id: item.id,
+            severity: item.severity,
+            evidence: item.evidence,
+            findings: item.findings.map((id) => {
+              const { kind, text, from, to, count, identities, addresses, resources } =
+                byId.get(id)!;
+              return {
+                pattern: TITLES[kind],
+                what: text,
+                from,
+                to,
+                events: count,
+                identities: identities.map((name) => aliases.hide('identity', name)),
+                addresses: addresses.map((name) => aliases.hide('address', name)),
+                resources: resources.map((name) => aliases.hide('resource', name)),
+              };
+            }),
+          })),
+          notCovered: unknowns,
+        };
+        const request = {
+          model: state.input.model,
+          system: SYSTEM,
+          messages: [{ role: 'user' as const, content: JSON.stringify(material) }],
+          schema: explanation,
+        };
+        const { written, unexplained } = await explain(generate, request, (answer) =>
+          incidents.filter(
+            ({ id }) => !answer.incidents.find((item) => item.id === id)?.explanation,
+          ),
+        );
+        for (const { title } of unexplained) {
+          unknowns.push(`The model did not explain this incident: ${title}.`);
+        }
+        const show = (texts: string[]) => texts.slice(0, 10).map(aliases.show);
+        const explained = incidents.map((item): SecurityIncident => {
+          const own = written.incidents.find(({ id }) => id === item.id);
+          return {
+            ...item,
+            explanation: aliases.show(own?.explanation ?? ''),
+            harmlessExplanation: aliases.show(own?.harmlessExplanation ?? ''),
+            containment: show(own?.containment ?? []),
+            recovery: show(own?.recovery ?? []),
+          };
+        });
+        return {
+          done: {
+            ...base,
+            summary: aliases.show(written.summary),
+            incidents: explained,
+            followUps: show(written.followUps),
+          },
+        };
+      },
+    },
+  });
+}

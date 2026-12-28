@@ -1,8 +1,8 @@
 import { APICallError } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { createLanguageModel } from './model.ts';
+import { configuredProviders, createLanguageModel } from './model.ts';
 import { costMicroUsd } from './prices.ts';
 
 // The provider is a test double. No test here talks to a real model.
@@ -97,4 +97,56 @@ it('prices long prompts and unknown models honestly', () => {
   expect(costMicroUsd('anthropic/claude-haiku-5-5', tokens)).toBe(10_500);
   expect(costMicroUsd('anthropic/claude-haiku-5-5', { ...tokens, cacheRead: 1 })).toBe(52_500);
   expect(costMicroUsd('openai/anything', tokens)).toBeNull();
+  expect(costMicroUsd('openrouter/some/model:free', tokens)).toBe(0);
+  expect(costMicroUsd('openrouter/some/model', tokens)).toBeNull();
+});
+
+it.each([
+  [400, '{"error":{"message":"Your credit balance is too low"}}', 'MODEL_NO_CREDIT'],
+  [402, '{"error":{"type":"billing_error"}}', 'MODEL_NO_CREDIT'],
+  [429, '{"error":{"code":"insufficient_quota"}}', 'MODEL_NO_CREDIT'],
+  [401, '{"error":{"type":"authentication_error"}}', 'MODEL_KEY_REJECTED'],
+  [429, '{"error":{"type":"rate_limit_error"}}', 'MODEL_FAILED'],
+])('says why the provider refused: %i %s', async (statusCode, responseBody, code) => {
+  const { run } = setup(() =>
+    Promise.reject(
+      new APICallError({
+        message: 'refused',
+        url: 'https://x.test',
+        requestBodyValues: {},
+        statusCode,
+        responseBody,
+      }),
+    ),
+  );
+  await expect(run()).rejects.toMatchObject({ code });
+});
+
+it('asks OpenRouter for the model behind its own name, with its key', async () => {
+  const fetch = vi.fn<typeof globalThis.fetch>(async () =>
+    Response.json({
+      choices: [{ index: 0, message: { role: 'assistant', content: 'hi' }, finish_reason: 'stop' }],
+      usage: { prompt_tokens: 5, completion_tokens: 1 },
+    }),
+  );
+  vi.stubGlobal('fetch', fetch);
+  try {
+    const keys = {
+      ANTHROPIC_API_KEY: undefined,
+      OPENAI_API_KEY: undefined,
+      OPENROUTER_API_KEY: 'test-key',
+    };
+    const model = createLanguageModel(configuredProviders(keys));
+    const result = await model.generate(
+      { ...request, model: 'openrouter/some/model:free' },
+      { signal: new AbortController().signal, maxRetries: 0 },
+    );
+    expect(result).toMatchObject({ text: 'hi', inputTokens: 5, outputTokens: 1, costMicroUsd: 0 });
+    const [url, init] = fetch.mock.calls[0]!;
+    expect(url).toBe('https://openrouter.ai/api/v1/chat/completions');
+    expect(new Headers(init?.headers).get('authorization')).toBe('Bearer test-key');
+    expect(JSON.parse(init?.body as string)).toMatchObject({ model: 'some/model:free' });
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

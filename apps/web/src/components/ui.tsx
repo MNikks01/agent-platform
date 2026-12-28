@@ -83,6 +83,7 @@ const STATUS_MARK: Record<ExecutionStatus, string> = {
   QUEUED: '○',
   RUNNING: '●',
   WAITING_FOR_APPROVAL: '‖',
+  WAITING_FOR_AGENT: '◌',
   COMPLETED: '✓',
   FAILED: '✕',
   CANCELLED: '–',
@@ -109,6 +110,77 @@ export const Json = ({ value, label }: { value: unknown; label: string }) => (
     {typeof value === 'string' ? value : JSON.stringify(value, null, 2)}
   </pre>
 );
+
+/** Scrolls sideways on its own when the screen is narrow. */
+export const Table = ({
+  label,
+  headings,
+  narrow = false,
+  children,
+}: {
+  label: string;
+  headings: string[];
+  narrow?: boolean;
+  children: ReactNode;
+}) => (
+  <div className="overflow-x-auto" tabIndex={0} role="group" aria-label={label}>
+    <table className={`w-full text-left ${narrow ? '' : 'min-w-3xl'}`}>
+      <thead className="text-sm text-soft">
+        <tr className="border-b border-line">
+          {headings.map((heading) => (
+            <th key={heading} scope="col" className="py-2 pr-4 font-normal">
+              {heading}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>{children}</tbody>
+    </table>
+  </div>
+);
+
+export const Fact = ({ name, children }: { name: string; children: ReactNode }) => (
+  <div>
+    <dt className="text-sm text-soft">{name}</dt>
+    <dd>{children}</dd>
+  </div>
+);
+
+export function Bullets({
+  title,
+  items,
+  heading: Heading = 'h3',
+}: {
+  title: string;
+  items: string[];
+  heading?: 'h2' | 'h3';
+}) {
+  if (!items.length) return null;
+  return (
+    <section className="max-w-prose">
+      <Heading className="mb-3">{title}</Heading>
+      <ul className="list-disc space-y-1 pl-5 break-words">
+        {items.map((item, index) => (
+          <li key={index}>{item}</li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+export function Steps({ title, items }: { title: string; items: string[] }) {
+  if (!items.length) return null;
+  return (
+    <div>
+      <h4 className="mb-1 font-semibold">{title}</h4>
+      <ol className="list-decimal space-y-1 pl-5">
+        {items.map((item, index) => (
+          <li key={index}>{item}</li>
+        ))}
+      </ol>
+    </div>
+  );
+}
 
 /** The browser's own dialog: it traps focus, closes on Escape and gives focus back. */
 export function Confirm({

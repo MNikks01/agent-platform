@@ -1,7 +1,9 @@
 # AI Agent Engineering Platform: instructions
 
 The owner's instructions for anyone, human or AI, working here. The original brief is kept word for word
-in [docs/brief.md](docs/brief.md); "Part" below refers to it. Read the matching part before working on an
+in [docs/brief.md](docs/brief.md); "Part" below refers to it. The owner's second document,
+[docs/agent-specification.md](docs/agent-specification.md), says what each agent must do and how to prove it;
+[docs/verification](docs/verification) holds where that stands. Read the matching part before working on an
 agent, a screen, the API or the database, because this file only summarises those.
 
 If instructions conflict, the newest one from the owner wins. [docs/scope.md](docs/scope.md) lists where
@@ -20,6 +22,7 @@ reliability and maintainability come before speed and looks.
   upgrade later.
 - **Git:** work on separate branches, open pull requests into `development`, then `development` into `main`.
   Use `hotfix/` branches for urgent fixes.
+- **Real API keys:** test all agents with them together, after everything is built.
 - **No Claude as co-author** in commits. This overrides any tool's default.
 - **Quality:** CI/CD in proper stages, unit, integration, end-to-end and any other useful tests, Prettier,
   linters, strict type checking, and other standard practices.
@@ -182,4 +185,7 @@ pnpm check                        # format, lint, types and all tests except the
 pnpm test:e2e                     # browser tests; start the app first (see README)
 pnpm eval:research                # real model: costs money
 pnpm eval:engineering             # real model: costs money
+pnpm eval:incident                # real model: costs money
+pnpm eval:security                # real model: costs money
+pnpm eval:devops                  # real model: costs money
 ```

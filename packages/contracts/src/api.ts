@@ -42,6 +42,9 @@ export const invitationParams = workspaceParams.extend({ invitationId: z.uuid() 
 
 const name = z.string().trim().min(1).max(80);
 export const workspaceInput = z.object({ name });
+/** Typed by hand, so that nobody deletes the wrong one. */
+export const workspaceDeletion = z.object({ name: z.string() });
+
 export const workspacePatch = z
   .object({
     name,
@@ -82,6 +85,7 @@ export const invitation = z.object({
 export const auditEntry = z.object({
   id: z.uuid(),
   actorUserId: z.uuid(),
+  actorName: z.string(),
   action: z.string(),
   targetType: z.string(),
   targetId: z.string(),

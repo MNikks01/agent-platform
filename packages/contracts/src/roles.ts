@@ -4,6 +4,7 @@ export type Role = (typeof ROLES)[number];
 export const PERMISSIONS = [
   'workspace:read',
   'workspace:update',
+  'workspace:delete',
   'member:read',
   'member:manage',
   'audit:read',
@@ -11,13 +12,22 @@ export const PERMISSIONS = [
   'execution:run',
   'approval:read',
   'approval:decide',
+  'integration:read',
+  'integration:manage',
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
 const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   OWNER: PERMISSIONS,
-  ADMIN: PERMISSIONS,
-  ENGINEER: ['workspace:read', 'member:read', 'execution:read', 'execution:run', 'approval:read'],
+  ADMIN: PERMISSIONS.filter((permission) => permission !== 'workspace:delete'),
+  ENGINEER: [
+    'workspace:read',
+    'member:read',
+    'execution:read',
+    'execution:run',
+    'approval:read',
+    'integration:read',
+  ],
   SECURITY_ANALYST: [
     'workspace:read',
     'member:read',
@@ -25,8 +35,9 @@ const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'execution:read',
     'execution:run',
     'approval:read',
+    'integration:read',
   ],
-  VIEWER: ['workspace:read', 'member:read', 'execution:read', 'approval:read'],
+  VIEWER: ['workspace:read', 'member:read', 'execution:read', 'approval:read', 'integration:read'],
 };
 
 export function roleHasPermission(role: Role, permission: Permission): boolean {

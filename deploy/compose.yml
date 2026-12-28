@@ -1,0 +1,160 @@
+# The whole platform on one server. Only Caddy is reachable from outside. Run it through platform.sh,
+# which sets VERSION and writes .env.
+name: ${PROJECT:-platform}
+
+x-service: &service
+  restart: unless-stopped
+  security_opt: ['no-new-privileges:true']
+  logging: { driver: json-file, options: { max-size: 10m, max-file: '5' } }
+
+x-app: &app
+  <<: *service
+  image: ${IMAGES:?}/api:${VERSION:?}
+  read_only: true
+  cap_drop: [ALL]
+  networks: [app, data]
+
+services:
+  caddy:
+    <<: *service
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:?}
+      API_DOMAIN: ${API_DOMAIN:?}
+    ports: ['80:80', '443:443', '443:443/udp']
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+    read_only: true
+    tmpfs: [/config, /tmp]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    networks: { app: { ipv4_address: 172.30.80.2 } }
+    mem_limit: 256m
+
+  web:
+    <<: *service
+    image: ${IMAGES}/web:${VERSION}
+    environment:
+      API_ORIGIN: https://${API_DOMAIN}
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3100/sign-in').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+      interval: 10s
+      start_period: 20s
+    read_only: true
+    tmpfs: ['/app/apps/web/.next/cache']
+    cap_drop: [ALL]
+    networks: [app]
+    mem_limit: 512m
+
+  api:
+    <<: *app
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      API_ORIGIN: https://${API_DOMAIN}
+      WEB_ORIGIN: https://${APP_DOMAIN}
+      # Caddy, and nobody else, may say who the client is.
+      TRUSTED_PROXIES: 172.30.80.2
+      DATABASE_URL: &database postgres://platform_app:${APP_DB_PASSWORD:?}@postgres:5432/platform
+      REDIS_URL: &redis redis://:${REDIS_PASSWORD:?}@redis:6379
+      AUTH_SECRET: ${AUTH_SECRET:?}
+      ENCRYPTION_KEYS: &keys ${ENCRYPTION_KEYS:?}
+      INTEGRATION_NETWORKS: &networks ${INTEGRATION_NETWORKS:-}
+      OTEL_EXPORTER_OTLP_ENDPOINT: &otel ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      OTEL_EXPORTER_OTLP_HEADERS: &otel-headers ${OTEL_EXPORTER_OTLP_HEADERS:-}
+    mem_limit: 512m
+
+  worker:
+    <<: *app
+    command:
+      ['node', '--import', './packages/observability/src/telemetry.ts', 'apps/worker/src/main.ts']
+    environment:
+      RELEASE: ${VERSION}
+      DATABASE_URL: *database
+      REDIS_URL: *redis
+      ENCRYPTION_KEYS: *keys
+      INTEGRATION_NETWORKS: *networks
+      OTEL_EXPORTER_OTLP_ENDPOINT: *otel
+      OTEL_EXPORTER_OTLP_HEADERS: *otel-headers
+      SMTP_URL: ${SMTP_URL:?}
+      MAIL_FROM: ${MAIL_FROM:?}
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-5}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      TAVILY_API_KEY: ${TAVILY_API_KEY:-}
+      E2B_API_KEY: ${E2B_API_KEY:-}
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:4001/health/ready').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+      interval: 10s
+      start_period: 20s
+    # A step gets 25 seconds to finish before the run is handed to the next worker.
+    stop_grace_period: 30s
+    mem_limit: 1g
+
+  # Started by platform.sh before a new version, never by `up`.
+  migrate:
+    <<: *app
+    restart: 'no'
+    profiles: [migrate]
+    command: ['node', 'packages/database/src/migrate.ts']
+    environment:
+      DATABASE_ADMIN_URL: postgres://postgres:${POSTGRES_PASSWORD:?}@postgres:5432/platform
+      DATABASE_URL: *database
+    networks: [data]
+
+  postgres:
+    <<: *service
+    image: pgvector/pgvector:pg18@sha256:63e9cea029fb69c2afb405eadc3e39e40d0619028d7745d203c04fd3352d3f2d
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: platform
+    volumes: ['postgres:/var/lib/postgresql']
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'postgres', '-d', 'platform']
+      interval: 5s
+      retries: 12
+    # Time to write everything out before a restart.
+    stop_grace_period: 60s
+    networks: [data]
+    mem_limit: 1g
+
+  # Holds only queues and counters. If it loses them, the workers find their runs in Postgres.
+  redis:
+    <<: *service
+    image: redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
+    command:
+      [
+        'sh',
+        '-c',
+        'exec redis-server --save "" --maxmemory-policy noeviction --requirepass "$$PASSWORD"',
+      ]
+    environment:
+      PASSWORD: ${REDIS_PASSWORD}
+    healthcheck:
+      test: ['CMD-SHELL', 'REDISCLI_AUTH="$$PASSWORD" redis-cli ping | grep -q PONG']
+      interval: 5s
+      retries: 12
+    networks: [data]
+    mem_limit: 256m
+
+networks:
+  app:
+    # Docker hands out the upper half, so nothing else can take Caddy's address before it starts.
+    ipam: { config: [{ subnet: 172.30.80.0/24, ip_range: 172.30.80.128/25 }] }
+  # No way in or out, except through the services that are also on `app`.
+  data:
+    internal: true
+
+volumes:
+  postgres:
+  caddy:

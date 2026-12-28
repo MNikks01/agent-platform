@@ -8,13 +8,14 @@ describe('role permissions', () => {
     );
     expect(matrix).toEqual({
       OWNER: [...PERMISSIONS],
-      ADMIN: [...PERMISSIONS],
+      ADMIN: PERMISSIONS.filter((permission) => permission !== 'workspace:delete'),
       ENGINEER: [
         'workspace:read',
         'member:read',
         'execution:read',
         'execution:run',
         'approval:read',
+        'integration:read',
       ],
       SECURITY_ANALYST: [
         'workspace:read',
@@ -23,8 +24,15 @@ describe('role permissions', () => {
         'execution:read',
         'execution:run',
         'approval:read',
+        'integration:read',
       ],
-      VIEWER: ['workspace:read', 'member:read', 'execution:read', 'approval:read'],
+      VIEWER: [
+        'workspace:read',
+        'member:read',
+        'execution:read',
+        'approval:read',
+        'integration:read',
+      ],
     });
   });
 

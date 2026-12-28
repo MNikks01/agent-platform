@@ -1,6 +1,8 @@
 import { defineTool, ToolError } from '@platform/agent-runtime';
 import { commandResult } from '@platform/contracts';
 import { z } from 'zod';
+import { addedLines, lineOf } from './code-review.ts';
+import { HIDDEN, hideSecrets } from './code-safety.ts';
 
 /**
  * Work on a repository inside a sandbox. Repository code is hostile code: everything here runs in a
@@ -37,11 +39,8 @@ const QUICK_MS = 60_000;
 
 export const quote = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`;
 
-const TEST_FILE = /(^|\/)(tests?|specs?|__tests__)\/|(^|\/)test_[^/]*$|[._-](test|spec)\.[^/]+$/i;
-export const isTestFile = (path: string) => TEST_FILE.test(path);
-
 const sandboxId = z.string();
-const path = z
+export const path = z
   .string()
   .min(1)
   .max(500)
@@ -81,7 +80,7 @@ export function repositoryTools(sandbox: SandboxAdapter) {
     const script = inRepo(`export CI=1 && { ${line}\n}`);
     const { exitCode, output } = await run(id, script, signal, COMMAND_MS);
     const note = exitCode === 124 ? `\nStopped after ${COMMAND_MS / 60_000} minutes.` : '';
-    return { exitCode, output: output.slice(-MAX_OUTPUT) + note };
+    return { exitCode, output: hideSecrets(output).slice(-MAX_OUTPUT) + note };
   }
   const checkout = (id: string, repository: string, ref: string, signal: AbortSignal) =>
     must(
@@ -94,6 +93,7 @@ export function repositoryTools(sandbox: SandboxAdapter) {
   const open = defineTool({
     ...common,
     name: 'repository.open',
+    effect: 'reads',
     description: 'Copies a public repository into a new sandbox.',
     input: z.object({ repository: repositoryUrl, ref: z.string() }),
     output: z.object({
@@ -131,9 +131,83 @@ export function repositoryTools(sandbox: SandboxAdapter) {
     },
   });
 
+  const compare = defineTool({
+    ...common,
+    name: 'repository.compare',
+    effect: 'reads',
+    description: 'Shows what changed since another branch, tag or commit split off.',
+    input: z.object({ sandboxId, commit: z.string(), base: z.string() }),
+    output: z.object({
+      base: z.string(),
+      patch: z.string(),
+      added: z.record(z.string(), z.array(z.number())),
+    }),
+    repeatable: true,
+    timeoutMs: 6 * 60_000,
+    maxOutputBytes: 2_000_000,
+    maxPerMinute: 10,
+    target: (input) => input.base,
+    async execute(input, { signal }) {
+      // The whole history, but only the files that differ. A change is judged from where it split off,
+      // so that later work on the other branch does not look like part of it.
+      const fetch = (ref: string) =>
+        `git fetch -q --filter=blob:none --depth=2147483647 origin ${quote(ref)}`;
+      const found = await must(
+        input.sandboxId,
+        inRepo(
+          `export GIT_TERMINAL_PROMPT=0 && ${fetch(input.commit)} && ${fetch(input.base)} && { git merge-base FETCH_HEAD HEAD || { echo 'The two have no history in common'; exit 1; }; }`,
+        ),
+        signal,
+        COMMAND_MS,
+      );
+      const base = found.trim().split('\n').at(-1)!;
+      const patch = await must(
+        input.sandboxId,
+        inRepo(`git diff --no-ext-diff --no-textconv --no-color ${quote(base)} HEAD`),
+        signal,
+        COMMAND_MS,
+      );
+      if (patch.length > MAX_PATCH) {
+        throw new ToolError('CHANGE_TOO_LARGE', 'The change is too large to review in one go');
+      }
+      return { base, patch: hideSecrets(patch), added: addedLines(patch) };
+    },
+  });
+
+  const locate = defineTool({
+    ...common,
+    name: 'repository.locate',
+    effect: 'reads',
+    description: 'Finds the lines on which quoted code stands.',
+    input: z.object({
+      sandboxId,
+      quotes: z.array(z.object({ path, quote: z.string().max(5_000) })).max(50),
+    }),
+    output: z.object({ lines: z.array(z.number().nullable()) }),
+    repeatable: true,
+    timeoutMs: 3 * 60_000,
+    maxOutputBytes: 10_000,
+    maxPerMinute: 30,
+    target: ({ quotes }) => `${quotes.length} passages`,
+    async execute(input, { signal }) {
+      const lines: (number | null)[] = [];
+      for (const { path: file, quote: wanted } of input.quotes) {
+        const { exitCode, output } = await run(
+          input.sandboxId,
+          inRepo(`head -c ${MAX_PATCH} -- ${quote(file)}`),
+          signal,
+        );
+        // Compared as the model saw it, with secrets hidden.
+        lines.push(exitCode === 0 ? lineOf(wanted, hideSecrets(output)) : null);
+      }
+      return { lines };
+    },
+  });
+
   const install = defineTool({
     ...common,
     name: 'repository.install',
+    effect: 'prepares',
     description: 'Installs dependencies, then cuts the sandbox off from the network.',
     input: z.object({ sandboxId, command }),
     output: commandResult,
@@ -151,9 +225,28 @@ export function repositoryTools(sandbox: SandboxAdapter) {
     },
   });
 
+  const isolate = defineTool({
+    ...common,
+    name: 'repository.isolate',
+    effect: 'reads',
+    description: 'Cuts the sandbox off from the network, without running anything in it.',
+    input: z.object({ sandboxId }),
+    output: z.object({ isolated: z.boolean() }),
+    repeatable: true,
+    timeoutMs: 60_000,
+    maxOutputBytes: 1_000,
+    maxPerMinute: 10,
+    target: () => 'the sandbox',
+    async execute(input, { signal }) {
+      await sandbox.disconnect(input.sandboxId, { signal });
+      return { isolated: true };
+    },
+  });
+
   const test = defineTool({
     ...common,
     name: 'repository.test',
+    effect: 'prepares',
     description: 'Runs the tests of the repository.',
     input: z.object({ sandboxId, command }),
     output: commandResult,
@@ -168,6 +261,7 @@ export function repositoryTools(sandbox: SandboxAdapter) {
   const search = defineTool({
     ...common,
     name: 'repository.search',
+    effect: 'reads',
     description:
       'Finds lines that match an extended regular expression in the files of the repository.',
     input: z.object({ sandboxId, pattern: z.string().min(1).max(300) }),
@@ -190,13 +284,14 @@ export function repositoryTools(sandbox: SandboxAdapter) {
       if (exitCode === 1) return { matches: 'No matches.' };
       if (exitCode !== 0 && exitCode !== 141)
         throw new ToolError('SEARCH_FAILED', output.slice(0, 400));
-      return { matches: output.slice(0, MAX_OUTPUT) };
+      return { matches: hideSecrets(output).slice(0, MAX_OUTPUT) };
     },
   });
 
   const read = defineTool({
     ...common,
     name: 'repository.read',
+    effect: 'reads',
     description: 'Reads up to 400 lines of a file.',
     input: z.object({
       sandboxId,
@@ -212,13 +307,14 @@ export function repositoryTools(sandbox: SandboxAdapter) {
     async execute(input, { signal }) {
       const lines = `sed -n '${input.from},${input.from + 399}p' -- ${quote(input.path)}`;
       const text = await must(input.sandboxId, inRepo(lines), signal);
-      return { text: text.slice(0, MAX_OUTPUT) };
+      return { text: hideSecrets(text).slice(0, MAX_OUTPUT) };
     },
   });
 
   const edit = defineTool({
     ...common,
     name: 'repository.edit',
+    effect: 'prepares',
     description:
       'Replaces one passage of a file. "find" must be copied exactly and occur once in the file.',
     input: z.object({
@@ -235,6 +331,7 @@ export function repositoryTools(sandbox: SandboxAdapter) {
     maxPerMinute: 300,
     target: (input) => input.path,
     async execute(input, { signal }) {
+      refuseHidden(input.find + input.replace);
       const file = quote(input.path);
       const size = Number(await must(input.sandboxId, inRepo(`wc -c < ${file}`), signal));
       if (size > MAX_FILE) throw new ToolError('FILE_TOO_LARGE', 'The file is too large to edit');
@@ -256,6 +353,7 @@ export function repositoryTools(sandbox: SandboxAdapter) {
   const write = defineTool({
     ...common,
     name: 'repository.write',
+    effect: 'prepares',
     description: 'Creates a file, or replaces all of it. To change part of a file, use edit.',
     input: z.object({ sandboxId, path, content: z.string().max(MAX_FILE) }),
     output: z.object({ written: z.boolean() }),
@@ -265,6 +363,7 @@ export function repositoryTools(sandbox: SandboxAdapter) {
     maxPerMinute: 300,
     target: (input) => input.path,
     async execute(input, { signal }) {
+      refuseHidden(input.content);
       await sandbox.write(input.sandboxId, `repo/${input.path}`, input.content, { signal });
       return { written: true };
     },
@@ -273,6 +372,7 @@ export function repositoryTools(sandbox: SandboxAdapter) {
   const diff = defineTool({
     ...common,
     name: 'repository.diff',
+    effect: 'reads',
     description: 'Shows how the given files differ from the original.',
     input: z.object({ sandboxId, paths: z.array(path).max(200) }),
     output: z.object({ patch: z.string() }),
@@ -300,6 +400,7 @@ export function repositoryTools(sandbox: SandboxAdapter) {
   const verify = defineTool({
     ...common,
     name: 'repository.verify',
+    effect: 'prepares',
     description: 'Applies a patch to a fresh copy of the repository and runs its tests.',
     input: z.object({
       repository: repositoryUrl,
@@ -351,6 +452,7 @@ export function repositoryTools(sandbox: SandboxAdapter) {
   const close = defineTool({
     ...common,
     name: 'repository.close',
+    effect: 'reads',
     description: 'Removes the sandbox.',
     input: z.object({ sandboxId }),
     output: z.object({ closed: z.boolean() }),
@@ -365,7 +467,31 @@ export function repositoryTools(sandbox: SandboxAdapter) {
     },
   });
 
-  return { open, install, test, search, read, edit, write, diff, verify, close };
+  return {
+    open,
+    compare,
+    locate,
+    install,
+    isolate,
+    test,
+    search,
+    read,
+    edit,
+    write,
+    diff,
+    verify,
+    close,
+  };
+}
+
+/** The real value would be lost if the placeholder were written back. */
+function refuseHidden(text: string) {
+  if (text.includes(HIDDEN)) {
+    throw new ToolError(
+      'SECRET_HIDDEN',
+      'A secret was hidden from you here. Edit only the lines around it',
+    );
+  }
 }
 
 /** `git apply --include` takes patterns, and file names may hold their special characters. */

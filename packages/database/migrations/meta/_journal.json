@@ -36,6 +36,55 @@
       "when": 1798288510071,
       "tag": "0004_monthly_budget",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798333929477,
+      "tag": "0005_integrations",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798338828723,
+      "tag": "0006_kubernetes",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798345521973,
+      "tag": "0007_two_factor",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798345581973,
+      "tag": "0008_delete_workspace",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798370284896,
+      "tag": "0009_agent_settings",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798385280412,
+      "tag": "0010_agent_modes",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798386714570,
+      "tag": "0011_agent_handoffs",
+      "breakpoints": true
     }
   ]
 }

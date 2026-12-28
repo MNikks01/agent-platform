@@ -1,8 +1,10 @@
 import { AppError, roleHasPermission } from '@platform/contracts';
 import { schema, withContext, writeAudit, type Database } from '@platform/database';
-import { and, count, eq, inArray, sql } from 'drizzle-orm';
+import { and, count, eq, isNull, sql } from 'drizzle-orm';
 import type { Agent } from './agent.ts';
+import { findSettings } from './settings.ts';
 import { canonicalJson, sha256, storable } from './json.ts';
+import { insertExecution, type Caller } from './start.ts';
 import {
   currentRole,
   lockExecution,
@@ -11,13 +13,7 @@ import {
   type ExecutionRef,
 } from './store.ts';
 
-const { agentExecution, approval, executionEvent, workspace } = schema;
-
-interface Caller {
-  userId: string;
-  workspaceId: string;
-  requestId: string;
-}
+const { agentExecution, approval, workspace } = schema;
 
 /** What people do to runs. Each returns what must be queued; the caller queues it after commit. */
 
@@ -63,42 +59,26 @@ export async function createExecution(
       .where(
         and(
           eq(agentExecution.workspaceId, workspaceId),
-          inArray(agentExecution.status, ['QUEUED', 'RUNNING', 'WAITING_FOR_APPROVAL']),
+          isNull(agentExecution.finishedAt),
+          // Runs that agents ask for are limited per asking run.
+          isNull(agentExecution.parentExecutionId),
         ),
       );
     if (active!.total >= request.maxActivePerWorkspace) {
       throw new AppError('CONFLICT', 'Too many runs are active in this workspace');
     }
-    const { next, state } = agent.start(input);
-    const [execution] = await tx
-      .insert(agentExecution)
-      .values({
-        workspaceId,
-        initiatedBy: userId,
-        agentId: agent.id,
-        agentVersion: agent.version,
-        input,
-        currentStep: next,
-        state: storable(state),
-        lastSequence: 1,
-        idempotencyKey,
-        requestHash,
-      })
-      .returning();
-    await tx.insert(executionEvent).values({
-      executionId: execution!.id,
-      workspaceId,
-      sequence: 1,
-      type: 'execution.queued',
+    const settings = await findSettings(tx, workspaceId, agent.id);
+    if (settings?.enabled === false) {
+      throw new AppError('CONFLICT', `${agent.name} is turned off in this workspace`);
+    }
+    const execution = await insertExecution(tx, caller, {
+      agent,
+      input,
+      settings,
+      requestHash,
+      idempotencyKey,
     });
-    await writeAudit(tx, {
-      ...caller,
-      actorUserId: userId,
-      action: 'execution.started',
-      target: ['execution', execution!.id],
-      metadata: { agent: agent.id, version: agent.version },
-    });
-    return { execution: execution!, created: true };
+    return { execution, created: true };
   });
 }
 

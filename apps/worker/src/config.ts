@@ -1,4 +1,5 @@
 import { parseEnv } from '@platform/contracts';
+import { integrationSettings } from '@platform/integrations';
 import { z } from 'zod';
 
 const optionalKey = z
@@ -16,6 +17,9 @@ const schema = z.object({
   REDIS_URL: z.url({ protocol: /^rediss?$/ }),
   SMTP_URL: z.url({ protocol: /^smtps?$/ }),
   MAIL_FROM: z.string().min(3),
+  ...integrationSettings,
+  /** Which build this is, recorded with each run. The deployment sets it. */
+  RELEASE: z.string().min(1).max(100).default('development'),
   /** Runs this process works on at once. */
   WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(100).default(5),
   /** How long a dead worker keeps its runs before another takes them. */
@@ -23,6 +27,7 @@ const schema = z.object({
   /** Without a provider's key, runs that ask for its models fail with MODEL_UNAVAILABLE. */
   ANTHROPIC_API_KEY: optionalKey,
   OPENAI_API_KEY: optionalKey,
+  OPENROUTER_API_KEY: optionalKey,
   /** Without it, Deep Research stops at its first search with NOT_CONFIGURED. */
   TAVILY_API_KEY: optionalKey,
   /** Without it, Software Engineering stops at its first step with NOT_CONFIGURED. */

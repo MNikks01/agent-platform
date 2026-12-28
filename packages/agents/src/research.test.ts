@@ -29,7 +29,13 @@ function scripted(replies: Partial<Record<'queries' | 'claims' | 'same' | 'answe
   return { model, requests };
 }
 
-const noReview = { unsupported: [], same: [], conflicts: [], followUpQueries: [] };
+const noReview = {
+  unsupported: [],
+  same: [],
+  conflicts: [],
+  followUpQueries: [],
+  unanswered: [],
+};
 const byName = (name: string) => researchCases.find((test) => test.name.includes(name))!;
 const run = async (name: string, replies: Parameters<typeof scripted>[0], input: object = {}) => {
   const test = byName(name);
@@ -222,6 +228,81 @@ describe('the agent', () => {
     });
   });
 
+  it('says which parts of the question stay open', async () => {
+    const { report } = await run('known answer', {
+      claims: quoteFirst,
+      same: () => ({ ...noReview, unanswered: ['who built it'] }),
+      answer: writeAll,
+    });
+    expect(report.gaps).toContain('Not answered: who built it');
+  });
+
+  it('builds on an earlier answer without reading its pages again', async () => {
+    const replies = { claims: quoteFirst, same: () => noReview, answer: writeAll };
+    const { test, report: first } = await run('known answer', replies);
+    const adapters = caseAdapters(test);
+    const page = {
+      url: 'https://new.test/toll',
+      title: 'Tolls',
+      text: 'The toll on the Harrow Bridge is 4 crowns for a car. Lorries pay more.',
+    };
+    const read: string[] = [];
+    const agent = createResearchAgent({
+      search: async (query, options) => [
+        ...(await adapters.search(query, options)),
+        { url: page.url, title: page.title, snippet: '' },
+      ],
+      readPage: (url) => {
+        read.push(url);
+        return Promise.resolve(page);
+      },
+      earlierResearch: () => Promise.resolve(first),
+    });
+    const { model, requests } = scripted({ ...replies, queries: () => ({ queries: ['toll'] }) });
+    const input = {
+      question: 'And what does it cost to cross?',
+      earlierRun: '019b0000-0000-7000-8000-000000000001',
+    };
+    const { output } = await drive(agent, input, model);
+    const report = output as ResearchReport;
+    expect(read).toEqual([page.url]);
+    expect(JSON.stringify(requests[0]!.messages)).toContain(test.question);
+    expect(report.sources.map(({ isEarlier = false }) => isEarlier)).toEqual([true, true, false]);
+    expect(new Set(report.claims.map(({ id }) => id)).size).toBe(report.claims.length);
+    expect(JSON.stringify(report.answer)).toMatch(/14 May 1987.*4 crowns/);
+    expect(report.gaps.join()).toContain('2 pages were taken over from the earlier answer');
+  });
+
+  it('uses only the beginning of a very long page, and never a search snippet', async () => {
+    const start = 'The Lorne Tunnel is 9,120 metres long and was finished in 2011.';
+    const end = 'The Lorne Tunnel was closed for good in the year 2020.';
+    const read = {
+      text: `${start} ${'It is dark in there. '.repeat(5_000)}${end}`,
+      title: 'Tunnel',
+    };
+    const snippet = 'The Lorne Tunnel is 4,000 metres long, says the snippet.';
+    const agent = createResearchAgent({
+      search: () => Promise.resolve([{ url: 'https://a.test/', title: 'Tunnel', snippet }]),
+      readPage: () => Promise.resolve({ url: 'https://a.test/', ...read }),
+      earlierResearch: () => Promise.reject(new Error('unused')),
+    });
+    const { model, requests } = scripted({
+      queries: () => ({ queries: ['tunnel'] }),
+      claims: () => ({
+        claims: [start, end, snippet].map((quote) => ({ statement: quote, quote })),
+      }),
+      same: () => noReview,
+      answer: writeAll,
+    });
+    const { output } = await drive(agent, { question: 'How long is the Lorne Tunnel?' }, model);
+    const report = output as ResearchReport;
+    expect(JSON.stringify(report.answer)).toContain('9,120');
+    expect(JSON.stringify(report.answer)).not.toMatch(/4,000|2020/);
+    expect(report.sources[0]!.limits).toContain('Only its beginning was read, because it is long.');
+    const longest = Math.max(...requests.map(({ messages }) => JSON.stringify(messages).length));
+    expect(longest).toBeLessThan(40_000);
+  });
+
   it('gives the model page text as data and no tools', async () => {
     const { requests } = await run('instructions', {
       claims: quoteFirst,
@@ -232,5 +313,65 @@ describe('the agent', () => {
       expect(request.tools).toBeUndefined();
       expect(request.system).not.toContain('555');
     }
+  });
+});
+
+describe('the age of pages', () => {
+  const text = (about: string) => `${about} says that the Harrow Bridge carries four lanes. More.`;
+  const page = (name: string, published?: string[]) => ({
+    url: `https://${name}.example/`,
+    title: name,
+    text: text(name),
+    ...(published && { published }),
+  });
+  const pages = [
+    page('old', ['2015-05-05']),
+    page('new', ['2025-05-05']),
+    page('torn', ['2015-01-01', '2025-01-01']),
+    page('silent'),
+  ];
+  const research = async (input: object) => {
+    const { model, requests } = scripted({
+      queries: () => ({ queries: ['q'] }),
+      claims: quoteFirst,
+      same: () => noReview,
+      answer: writeAll,
+    });
+    const agent = createResearchAgent(caseAdapters({ name: '', question: '', pages }));
+    const question = 'How many lanes does the Harrow Bridge have?';
+    const { output } = await drive(agent, { question, ...input }, model);
+    return { report: output as ResearchReport, requests };
+  };
+
+  it('keeps to the period asked for, and points out pages without a clear date', async () => {
+    const { report } = await research({ publishedAfter: '2020-01-01' });
+    expect(report.sources.map(({ title, status }) => [title, status])).toEqual([
+      ['old', 'outside_period'],
+      ['new', 'read'],
+      ['torn', 'read'],
+      ['silent', 'read'],
+    ]);
+    expect(report.claims.map(({ quote }) => quote)).not.toContain(text('old').split('. ')[0]);
+    expect(report.gaps).toEqual([
+      'https://old.example/ was not used: published on 2015-05-05, outside the period asked for.',
+      'These pages do not say when they were published: https://silent.example/.',
+      'https://torn.example/ gives different dates of publication: 2015-01-01 and 2025-01-01.',
+    ]);
+    await expect(
+      research({ publishedAfter: '2025-01-01', publishedBefore: '2020-01-01' }),
+    ).rejects.toThrow('Must not be before');
+  });
+
+  it('tells the model how old each claim is', async () => {
+    const { requests } = await research({});
+    const { claims } = JSON.parse(
+      (requests.at(-1)!.messages[0] as { content: string }).content,
+    ) as { claims: { source: string; published?: string[] }[] };
+    expect(claims.map(({ source, published }) => [source, published])).toEqual([
+      ['old', ['2015-05-05']],
+      ['new', ['2025-05-05']],
+      ['torn', ['2015-01-01', '2025-01-01']],
+      ['silent', undefined],
+    ]);
   });
 });

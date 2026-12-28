@@ -26,10 +26,15 @@ export function createDatabase(options: {
   const db = drizzle(pool, { schema });
   // The library's own version never returns the connection when BEGIN fails, so each lost connection
   // could cost the pool one place for good.
+  // One wrapper for each connection: making one reads the whole schema, which took a seventh of the
+  // API's processor time when every transaction did it.
+  const wrappers = new WeakMap<pg.PoolClient, Database>();
   db.transaction = async (work, config) => {
     const client = await pool.connect();
     try {
-      return await drizzle(client, { schema }).transaction(work, config);
+      let own = wrappers.get(client);
+      if (!own) wrappers.set(client, (own = drizzle(client, { schema })));
+      return await own.transaction(work, config);
     } finally {
       client.release();
     }

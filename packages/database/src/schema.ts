@@ -2,15 +2,19 @@ import {
   APPROVAL_STATUSES,
   EVENT_TYPES,
   EXECUTION_STATUSES,
+  INTEGRATION_KINDS,
+  MODES,
   RISK_LEVELS,
   ROLES,
   TOOL_STATUSES,
+  type IntegrationCredential,
   type Permission,
 } from '@platform/contracts';
 import { sql, type SQL } from 'drizzle-orm';
 import {
   bigint,
   boolean,
+  doublePrecision,
   index,
   integer,
   jsonb,
@@ -23,6 +27,7 @@ import {
   timestamp,
   uniqueIndex,
   uuid,
+  type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
 
 /** The login role the application uses. It owns nothing and cannot bypass row-level security. */
@@ -49,6 +54,7 @@ export const user = pgTable('user', {
   email: text('email').notNull().unique(),
   emailVerified: boolean('email_verified').notNull().default(false),
   image: text('image'),
+  twoFactorEnabled: boolean('two_factor_enabled').notNull().default(false),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });
@@ -108,6 +114,23 @@ export const verification = pgTable(
   (t) => [index('verification_identifier_idx').on(t.identifier)],
 );
 
+/** The secret and the recovery codes are encrypted by Better Auth. */
+export const twoFactor = pgTable(
+  'two_factor',
+  {
+    id: id(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    secret: text('secret').notNull(),
+    backupCodes: text('backup_codes').notNull(),
+    verified: boolean('verified').notNull().default(false),
+    failedVerificationCount: integer('failed_verification_count').notNull().default(0),
+    lockedUntil: time('locked_until'),
+  },
+  (t) => [uniqueIndex('two_factor_user_id_uq').on(t.userId)],
+);
+
 // ---- Tenancy. Every table below carries row-level security keyed on the transaction's context,
 // which `withContext` sets. Without a context the settings are null and no row matches.
 
@@ -136,6 +159,8 @@ export const workspace = pgTable(
     allowSelfApproval: boolean('allow_self_approval').notNull().default(true),
     /** Whole US dollars of estimated model cost per calendar month, UTC. */
     monthlyBudgetUsd: integer('monthly_budget_usd').notNull().default(50),
+    /** The month (UTC) whose budget owners were warned about, such as 2026-12. */
+    budgetWarnedFor: text('budget_warned_for'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -235,6 +260,7 @@ export const executionStatus = pgEnum('execution_status', EXECUTION_STATUSES);
 export const toolStatus = pgEnum('tool_status', TOOL_STATUSES);
 export const approvalStatus = pgEnum('approval_status', APPROVAL_STATUSES);
 export const riskLevel = pgEnum('risk_level', RISK_LEVELS);
+export const agentMode = pgEnum('agent_mode', MODES);
 
 export interface Failure {
   code: string;
@@ -251,6 +277,18 @@ export const agentExecution = pgTable(
       .references(() => user.id),
     agentId: text('agent_id').notNull(),
     agentVersion: text('agent_version').notNull(),
+    /** The version of the workspace's settings it runs under. 0 if nothing was set. */
+    settingsVersion: integer('settings_version').notNull().default(0),
+    /** Set when an agent asked for this run. The next five columns belong to that. */
+    parentExecutionId: uuid('parent_execution_id').references((): AnyPgColumn => agentExecution.id),
+    /** The call that asked. Unique, so that a repeated call finds its run instead of a second one. */
+    handoffCallId: uuid('handoff_call_id').unique(),
+    handoffDeadline: time('handoff_deadline'),
+    /** What was left of the asking run's own limits, and its mode. `maxTokens` also falls in the asking
+     * run by what others used for it. */
+    maxTokens: integer('max_tokens'),
+    maxCostUsd: doublePrecision('max_cost_usd'),
+    maxMode: agentMode('max_mode'),
     status: executionStatus('status').notNull().default('QUEUED'),
     input: jsonb('input').$type<unknown>().notNull(),
     currentStep: text('current_step').notNull(),
@@ -282,6 +320,13 @@ export const agentExecution = pgTable(
     index('agent_execution_active_idx')
       .on(t.status)
       .where(sql`status in ('QUEUED', 'RUNNING', 'WAITING_FOR_APPROVAL')`),
+    index('agent_execution_parent_idx')
+      .on(t.parentExecutionId)
+      .where(sql`parent_execution_id is not null`),
+    // A run has one helper at a time, so what is left of its limits is never given out twice.
+    uniqueIndex('agent_execution_open_child_uq')
+      .on(t.parentExecutionId)
+      .where(sql`parent_execution_id is not null and finished_at is null`),
     uniqueIndex('agent_execution_idempotency_uq').on(
       t.workspaceId,
       t.initiatedBy,
@@ -398,6 +443,54 @@ export const usageRecord = pgTable(
     index('usage_record_execution_idx').on(t.executionId),
     policy('usage_select', 'select', inWorkspace(sql`workspace_id`)),
     policy('usage_insert', 'insert', inWorkspace(sql`workspace_id`)),
+  ],
+);
+
+/** One row for each change, never updated, so a run can always say what applied to it. */
+export const agentSettings = pgTable(
+  'agent_settings',
+  {
+    workspaceId: workspaceId(),
+    agentId: text('agent_id').notNull(),
+    version: integer('version').notNull(),
+    enabled: boolean('enabled').notNull(),
+    /** Null in settings from before there were modes: the agent's own default applies. */
+    mode: agentMode('mode'),
+    model: text('model'),
+    maxTokens: integer('max_tokens'),
+    maxMinutes: integer('max_minutes'),
+    maxCostUsd: doublePrecision('max_cost_usd'),
+    changedBy: uuid('changed_by')
+      .notNull()
+      .references(() => user.id),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.workspaceId, t.agentId, t.version] }),
+    policy('agent_settings_select', 'select', inWorkspace(sql`workspace_id`)),
+    policy('agent_settings_insert', 'insert', inWorkspace(sql`workspace_id`)),
+  ],
+);
+
+// ---- Connections to a workspace's own systems.
+
+export const integrationKind = pgEnum('integration_kind', INTEGRATION_KINDS);
+
+export const integration = pgTable(
+  'integration',
+  {
+    workspaceId: workspaceId(),
+    kind: integrationKind('kind').notNull(),
+    url: text('url').notNull(),
+    credentialType: text('credential_type').$type<IntegrationCredential['type']>().notNull(),
+    /** Encrypted, and bound to this workspace, kind and address. */
+    sealedCredential: text('sealed_credential').notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.workspaceId, t.kind] }),
+    policy('integration_all', 'all', inWorkspace(sql`workspace_id`)),
   ],
 );
 

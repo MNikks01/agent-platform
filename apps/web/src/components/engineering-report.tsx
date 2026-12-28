@@ -1,12 +1,26 @@
 'use client';
 import type { EngineeringReport as Report } from '@platform/contracts';
 import { useState } from 'react';
-import { Button, Json } from './ui.tsx';
+import { saveFile } from '../lib/save-file.ts';
+import { Bullets, Button, Json } from './ui.tsx';
 
 const OUTCOME: Record<Report['outcome'], string> = {
   verified: 'The patch applies to a fresh copy and the tests pass.',
   tests_failed: 'The patch does not work yet: the tests did not pass in a fresh copy.',
   no_change: 'Nothing was changed.',
+};
+
+const PROOF = {
+  fix: {
+    shown: 'The tests fail without the fix and pass with it.',
+    notShown:
+      'No test fails without this change, so the tests do not prove that it fixes the problem.',
+  },
+  change: {
+    shown: 'Its tests fail without the change and pass with it.',
+    notShown:
+      'The tests also pass without this change. They show that what they cover still works, not that anything new does.',
+  },
 };
 
 export function EngineeringReport({ report }: { report: Report }) {
@@ -18,15 +32,10 @@ export function EngineeringReport({ report }: { report: Report }) {
         <p className={`text-lg font-semibold ${outcome === 'tests_failed' ? 'text-bad' : ''}`}>
           {OUTCOME[outcome]}
         </p>
-        {works && (
-          <p>
-            {reproduced
-              ? 'The tests fail without the fix and pass with it.'
-              : 'No test fails without this change, so the tests do not prove that it fixes the problem.'}
-          </p>
-        )}
+        {works && <p>{PROOF[report.kind ?? 'fix'][reproduced ? 'shown' : 'notShown']}</p>}
         <p className="whitespace-pre-line">{report.summary}</p>
       </div>
+      <Bullets title="Look at this before you use the patch" items={report.warnings ?? []} />
       {concerns.length > 0 && (
         <section className="max-w-prose">
           <h3 className="mb-3">Worth checking</h3>
@@ -78,14 +87,7 @@ const lineClass = (line: string) =>
 
 function Patch({ patch }: { patch: string }) {
   const [copied, setCopied] = useState<boolean>();
-  const download = () => {
-    const url = URL.createObjectURL(new Blob([patch], { type: 'text/x-patch' }));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'change.patch';
-    link.click();
-    URL.revokeObjectURL(url);
-  };
+  const download = () => saveFile('change.patch', patch, 'text/x-patch');
   return (
     <section>
       <div className="mb-3 flex flex-wrap items-center gap-3">
