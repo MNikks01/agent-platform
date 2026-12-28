@@ -71,6 +71,7 @@ const worker = startWorker({
   concurrency: config.WORKER_CONCURRENCY,
   leaseMs: config.WORKER_LEASE_MS,
   release: config.RELEASE,
+  connections: { box, isInternal: systems.isInternal },
   ...(config.AUDIT_SIGNING_KEY && {
     audit: {
       key: config.AUDIT_SIGNING_KEY,

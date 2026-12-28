@@ -63,6 +63,20 @@ it('checks a connection with the stored secret', async () => {
     data: { ok: false, problem: expect.stringContaining('sign-in') as string },
   });
   expect((await owner.call('POST', `${path}/loki/check`)).statusCode).toBe(404);
+  // Everyone who may see the connections sees since when they work or fail.
+  const viewer = await t.addMember(owner, workspaceId, 'VIEWER');
+  const listed = await viewer.call('GET', path);
+  expect(listed.json()).toMatchObject({
+    data: [
+      {
+        kind: 'prometheus',
+        states: [
+          { ok: false, problem: expect.stringContaining('sign-in') as string },
+          { ok: true, problem: null },
+        ],
+      },
+    ],
+  });
 });
 
 it('does not call internal addresses unless the operator allowed them', async () => {

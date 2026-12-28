@@ -110,5 +110,6 @@ export function useIntegrations() {
     queryKey: ['integrations', id],
     queryFn: () => api<{ data: Integration[] }>('GET', `/workspaces/${id}/integrations`),
     select: ({ data }) => data,
+    refetchInterval: 60_000,
   });
 }

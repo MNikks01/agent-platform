@@ -13,11 +13,13 @@ import {
   queueOf,
   type ExecutionJob,
 } from '@platform/messaging';
+import type { CheckOptions } from '@platform/integrations';
 import type { Logger } from '@platform/observability';
 import { Worker } from 'bullmq';
 import { Redis } from 'ioredis';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Mailer } from './mailer.ts';
+import { checkConnections } from './connections.ts';
 import { completeAuditSeals, sealAuditLogs, type AuditProtection } from './audit.ts';
 import { purgeExpired, purgeExpiredRuns, sendDueEmails } from './maintenance.ts';
 
@@ -37,11 +39,13 @@ export interface WorkerOptions {
   release: string;
   /** Without it, seals of the audit log stay unsigned. */
   audit?: AuditProtection;
+  /** Without it, connections to customers' systems are checked only by hand. */
+  connections?: Omit<CheckOptions, 'stop'>;
 }
 
 /**
  * Runs queued executions of the chosen agents. Every worker also recovers lost runs of all agents,
- * sends mail, seals audit logs and removes expired rows.
+ * sends mail, seals audit logs, checks connections and removes expired rows.
  */
 export function startWorker(options: WorkerOptions) {
   const { db, agents, runs, model, mailer, log, leaseMs, release } = options;
@@ -99,6 +103,10 @@ export function startWorker(options: WorkerOptions) {
     every('seal', 10_000, async () => {
       await sealAuditLogs(db, log);
       if (options.audit) await completeAuditSeals(db, options.audit, log);
+    }),
+    every('connections', 30_000, async () => {
+      if (!options.connections) return;
+      await checkConnections(db, { ...options.connections, stop: shutdown.signal }, log);
     }),
     every('purge', 60 * 60_000, async () => {
       await purgeExpired(db);

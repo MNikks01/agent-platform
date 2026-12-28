@@ -2,10 +2,13 @@ import { diagnosticAgent } from '@platform/agents/diagnostic';
 import { createDatabase, queueEmail, schema, withContext, writeAudit } from '@platform/database';
 import { createSecretBox, loadConnections, saveConnection } from '@platform/integrations';
 import { desc, eq, isNull, sql } from 'drizzle-orm';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import pg from 'pg';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { resealConnections } from '../../../packages/integrations/src/reseal.ts';
 import { sealAuditLogs } from '../src/audit.ts';
+import { checkConnections } from '../src/connections.ts';
 import { purgeExpired, purgeExpiredRuns, sendDueEmails } from '../src/maintenance.ts';
 import { startRuntime, type Runtime } from './harness.ts';
 
@@ -219,4 +222,90 @@ it('encrypts all connections with a new key, so that the old one can go', async 
     loadConnections(tx, createSecretBox(key('b')), workspaceId),
   );
   expect(opened).toMatchObject({ prometheus: { credential }, loki: { credential } });
+});
+
+it('keeps since when each connection works or fails, and drops answers about old details', async () => {
+  let status = 200;
+  let calls = 0;
+  let meanwhile = () => Promise.resolve();
+  const server = createServer((_request, response) => {
+    calls += 1;
+    void meanwhile().then(() =>
+      response.writeHead(status).end('{"status":"success","data":["job"]}'),
+    );
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const box = createSecretBox(Buffer.alloc(32, 7).toString('base64'));
+  const { integration, integrationState } = schema;
+  const tenant = <T>(work: Parameters<typeof withContext<T>>[2]) =>
+    withContext(r.db, r.owner, work);
+  const save = () =>
+    tenant(async (tx) => {
+      await saveConnection(tx, box, r.owner.workspaceId, 'loki', {
+        url,
+        credential: { type: 'none' },
+      });
+    });
+  const states = () =>
+    tenant((tx) => tx.select().from(integrationState).orderBy(desc(integrationState.id)));
+  const log = { error: vi.fn() };
+  const options = { box, isInternal: () => true, stop: running };
+  const round = async () => {
+    await tenant((tx) => tx.update(integration).set({ nextCheckAt: new Date(0) }));
+    // Two workers at once ask only one question.
+    await Promise.all([1, 2].map(() => checkConnections(r.db, options, log)));
+  };
+  try {
+    await tenant((tx) => tx.delete(integration));
+    await save();
+    await round();
+    expect(calls).toBe(1);
+    expect(await states()).toMatchObject([{ kind: 'loki', ok: true, problem: null }]);
+    // Not its turn yet.
+    await checkConnections(r.db, options, log);
+    expect(calls).toBe(1);
+
+    const [first] = await states();
+    await round();
+    const [longer, ...none] = await states();
+    expect(none).toEqual([]);
+    expect(longer!.since).toEqual(first!.since);
+    expect(longer!.checkedAt.getTime()).toBeGreaterThan(first!.checkedAt.getTime());
+
+    status = 401;
+    await round();
+    await round();
+    expect(await states()).toMatchObject([
+      { ok: false, problem: 'Loki rejected the sign-in details' },
+      { ok: true, problem: null },
+    ]);
+
+    // Saved again while the old details are being checked.
+    status = 200;
+    meanwhile = save;
+    await round();
+    expect(await states()).toHaveLength(2);
+    meanwhile = () => Promise.resolve();
+
+    // A worker that stops says nothing about the system.
+    const stopping = new AbortController();
+    meanwhile = async () => stopping.abort();
+    await tenant((tx) => tx.update(integration).set({ nextCheckAt: new Date(0) }));
+    await checkConnections(r.db, { ...options, stop: stopping.signal }, log);
+    expect(await states()).toHaveLength(2);
+    expect(log.error).not.toHaveBeenCalled();
+
+    // A credential that no key opens is an error of ours, not a state of the system.
+    meanwhile = () => Promise.resolve();
+    await tenant((tx) => tx.update(integration).set({ sealedCredential: 'broken' }));
+    await round();
+    expect(log.error).toHaveBeenCalledOnce();
+    expect(await states()).toHaveLength(2);
+
+    await tenant((tx) => tx.delete(integration));
+    expect(await states()).toEqual([]);
+  } finally {
+    server.close();
+  }
 });

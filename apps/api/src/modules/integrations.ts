@@ -1,4 +1,3 @@
-import { ToolError } from '@platform/agent-runtime';
 import {
   AppError,
   dataOf,
@@ -8,30 +7,47 @@ import {
   integrationParams,
   workspaceParams,
 } from '@platform/contracts';
-import { schema, withContext, type Database } from '@platform/database';
+import { schema, withContext, type Database, type Transaction } from '@platform/database';
 import {
-  checkConnection,
+  checkAndRecord,
   createSecretBox,
-  loadConnections,
   parseNetworks,
   saveConnection,
 } from '@platform/integrations';
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq } from 'drizzle-orm';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { tenantOf } from '../common/access.ts';
 import type { Config } from '../config.ts';
 import { recordAudit } from './audit.ts';
 
-const { integration } = schema;
-const CHECK_TIMEOUT_MS = 15_000;
+const { integration, integrationState } = schema;
 
-const present = (row: typeof integration.$inferSelect) => ({
-  kind: row.kind,
-  url: row.url,
-  credentialType: row.credentialType,
-  updatedAt: row.updatedAt.toISOString(),
-});
+/** Periods shown of each connection. */
+const STATES = 10;
+
+async function present(tx: Transaction, row: typeof integration.$inferSelect) {
+  const states = await tx
+    .select()
+    .from(integrationState)
+    .where(
+      and(eq(integrationState.workspaceId, row.workspaceId), eq(integrationState.kind, row.kind)),
+    )
+    .orderBy(desc(integrationState.id))
+    .limit(STATES);
+  return {
+    kind: row.kind,
+    url: row.url,
+    credentialType: row.credentialType,
+    updatedAt: row.updatedAt.toISOString(),
+    states: states.map(({ ok, problem, since, checkedAt }) => ({
+      ok,
+      problem,
+      since: since.toISOString(),
+      checkedAt: checkedAt.toISOString(),
+    })),
+  };
+}
 
 /** Connections to a workspace's own systems. A stored secret can be replaced, never read back. */
 export const integrationRoutes =
@@ -51,10 +67,13 @@ export const integrationRoutes =
         },
       },
       async (request) => {
-        const rows = await withContext(db, tenantOf(request), (tx) =>
-          tx.select().from(integration).orderBy(asc(integration.kind)),
-        );
-        return { data: rows.map(present) };
+        const data = await withContext(db, tenantOf(request), async (tx) => {
+          const rows = await tx.select().from(integration).orderBy(asc(integration.kind));
+          const presented = [];
+          for (const row of rows) presented.push(await present(tx, row));
+          return presented;
+        });
+        return { data };
       },
     );
 
@@ -74,7 +93,7 @@ export const integrationRoutes =
         const tenant = tenantOf(request);
         const { workspaceId } = tenant;
         const { kind } = request.params;
-        const row = await withContext(db, tenant, async (tx) => {
+        const data = await withContext(db, tenant, async (tx) => {
           const saved = await saveConnection(tx, box, workspaceId, kind, request.body);
           await recordAudit(tx, request, {
             workspaceId,
@@ -82,9 +101,9 @@ export const integrationRoutes =
             target: ['integration', kind],
             metadata: { url: saved.url, credentialType: saved.credentialType },
           });
-          return saved;
+          return present(tx, saved);
         });
-        return { data: present(row) };
+        return { data };
       },
     );
 
@@ -105,22 +124,9 @@ export const integrationRoutes =
       },
       async (request) => {
         const tenant = tenantOf(request);
-        const { workspaceId } = tenant;
-        const { kind } = request.params;
-        const connections = await withContext(db, tenant, (tx) =>
-          loadConnections(tx, box, workspaceId),
-        );
-        const connection = connections[kind];
-        if (!connection) throw new AppError('NOT_FOUND', 'This system is not connected');
-        const signal = AbortSignal.timeout(CHECK_TIMEOUT_MS);
-        try {
-          await checkConnection({ kind, workspaceId, connection, isInternal, signal });
-          return { data: { ok: true, problem: null } };
-        } catch (error) {
-          if (error instanceof ToolError) return { data: { ok: false, problem: error.message } };
-          if (!signal.aborted) throw error;
-          return { data: { ok: false, problem: 'It did not answer in time' } };
-        }
+        const result = await checkAndRecord(db, tenant, request.params.kind, { box, isInternal });
+        if (!result) throw new AppError('NOT_FOUND', 'This system is not connected');
+        return { data: result };
       },
     );
 

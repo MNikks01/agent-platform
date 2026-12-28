@@ -16,6 +16,8 @@ const SYSTEMS: Record<IntegrationKind, { name: string; what: string; example: st
     example: 'https://203.0.113.10:6443',
   },
 };
+type State = Integration['states'][number];
+const inWords = ({ ok, problem }: State) => (ok ? 'Works' : `Does not work: ${problem}`);
 const SIGN_IN: Record<Integration['credentialType'], string> = {
   none: 'without sign-in',
   basic: 'with a user name and password',
@@ -52,6 +54,7 @@ function System({ kind, current }: { kind: IntegrationKind; current: Integration
   const [isRemoving, setRemoving] = useState(false);
   const check = useMutation({
     mutationFn: () => api<{ data: IntegrationCheck }>('POST', `${path}/${kind}/check`, {}),
+    onSuccess: () => refresh(),
   });
   const refresh = () => cache.invalidateQueries({ queryKey: ['integrations'] });
   const remove = useMutation({
@@ -73,6 +76,7 @@ function System({ kind, current }: { kind: IntegrationKind; current: Integration
       ) : (
         <p className="text-soft">Not connected, so {what} are not available.</p>
       )}
+      {current && <States of={current} />}
       <p role="status" className={result && !result.ok ? 'text-bad' : ''}>
         {check.isPending && 'Checking'}
         {result && (result.ok ? `${name} answered.` : `Check failed: ${result.problem}.`)}
@@ -124,6 +128,40 @@ function System({ kind, current }: { kind: IntegrationKind; current: Integration
         </Confirm>
       )}
     </section>
+  );
+}
+
+/** Since when a connection works or fails. A worker checks every few minutes. */
+function States({ of: { states, updatedAt } }: { of: Integration }) {
+  const [now, ...earlier] = states;
+  // A result from before the address or sign-in details changed says nothing about them.
+  if (!now || now.checkedAt < updatedAt) {
+    return <p className="text-soft">Not checked yet since it was saved.</p>;
+  }
+  return (
+    <>
+      <p className="break-words">
+        <span className={now.ok ? 'text-good' : 'text-bad'}>{inWords(now)}</span>
+        <span className="text-soft">
+          , since {when(now.since)}. Last checked {when(now.checkedAt)}.
+        </span>
+      </p>
+      {earlier.length > 0 && (
+        <details>
+          <summary className="min-h-10 cursor-pointer py-2">Earlier</summary>
+          <ul className="space-y-2">
+            {earlier.map((state) => (
+              <li key={state.since} className="break-words">
+                {inWords(state)}
+                <span className="text-soft">
+                  , {when(state.since)} to {when(state.checkedAt)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </>
   );
 }
 

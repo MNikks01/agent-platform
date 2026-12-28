@@ -75,6 +75,7 @@ const PARTS: Part[] = [
   part('invitation', schema.workspaceInvitation, ['id'], ['tokenHash']),
   part('agent_settings', schema.agentSettings, ['agentId', 'version']),
   part('integration', schema.integration, ['kind'], ['sealedCredential']),
+  part('integration_state', schema.integrationState, ['id']),
   part('run', schema.agentExecution, ['id'], ['state', 'leaseOwner', 'leaseExpiresAt']),
   part('run_event', schema.executionEvent, ['executionId', 'sequence']),
   part('tool_call', schema.toolExecution, ['id']),

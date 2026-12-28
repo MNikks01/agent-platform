@@ -142,6 +142,8 @@ test('settings save, and a forgotten password can be replaced', async ({ page })
     page.getByText(/Check failed: the address of Prometheus is not allowed/),
   ).toBeVisible();
   await expect(page.getByText('http://127.0.0.1:9090, with a token.')).toBeVisible();
+  await expect(page.getByText(/^Does not work: the address of Prometheus/)).toBeVisible();
+  await expect(page.getByText(/^, since .* Last checked /)).toBeVisible();
   await inspect(page, 'connected');
   await page.getByRole('button', { name: 'Remove Prometheus' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Remove Prometheus' }).click();
