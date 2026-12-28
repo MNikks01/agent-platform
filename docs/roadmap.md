@@ -107,6 +107,21 @@ and what exists is compared in [general requirements](verification/requirements.
 - [ ] 7h A runbook, a review from five perspectives and a verification report for each agent. Then the acceptance report.
 - [ ] 7i Waiting for the owner: a GitHub App (SE-13, SE-18, DO-11), an AWS account (SA-06, SA-14, DO-01, DO-02, DO-14), E2B (SE-A06).
 
+## Phase 8: Next evolution
+
+The owner's third document, of 28 December 2026: [next evolution](next-evolution.md). Where it stands is in the
+[gap analysis](verification/gap-analysis.md). Security and correct agents come before features.
+
+- [x] 8a Gap analysis from the source. The sandbox proves that it is cut off, approvals follow the present rules, the linter keeps effects inside tools, and a hostile repository attacks from within. _Tested in local containers; the same attacks wait for an E2B key._
+- [ ] 8b Audit log: signed seals, a copy in storage that cannot be overwritten, a verifier with rights of its own.
+- [ ] 8c Credentials move to a new key by themselves. A retention time for runs.
+- [ ] 8d Evaluations record the versions of prompt and cases. Then all five agents again with a real model, and what fails is fixed.
+- [ ] 8e Observability: workers, leases, model providers, cost of a successful task, connections, filters.
+- [ ] 8f Feedback on reports, and results compared between versions.
+- [ ] 8g Integrations: GitHub Actions and deployments, then CloudTrail and AWS costs. Waits for the owner's accounts.
+- [ ] 8h Architecture review as an agent; more test engineering in Software Engineering; costs in DevOps. Not before 8d.
+- [ ] 8i A supervisor on top of handoffs, one step at a time first.
+
 ## Risks
 
 | Risk                                                       | Response                                                                    |
