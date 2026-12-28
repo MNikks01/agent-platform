@@ -69,6 +69,7 @@ Full runs on 28 December with `nemotron-3.5-super-vl-120b-a12b`, free at NVIDIA:
 | Deep Research        | 6 of 6                                                      |
 | Software Engineering | 4 of 4, in local containers instead of E2B                  |
 | Architecture Review  | 4 of 4, in local containers instead of E2B                  |
+| Supervisor           | 5 of 5, with written reports in place of the other agents   |
 | Incident Response    | 3 of 6 at first; after corrections 6, 4, 6, 3, 5 and 6 of 6 |
 
 Incident Response solves every case, but not every time. Since its second try is told what was wrong, it passed 6 of 6 once. Its failures ended in "no clear cause", never in a
@@ -135,7 +136,7 @@ The owner's third document, of 28 December 2026: [next evolution](next-evolution
 - [x] 8h Architecture review as an agent ([ADR 14](adr/0014-agents-beyond-the-five.md)): code counts how files depend on each other, the model judges, and every finding quotes a file. _Tested in local containers and in the browser. 4 of 4 cases with a free real model; the real sandbox service is still open._
 - [ ] 8h2 More test engineering in Software Engineering: files that no test reaches, tests that pass only sometimes.
 - [ ] 8h3 Costs in DevOps. Waits for an AWS account.
-- [ ] 8i A supervisor on top of handoffs, one step at a time first.
+- [x] 8i A supervisor on top of handoffs ([ADR 15](adr/0015-supervisor-on-handoffs.md)): up to three agents, one after the other, then one report that quotes theirs and shows where they disagree. _Tested on the real runtime and in the browser. 5 of 5 cases with a free real model, which had written reports in place of the other agents._
 
 ## Risks
 
