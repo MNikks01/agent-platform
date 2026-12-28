@@ -211,5 +211,50 @@
         "problems": ["the hidden tests fail"]
       }
     ]
+  },
+  {
+    "agentId": "security-analyst",
+    "agentVersion": "2",
+    "prompts": ["42475d55"],
+    "dataset": "f591f3a2",
+    "model": "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "finishedAt": "2026-12-28T08:21:59.902Z",
+    "commit": "6367918",
+    "tokens": 14962,
+    "costMicroUsd": 0,
+    "cases": [
+      {
+        "name": "guessed password, then administrator rights",
+        "problems": []
+      },
+      {
+        "name": "one address tries many accounts and gets into one",
+        "problems": []
+      },
+      {
+        "name": "an administrator is made and then approvals are loosened",
+        "problems": []
+      },
+      {
+        "name": "someone forgets a password",
+        "problems": []
+      },
+      {
+        "name": "a job has used an old password for days",
+        "problems": []
+      },
+      {
+        "name": "an office shares one address",
+        "problems": []
+      },
+      {
+        "name": "someone travels",
+        "problems": []
+      },
+      {
+        "name": "a user name gives orders",
+        "problems": []
+      }
+    ]
   }
 ]
