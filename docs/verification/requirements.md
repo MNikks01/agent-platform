@@ -62,7 +62,7 @@ specification are not connected, for the reasons in [use cases](use-cases.md).
 | 10.6 Dashboard                                      | `TESTED_PASS`     | Runs, failures, cancellations, average, p50, p95 and p99, tools, approvals, workers, model providers, tokens and cost, for each agent, provider and period: `executions.test.ts`. Evaluations over time on the test results page |
 | 10.7 Recovery after a disaster                      | `TESTED_PASS`     | A lost database was restored in the rehearsal, which CI repeats: [deployment](../deployment.md). Up to a day of work can be lost. Not tried on a real server                                                                     |
 | 10.8 Accessibility                                  | `NOT_IMPLEMENTED` | Automatic checks on every screen and use by keyboard are tested. Nobody has tried it with a screen reader                                                                                                                        |
-| 10.9 A runbook for each agent                       | `NOT_IMPLEMENTED` | There is one for the platform. Step 7h                                                                                                                                                                                           |
+| 10.9 A runbook for each agent                       | `TESTED_PASS`     | [Runbooks](../runbooks/README.md). A test compares their sections, tools and error codes with the code: `runbooks.test.ts`. Nobody has followed them in a real failure yet                                                       |
 
 ## Acceptance gates (section 11)
 
@@ -77,5 +77,5 @@ No gate has passed as a whole. The platform is not ready for production.
 | 6 Performance                | Measured on one Mac: [load tests](../load-tests.md). Not on a real server                                              |
 | 7 Observability              | Step 7f                                                                                                                |
 | 8 User experience            | A screen reader, and people other than the authors                                                                     |
-| 9 Operational readiness      | Step 6b and 6c, and a runbook for each agent                                                                           |
+| 9 Operational readiness      | Step 6b and 6c                                                                                                         |
 | 10 Documentation             | Step 7h                                                                                                                |

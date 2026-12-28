@@ -104,7 +104,8 @@ and what exists is compared in [general requirements](verification/requirements.
 - [x] 7o An owner exports a workspace as one file, without credentials.
 - [x] 7f Feedback on reports, and results of evaluations over time. See 8f.
 - [x] 7g A retention time for runs. See 8c.
-- [ ] 7h A runbook, a review from five perspectives and a verification report for each agent. Then the acceptance report.
+- [x] 7h A [runbook](runbooks/README.md) for each agent. _A test compares their tools and error codes with the code._
+- [ ] 7h2 A review from five perspectives and a verification report for each agent. Then the acceptance report. Needs the results of 8d.
 - [ ] 7i Waiting for the owner: a GitHub App (SE-13, SE-18, DO-11), an AWS account (SA-06, SA-14, DO-01, DO-02, DO-14), E2B (SE-A06).
 
 ## Phase 8: Next evolution
