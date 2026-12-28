@@ -1,8 +1,8 @@
 # Runbooks
 
 One for each agent: [Deep Research](deep-research.md), [Software Engineering](software-engineering.md),
-[Incident Response](incident-response.md), [Security Analyst](security-analyst.md), [DevOps](devops.md) and
-[Architecture Review](architecture-review.md).
+[Incident Response](incident-response.md), [Security Analyst](security-analyst.md), [DevOps](devops.md),
+[Architecture Review](architecture-review.md) and [Supervisor](supervisor.md).
 This page holds what is the same for all of them. The server itself is covered in
 [deployment](../deployment.md). A test keeps the tools and error codes here in step with the code.
 

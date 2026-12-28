@@ -71,8 +71,8 @@ into `development` that leaves the files exactly as its pull request had them, w
 stage 1. When you add a folder at the top of the repository, everything runs for it until you add a rule.
 
 Run most of it locally with `pnpm check`. Agent quality is measured apart, because it calls real models:
-`pnpm eval:research`, `eval:engineering`, `eval:incident`, `eval:security`, `eval:devops` and
-`eval:architecture`. Run the one whose agent,
+`pnpm eval:research`, `eval:engineering`, `eval:incident`, `eval:security`, `eval:devops`,
+`eval:architecture` and `eval:supervisor`. Run the one whose agent,
 prompts or cases you changed. Each result keeps the model, the agent's version, the commit and fingerprints of the
 prompts and of the cases. **Never change what a case expects only to make it pass.** A changed case shows as another
 version, and the test results page then says that the comparison needs care.
