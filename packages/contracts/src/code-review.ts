@@ -25,5 +25,7 @@ export const codeReview = z.object({
   opened: z.array(z.string()),
   files: z.number(),
   gaps: z.array(z.string()),
+  /** What is publicly known about the packages it names. Absent for a review of a change. */
+  dependencies: z.array(z.string()).optional(),
 });
 export type CodeReview = z.output<typeof codeReview>;

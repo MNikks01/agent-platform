@@ -287,7 +287,12 @@ export function scoreIncident(test: IncidentCase, report: IncidentReport): strin
   const problem = test.check?.(report);
   const blamed = causes.filter(({ strength }) => strength === 'strong');
   return [
-    ...(test.outcome.includes(outcome) ? [] : [`the outcome is ${outcome}`]),
+    ...(test.outcome.includes(outcome)
+      ? []
+      : [
+          `the outcome is ${outcome}`,
+          ...causes.map(({ statement, doubts }) => `  "${statement}": ${doubts.join(' ')}`),
+        ]),
     ...(test.cause && !test.cause.test(causes[0]?.statement ?? '')
       ? [`the first cause is not ${String(test.cause)}`]
       : []),

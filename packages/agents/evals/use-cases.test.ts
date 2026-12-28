@@ -16,14 +16,16 @@ it('has every scenario of the specification once', () => {
   expect(ids).toEqual(wanted.map(([, id]) => id));
 });
 
-it('names only tests that exist, and at least one for whatever is called tested', () => {
+it('names only tests that exist, and a test or evaluation for whatever is called tested', () => {
   for (const { id, status, evidence } of rows) {
     const tests = [...evidence.matchAll(/\]\(\.\.\/\.\.\/([^)]+)\): “([^”]+)”/g)];
     for (const [, path = '', title = ''] of tests) {
       expect(read(path).includes(title), `${id}: ${path} has “${title}”`).toBe(true);
     }
     const isTested = status === 'TESTED_PASS';
-    if (isTested) expect(tests.length, `${id} names a test`).toBeGreaterThan(0);
+    // The next test compares the evaluations that are named with their results.
+    const isEvaluated = /Real model, [\w-]+: “/.test(evidence);
+    if (isTested) expect(tests.length > 0 || isEvaluated, `${id} names its evidence`).toBe(true);
   }
 });
 

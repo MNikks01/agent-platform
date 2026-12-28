@@ -220,7 +220,7 @@ Every agent starts read-only. "First integration" is the one to build and valida
 | **Main danger** | instructions hidden in pages; internal addresses | running hostile repository code | confident but wrong cause | instructions planted in log lines | over-broad credentials |
 | **Evaluation set** | questions with known answers, contradictions, dead links | repositories with seeded bugs and hidden tests | recorded incidents with known causes, and quiet periods | attack sequences and benign look-alikes | broken deployments and plans with known faults |
 
-### Deep Research (*built, not yet run with a real model*)
+### Deep Research (*built; an earlier version ran with a free real model*)
 
 `scope` searches for the question itself, first, so a missing search service stops the run before it
 costs anything. `plan` asks the model for queries. `search` and `read` pick and open pages. `extract`
@@ -233,6 +233,8 @@ Decided in code:
 - A quotation must occur in the text that was fetched, apart from spacing, quotation marks and dashes.
   Otherwise the claim is `unverified` and never reaches the report's text.
 - `corroborated` needs two different sites with different words, so a copied article counts once.
+- `limits` say why to be careful with a page: no date, only its beginning read, contradicted, confirmed by no other
+  site, or quotations that were not in it. Who runs a site is not judged.
 - Citations to claims that do not exist are removed, and a paragraph left without one says so.
 - With no checked claim, the model is not asked to write at all.
 - Only addresses from the search service are opened, never one found in a page, and the model gets no
@@ -246,6 +248,12 @@ scripts, and pages behind a login are listed as unread.
 a date, or with several that differ, are used and named in the report. A page can lie about its date, and the date
 of a PDF is not known.
 
+**Parts that stay open.** The review names each part of the question that no claim answers, and the report lists
+them. A model finds them, so one can be missed.
+
+**A further question** can build on a finished run of the same workspace. Its checked claims and their pages are
+taken over and not read again, which the report says. Only new pages are read.
+
 **PDFs** are read by PDF.js in a process of its own (`apps/worker/src/web/read-pdf.ts`), up to 15 MB and
 100 pages. Words divided at the end of a line are joined, so a quotation can lack a hyphen that the paper has.
 Tables lose their columns.
@@ -253,7 +261,7 @@ Tables lose their columns.
 The first adapter is Tavily, because one key covers it and it has a free allowance. Another service is
 one function with the same shape as `apps/worker/src/web/search.ts`.
 
-### Software Engineering (*built for public repositories, not yet run with a real model or sandbox*)
+### Software Engineering (*built for public repositories; ran with a free real model, not yet in the real sandbox*)
 
 `open` copies the repository into a sandbox. `prepare` installs dependencies, cuts the network and runs
 the tests once unchanged. `think` and `act` alternate: the model asks for searches, reads, edits and test
@@ -268,7 +276,7 @@ Decided in code:
 - The patch holds only files the agent edited, so whatever the tests leave behind stays out.
 - `verified` means that the patch applied to a **fresh copy in a second sandbox** and the tests exited
   with zero there. The model's own claim of success counts for nothing.
-- `reproduced` means that the changed tests alone failed there first, and passed with the fix.
+- `reproduced` means that the changed tests alone failed there first, and passed with the change to the code.
 - If the check fails, the model gets one more try. Then the patch is handed over marked as not working.
 - What looks like a secret is hidden from files, search results and test output before the model or the
   record of the call sees it. The model cannot write the placeholder back over the real value.
@@ -281,12 +289,18 @@ local container stands in for the service. It runs only the repositories in this
 
 It cannot push yet. That needs the GitHub App, and approval of the exact change.
 
+**Fix or change.** A `change` is a feature, a refactoring, tests, a move to TypeScript or documentation. Only the
+order of work that the model is told differs; every check is the same. For a change the report says either that its
+tests fail without it, or that the tests show only that nothing they cover broke.
+
 **Review.** Asked for a review, the agent gets only search and read; edit, write and test are refused by code
 even if the model asks for them, and nothing of the repository is run or installed. With a branch to compare
 with, it judges what changed since the two split. A finding is kept only if the code it quotes stands in the
-file, and code adds the line and whether the change touched it. The report says which files were opened.
+file, and code adds the line and whether the change touched it. The report says which files were opened. For a whole
+repository, code looks up the packages in its top `package.json` at osv.dev, at the lowest version allowed. What is
+really installed can be newer, and packages of packages are not looked up.
 
-### Incident Response (*built for Prometheus and Loki, not yet run with a real model*)
+### Incident Response (*built for Prometheus and Loki; ran with a free real model*)
 
 `overview` lists the metrics and log labels that exist, for the time examined and the same length of time
 before it. `plan` has the model choose what to look at. `gather` runs the queries. `dig` lets the model
@@ -326,7 +340,7 @@ the last 15 minutes or more, and compares them with the time before the incident
 “unclear”. It cannot tell whether the cause is gone. Traffic that differs by time of day can look like a
 change. Reports from before version 2 of the agent cannot be checked.
 
-### Security Analyst (*built for Loki and the workspace's audit log, not yet run with a real model*)
+### Security Analyst (*built for Loki and the workspace's audit log; an earlier version ran with a free real model*)
 
 `scan` reads sign-in and access lines from Loki and the audit log of the workspace, for the time examined
 and at least a day before it. `explain` has the model describe the result. There is no other step, and
@@ -362,10 +376,14 @@ a measurement, and a harmless trip and a stolen key can score the same.
 Only roles that may read the audit log can start this agent or see its runs and their approval requests. Anyone else gets the answer
 for a run that does not exist. An agent names the permission it needs in `readPermission`.
 
+**Earlier reviews.** Code compares the identities and addresses of each incident with the last fifty finished
+reviews of the workspace that ended before the examined time, and links up to three. The model is not told. A shared
+name proves no connection.
+
 It cannot see an attack slower than its thresholds, one that began before the earlier period, or the same
 person under two names. It knows no geography.
 
-### DevOps (*built for Kubernetes and Terraform plans, not yet run with a real model*)
+### DevOps (*built for Kubernetes and Terraform plans; an earlier version ran with a free real model*)
 
 `inspect` reads the cluster and `explain` has the model describe what was found. A Terraform plan is rated
 before the first step. Without a problem or a planned change the model is not asked.
@@ -385,6 +403,10 @@ variables are dropped. Log lines of failing containers go to the model after a f
 
 Terraform writes secrets into a plan in plain text. A plan loses its values before it is stored: names of
 what changes stay, and a few switches and network ranges that the rating needs.
+
+**Checking after a fix.** With the id of an earlier run, the same namespace is read again and code compares the
+problems by kind and resource: still there, new, or no longer found. If part of the cluster cannot be read, the
+report says that something no longer found may only be hidden.
 
 It cannot see a fault that Kubernetes does not report, such as a wrong answer from a healthy pod. It knows
 the resource types of a plan by name, so an unknown provider's database counts as an ordinary resource,

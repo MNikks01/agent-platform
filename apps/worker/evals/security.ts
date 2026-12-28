@@ -21,6 +21,7 @@ await main(
               complete: true,
               records: test.audit.filter(({ time }) => time >= from && time < to),
             }),
+          past: () => Promise.resolve([]),
         });
         return scoreSecurity(test, (await run(agent, {})) as SecurityReport);
       } finally {

@@ -41,11 +41,15 @@ const systems: Parameters<typeof createMonitoring>[0] = {
     withContext(database.db, context, (tx) => loadConnections(tx, box, context.workspaceId)),
   isInternal: parseNetworks(config.INTEGRATION_NETWORKS),
 };
+const reports = createReportSource(database.db);
 const agents = createAgents({
   readPage: createPageReader(),
   advisories: createOsvAdvisories(),
   audit: createAuditSource(database.db),
-  reports: createReportSource(database.db),
+  reports,
+  earlierDevops: reports.devops,
+  earlierResearch: reports.research,
+  pastReviews: reports.reviews,
   monitoring: createMonitoring(systems),
   cluster: createCluster(systems),
   ...(config.TAVILY_API_KEY && { search: createTavilySearch(config.TAVILY_API_KEY) }),

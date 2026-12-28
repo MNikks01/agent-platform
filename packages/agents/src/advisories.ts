@@ -43,7 +43,7 @@ const rank = ({ id, severity }: Advisory) => {
 
 /** One sentence for the report. The words come from here, except for the title of the worst entry. */
 export function describeAdvisories({ name, version }: PackageVersion, known: Advisory[]): string {
-  const subject = `${name} ${version}, the lowest version the patch allows,`;
+  const subject = `${name} ${version}, the lowest version allowed,`;
   const [worst] = known.toSorted((a, b) => rank(a) - rank(b));
   if (!worst) return `${subject} has no known vulnerability in osv.dev.`;
   const count =

@@ -13,6 +13,10 @@ export const reportSource = z.object({
   /** Days on which the page says it was published. Several contradict each other. */
   published: z.array(z.iso.date()).optional(),
   modified: z.iso.date().optional(),
+  /** Why to be careful with it. Counted by code; who runs a site is not judged. */
+  limits: z.array(z.string()).optional(),
+  /** Taken over from an earlier run and not read again. */
+  isEarlier: z.boolean().optional(),
 });
 
 export const reportClaim = z.object({

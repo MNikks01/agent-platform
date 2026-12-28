@@ -213,6 +213,7 @@ test('a research report links every statement to its evidence', async ({ page })
     sources: [
       {
         id: 's1',
+        limits: ['It does not say when it was published.'],
         url: 'https://telmark.example/harrow',
         title: 'Telmark Roads',
         status: 'read',
@@ -228,6 +229,7 @@ test('a research report links every statement to its evidence', async ({ page })
   await page.getByRole('link', { name: 'Evidence 1' }).click();
   await expect(page.locator('#claim-c1')).toBeInViewport();
   await expect(page.locator('#claim-c1')).toContainText('Two or more sites agree');
+  await expect(page.locator('#claim-c1')).toContainText('Be careful with it: It does not say');
   await expect(page.getByRole('link', { name: 'Telmark Roads' }).first()).toHaveAttribute(
     'rel',
     /noreferrer/,
@@ -269,6 +271,9 @@ test('an engineering report shows the patch and what the tests proved', async ({
   await page.getByText('With the patch, in a fresh copy: passed').click();
   await expect(page.getByText('# pass 3')).toBeVisible();
   await inspect(page, 'engineering');
+  await showInstead(page, 'software-engineering', { ...report, kind: 'change', reproduced: false });
+  await page.reload();
+  await expect(page.getByText('not that anything new does')).toBeVisible();
 });
 
 test('a code review shows each finding with its code and place', async ({ page }) => {
@@ -506,6 +511,14 @@ test('a security report keeps severity apart from evidence and quotes hostile te
         harmlessExplanation: 'A colleague signed in from home. Ask them.',
         containment: ['End the sessions of deploy.', 'Block 45.155.205.33.'],
         recovery: ['Give deploy a new key.'],
+        earlier: [
+          {
+            executionId: '019b0000-0000-7000-8000-000000000001',
+            at: at(-9000),
+            title: 'Many refused requests',
+            shared: ['45.155.205.33'],
+          },
+        ],
       },
     ],
     findings: [
@@ -539,6 +552,7 @@ test('a security report keeps severity apart from evidence and quotes hostile te
   };
   await showInstead(page, 'security-analyst', report);
   await page.reload();
+  await expect(page.getByText('Many refused requests (45.155.205.33)')).toBeVisible();
   await expect(page.getByText('Critical severity')).toBeVisible();
   await expect(page.getByText('Several kinds of evidence point the same way.')).toBeVisible();
   await page.getByText('Evidence (1 of 41)').click();
@@ -592,6 +606,18 @@ test('a DevOps report shows problems with their evidence, and a dangerous plan',
         },
       ],
     },
+    since: {
+      executionId: '019b0000-0000-7000-8000-000000000001',
+      checkedAt: '2026-01-01T11:00:00.000Z',
+      gone: [
+        { kind: 'image_unavailable', title: 'An image cannot be fetched', resource: 'Pod shop/a' },
+      ],
+      still: [
+        { kind: 'crashing', title: 'A container keeps stopping', resource: 'Deployment shop/api' },
+      ],
+      added: [],
+      isCertain: false,
+    },
     plan: {
       counts: { create: 1, update: 1, delete: 0, replace: 1, forget: 0 },
       changes: [
@@ -629,7 +655,10 @@ test('a DevOps report shows problems with their evidence, and a dangerous plan',
   };
   await showInstead(page, 'devops', report);
   await page.reload();
-  await expect(page.getByText('A container keeps stopping')).toBeVisible();
+  await expect(page.getByText('An image cannot be fetched: Pod shop/a')).toBeVisible();
+  await expect(page.getByText('may only be hidden')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Check which are gone' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'A container keeps stopping' })).toBeVisible();
   await expect(page.getByText('1 of 3 planned changes is critical.')).toBeVisible();
   await page.getByText('Last log lines').click();
   await expect(page.getByRole('region', { name: /Log of api/ })).toContainText(hostile);

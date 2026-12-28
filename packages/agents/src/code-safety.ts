@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import type { PackageVersion } from './advisories.ts';
 
 const TEST_FILE = /(^|\/)(tests?|specs?|__tests__)\/|(^|\/)test_[^/]*$|[._-](test|spec)\.[^/]+$/i;
@@ -149,6 +150,25 @@ export const patchWarnings = (patch: string): string[] =>
     if (TEST_SETTINGS.test(file)) return [`Changes ${file}, which decides how the tests run.`];
     return isTestFile(file) ? testWarnings(file, added, removed) : [];
   });
+
+const manifestText = z.object({
+  dependencies: z.record(z.string(), z.string()).default({}),
+  devDependencies: z.record(z.string(), z.string()).default({}),
+});
+/** Packages that a package.json names, those that ship with the program first. */
+export function listedPackages(packageJson: string): PackageVersion[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(packageJson);
+  } catch {
+    return []; // There is none, or npm could not read it either.
+  }
+  const { data } = manifestText.safeParse(parsed);
+  if (!data) return [];
+  return Object.entries({ ...data.devDependencies, ...data.dependencies })
+    .sort(([a], [b]) => Number(b in data.dependencies) - Number(a in data.dependencies))
+    .flatMap(([name, range]) => lowestVersion(name, range) ?? []);
+}
 
 /** Packages that a patch adds or changes, with a version to look up. Not those of other languages. */
 export function newPackages(patch: string): PackageVersion[] {

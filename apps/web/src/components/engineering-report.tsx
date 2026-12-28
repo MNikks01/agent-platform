@@ -10,6 +10,19 @@ const OUTCOME: Record<Report['outcome'], string> = {
   no_change: 'Nothing was changed.',
 };
 
+const PROOF = {
+  fix: {
+    shown: 'The tests fail without the fix and pass with it.',
+    notShown:
+      'No test fails without this change, so the tests do not prove that it fixes the problem.',
+  },
+  change: {
+    shown: 'Its tests fail without the change and pass with it.',
+    notShown:
+      'The tests also pass without this change. They show that what they cover still works, not that anything new does.',
+  },
+};
+
 export function EngineeringReport({ report }: { report: Report }) {
   const { outcome, patch, reproduced, before, after, commands, concerns } = report;
   const works = outcome === 'verified';
@@ -19,13 +32,7 @@ export function EngineeringReport({ report }: { report: Report }) {
         <p className={`text-lg font-semibold ${outcome === 'tests_failed' ? 'text-bad' : ''}`}>
           {OUTCOME[outcome]}
         </p>
-        {works && (
-          <p>
-            {reproduced
-              ? 'The tests fail without the fix and pass with it.'
-              : 'No test fails without this change, so the tests do not prove that it fixes the problem.'}
-          </p>
-        )}
+        {works && <p>{PROOF[report.kind ?? 'fix'][reproduced ? 'shown' : 'notShown']}</p>}
         <p className="whitespace-pre-line">{report.summary}</p>
       </div>
       <Bullets title="Look at this before you use the patch" items={report.warnings ?? []} />

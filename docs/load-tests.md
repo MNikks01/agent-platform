@@ -43,10 +43,22 @@ took 560 ms and writes 713 ms. The test now lets people arrive within five secon
 after the rest has ended. So one API process is comfortable at the target, but not at three times the
 target: its single processor core is the limit, and more processes are the answer.
 
-**Measured again in the evening of the same day**, for one minute and with other programs using about four cores of
-the Mac: reads took 0.95 s and 2.26 s, writes 1.15 s and 3.32 s. The code from before that day's changes was as
-slow (2.53 s and 2.62 s). Nothing failed and no run was lost. Measure on a quiet machine, or the numbers say more
-about the machine than about the code.
+**Measured again**, for one minute each, while other programs used three to four processor cores of the Mac:
+
+| Measure                 | 27 December, evening | 28 December, after the correction below |
+| ----------------------- | -------------------- | --------------------------------------- |
+| Reads, 95th percentile  | 0.95 s and 2.26 s    | 69 ms                                   |
+| Writes, 95th percentile | 1.15 s and 3.32 s    | 109 ms                                  |
+| Reads during the spike  | 1.62 s and 2.62 s    | 341 ms                                  |
+| Failed requests         | 0%                   | 0%                                      |
+| Runs finished / lost    | 439 / 0 and 354 / 0  | 523 / 0                                 |
+
+Most of the difference is the Mac, which was far busier that evening.
+
+**The correction.** A profile showed that the API read the whole table schema again for every database transaction,
+which took a seventh of its processor time. It now does so once for each connection. Tested in turns, old, new, old,
+new, a request costs about 8% less processor time (2.0 and 1.8 to 1.9 ms), and reads took 180 and 133 ms before,
+146 and 78 ms after.
 
 ## Failures
 

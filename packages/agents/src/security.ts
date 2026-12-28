@@ -31,6 +31,7 @@ export type AuditSource = (
 export interface SecuritySources {
   monitoring: Monitoring;
   audit: AuditSource;
+  past: PastReviews;
 }
 
 const HOUR = 3_600;
@@ -329,21 +330,69 @@ export function createAliases() {
   };
 }
 
+const pastReview = z.object({
+  executionId: z.uuid(),
+  /** The time that was examined. */
+  from: z.iso.datetime(),
+  to: z.iso.datetime(),
+  incidents: z.array(securityIncident.pick({ title: true, identities: true, addresses: true })),
+});
+export type PastReview = z.output<typeof pastReview>;
+/** Finished reviews of the same workspace, the latest first, or a ToolError. */
+export type PastReviews = (max: number, context: MonitoringContext) => Promise<PastReview[]>;
+const PAST = 50;
+const SHOWN = 3;
+
+/** Earlier reviews in which one of these identities or addresses stood out. That proves no connection. */
+export function seenBefore(
+  { identities, addresses }: Pick<SecurityIncident, 'identities' | 'addresses'>,
+  start: number,
+  past: PastReview[],
+): NonNullable<SecurityIncident['earlier']> {
+  const own = new Set([...identities, ...addresses]);
+  return past
+    .filter(({ to }) => Date.parse(to) / 1000 <= start)
+    .flatMap(({ executionId, from, incidents }) =>
+      incidents.flatMap(({ title, identities: names, addresses: places }) => {
+        const shared = [...names, ...places].filter((name) => own.has(name));
+        return shared.length ? [{ executionId, at: from, title, shared }] : [];
+      }),
+    )
+    .slice(0, SHOWN);
+}
+
 const LIMITS_OF_VIEW =
   'Cloud audit logs, endpoint data and vulnerability reports were not looked at: they cannot be connected yet.';
 
 export function createSecurityAgent(sources: SecuritySources) {
   const scan = scanTool(sources);
+  const recent = defineTool({
+    name: 'reviews.recent',
+    description: 'Lists who and what stood out in the latest reviews of this workspace.',
+    version: '1',
+    permission: 'audit:read',
+    risk: 'low',
+    effect: 'reads',
+    repeatable: true,
+    maxPerMinute: 60,
+    timeoutMs: 15_000,
+    maxOutputBytes: 1_000_000,
+    input: z.object({}),
+    output: z.object({ reviews: z.array(pastReview) }),
+    target: () => 'earlier reviews',
+    execute: async (_, context) => ({ reviews: await sources.past(PAST, context) }),
+  });
 
   return defineAgent({
     id: 'security-analyst',
-    version: '1',
+    version: '2',
     name: 'Security Analyst',
     description:
       'Looks for signs of an attack in your sign-in logs and this workspace’s audit log, rates them and says what to do. It only reads.',
     isFor: [
       'Guessed passwords, taken-over accounts, new rights and removed safeguards',
       'Joining what belongs together into one incident, rated by fixed rules',
+      'Pointing out who or what already stood out in an earlier review',
       'Defensive steps for a person to take',
     ],
     isNotFor: [
@@ -355,10 +404,10 @@ export function createSecurityAgent(sources: SecuritySources) {
     input,
     state,
     output: securityReport,
-    tools: [scan],
+    tools: [scan, recent],
     // Its reports hold what only these roles may read in the audit log.
     readPermission: 'audit:read',
-    limits: { maxSteps: 4, maxToolCalls: 2, maxTokens: 100_000 },
+    limits: { maxSteps: 4, maxToolCalls: 3, maxTokens: 100_000 },
     start(parsed) {
       const to = Math.ceil(Date.now() / 1000);
       const start = to - parsed.hours * HOUR;
@@ -391,7 +440,19 @@ export function createSecurityAgent(sources: SecuritySources) {
           ...(result.left ? [`${result.left} less severe incidents are not listed.`] : []),
           LIMITS_OF_VIEW,
         ];
-        const { sources: read, findings, incidents } = result;
+        const { sources: read, findings } = result;
+        let { incidents } = result;
+        if (incidents.length) {
+          try {
+            const { reviews } = await call(recent, {});
+            incidents = incidents.map((item) => ({
+              ...item,
+              earlier: seenBefore(item, window.start, reviews),
+            }));
+          } catch (error) {
+            unknowns.push(`Earlier reviews could not be compared: ${messageOf(error)}.`);
+          }
+        }
         return {
           next: 'explain',
           state: { ...state, sources: read, findings, incidents, unknowns },

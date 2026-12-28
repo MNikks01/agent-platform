@@ -35,6 +35,8 @@ export const clusterProblem = z.object({
 });
 export type ClusterProblem = z.output<typeof clusterProblem>;
 
+const seenProblem = clusterProblem.pick({ kind: true, title: true, resource: true });
+
 export const plannedChange = z.object({
   address: z.string(),
   action: z.enum(['create', 'update', 'delete', 'replace', 'forget']),
@@ -74,6 +76,18 @@ export const devopsReport = z.object({
     })
     .nullable(),
   plan: planReview.extend({ advice: z.array(z.string()) }).nullable(),
+  /** Only when an earlier run was checked again. Code compares, by kind and resource. */
+  since: z
+    .object({
+      executionId: z.uuid(),
+      checkedAt: z.iso.datetime(),
+      gone: z.array(seenProblem),
+      still: z.array(seenProblem),
+      added: z.array(seenProblem),
+      /** False if part of the cluster could not be read, so that something gone may only be hidden. */
+      isCertain: z.boolean(),
+    })
+    .optional(),
   unknowns: z.array(z.string()),
   followUps: z.array(z.string()),
 });

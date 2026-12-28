@@ -1,12 +1,12 @@
 import { createRegistry, ToolError } from '@platform/agent-runtime';
 import { diagnosticAgent } from './diagnostic.ts';
-import { createDevopsAgent, type Cluster } from './devops.ts';
+import { createDevopsAgent, type Cluster, type EarlierReport } from './devops.ts';
 import type { Advisories } from './advisories.ts';
 import { createEngineeringAgent } from './engineering.ts';
 import { createIncidentAgent } from './incident.ts';
 import type { Monitoring } from './monitoring.ts';
 import type { Reports } from './recheck.ts';
-import { createSecurityAgent, type AuditSource } from './security.ts';
+import { createSecurityAgent, type AuditSource, type PastReviews } from './security.ts';
 import type { SandboxAdapter } from './repository.ts';
 import { createResearchAgent, type ResearchAdapters } from './research.ts';
 
@@ -14,6 +14,8 @@ const notConfigured: ResearchAdapters = {
   search: () =>
     Promise.reject(new ToolError('NOT_CONFIGURED', 'No web search service is set up here')),
   readPage: () => Promise.reject(new ToolError('NOT_CONFIGURED', 'No page reader is set up here')),
+  earlierResearch: () =>
+    Promise.reject(new ToolError('NOT_CONFIGURED', 'Earlier reports cannot be read here')),
 };
 
 const noSandbox = () =>
@@ -61,6 +63,8 @@ export const createAgents = ({
   audit = auditNotConfigured,
   reports = reportsNotConfigured,
   cluster = clusterNotConfigured,
+  earlierDevops = noReports,
+  pastReviews = noReports,
   ...research
 }: Partial<ResearchAdapters> & {
   sandbox?: SandboxAdapter;
@@ -69,14 +73,16 @@ export const createAgents = ({
   audit?: AuditSource;
   reports?: Reports;
   cluster?: Cluster;
+  earlierDevops?: EarlierReport;
+  pastReviews?: PastReviews;
 } = {}) =>
   createRegistry([
     diagnosticAgent,
     createResearchAgent({ ...notConfigured, ...research }),
     createEngineeringAgent(sandbox, advisories),
     createIncidentAgent(monitoring, reports),
-    createSecurityAgent({ monitoring, audit }),
-    createDevopsAgent(cluster),
+    createSecurityAgent({ monitoring, audit, past: pastReviews }),
+    createDevopsAgent(cluster, earlierDevops),
   ]);
 
 export {
@@ -93,8 +99,8 @@ export type { Advisories } from './advisories.ts';
 export type { SandboxAdapter } from './repository.ts';
 export type { LogQuery, MetricQuery, Monitoring, MonitoringContext, Span } from './monitoring.ts';
 export type { PastIncident, Reports } from './recheck.ts';
-export type { Cluster } from './devops.ts';
+export type { Cluster, EarlierReport } from './devops.ts';
 export type { ClusterKind } from './cluster.ts';
 export type { Point } from './signals.ts';
-export type { AuditSource } from './security.ts';
+export type { AuditSource, PastReview, PastReviews } from './security.ts';
 export type { AuditRecord } from './security-events.ts';

@@ -1,5 +1,9 @@
 # Architecture audit
 
+**Later, on 28 December 2026:** the speed targets were met ([load tests](../load-tests.md)), Incident Response and
+Software Engineering ran with a free real model (4 of 6 and 3 of 4 cases), and more scenarios are covered
+([use cases](use-cases.md)). The text below is the state of the audit itself.
+
 Made on 27 December 2026 at the owner's request: compare the code with the target architecture, close the
 gaps and prove the result. It started from commit `85f5a49`. It judges what the code does when it runs, not
 which classes or folders exist. Requirement by requirement, [general requirements](requirements.md) and

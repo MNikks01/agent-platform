@@ -3,7 +3,13 @@ import { createSecurityAgent } from '@platform/agents';
 import { scoreSecurity, securityCases, startLogs } from '@platform/agents/evals';
 import type { SecurityReport } from '@platform/contracts';
 import { withContext, writeAudit } from '@platform/database';
-import { createAuditSource, createMonitoring, parseNetworks } from '@platform/integrations';
+import {
+  createAuditSource,
+  createMonitoring,
+  createReportSource,
+  parseNetworks,
+} from '@platform/integrations';
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { startRuntime, type Runtime } from './harness.ts';
 
@@ -18,6 +24,7 @@ afterAll(() => Promise.all([r.stop(), loki.stop()]));
 const agent = () =>
   createSecurityAgent({
     audit: createAuditSource(r.db),
+    past: createReportSource(r.db).reviews,
     monitoring: createMonitoring({
       connections: () =>
         Promise.resolve({ loki: { url: loki.url, credential: { type: 'none' as const } } }),
@@ -67,6 +74,15 @@ it('finds an attack in a real Loki and a new administrator in the real audit log
   expect(report.incidents[0]!.explanation).toBe('deploy was taken over.');
   expect(report.sources.map(({ state }) => state)).toEqual(['read', 'read']);
   expect(report.incidents.map(({ title }) => title)).toContain('Rights were given');
+  expect(report.unknowns.join()).not.toContain('Earlier reviews');
+
+  // The next review finds this one, and another workspace does not.
+  const signal = AbortSignal.timeout(5_000);
+  const { reviews } = createReportSource(r.db);
+  const [found] = await reviews(50, { workspaceId, userId, signal });
+  expect(found).toMatchObject({ from: report.window.from, to: report.window.to });
+  expect(found!.incidents[0]).toMatchObject({ identities: ['deploy'] });
+  expect(await reviews(50, { workspaceId: randomUUID(), userId, signal })).toEqual([]);
   await worker.stop();
 });
 
