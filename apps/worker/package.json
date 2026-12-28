@@ -16,6 +16,7 @@
     "@platform/messaging": "workspace:*",
     "@platform/observability": "workspace:*",
     "ai": "^7.1.18",
+    "aws4fetch": "1.0.20",
     "bullmq": "^6.9.0",
     "drizzle-orm": "^0.45.4",
     "e2b": "^2.68.0",
@@ -32,6 +33,7 @@
   "devDependencies": {
     "@types/nodemailer": "^8.0.2",
     "@types/pg": "^8.23.1",
-    "pg": "^8.23.1"
+    "pg": "^8.23.1",
+    "testcontainers": "^12.2.3"
   }
 }

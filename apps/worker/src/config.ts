@@ -1,11 +1,28 @@
 import { parseEnv } from '@platform/contracts';
 import { integrationSettings } from '@platform/integrations';
+import { createPrivateKey } from 'node:crypto';
 import { z } from 'zod';
 
 const optionalKey = z
   .string()
   .optional()
   .transform((value) => value || undefined);
+
+const signingKey = optionalKey.transform((value, context) => {
+  if (!value) return undefined;
+  try {
+    const key = createPrivateKey({
+      key: Buffer.from(value, 'base64'),
+      format: 'der',
+      type: 'pkcs8',
+    });
+    if (key.asymmetricKeyType === 'ed25519') return key;
+  } catch {
+    // Said below, without the reason, which could quote the key.
+  }
+  context.addIssue({ code: 'custom', message: 'must be an Ed25519 key, PKCS 8, DER, in base64' });
+  return z.NEVER;
+});
 
 const schema = z.object({
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error', 'silent']).default('info'),
@@ -37,7 +54,41 @@ const schema = z.object({
   TAVILY_API_KEY: optionalKey,
   /** Without it, Software Engineering stops at its first step with NOT_CONFIGURED. */
   E2B_API_KEY: optionalKey,
+  /** Signs the seals of the audit log. Only the worker has it. */
+  AUDIT_SIGNING_KEY: signingKey,
+  /** Address of a bucket with object lock, for copies of the audit log. */
+  AUDIT_ARCHIVE_URL: optionalKey.refine(
+    (value) => value === undefined || /^https:\/\/[^/]/.test(value),
+    'must begin with https://',
+  ),
+  AUDIT_ARCHIVE_REGION: z.string().default('us-east-1'),
+  AUDIT_ARCHIVE_ACCESS_KEY_ID: optionalKey,
+  AUDIT_ARCHIVE_SECRET_ACCESS_KEY: optionalKey,
+  /** Until then nobody can delete a copy, the owner of the bucket included. */
+  AUDIT_ARCHIVE_DAYS: z.coerce.number().int().min(1).max(36_500).default(365),
 });
+
+/** Half a setup would look like protection, so it stops the start. */
+export function archiveSettings(config: Config) {
+  const {
+    AUDIT_ARCHIVE_URL: url,
+    AUDIT_ARCHIVE_ACCESS_KEY_ID: accessKeyId,
+    AUDIT_ARCHIVE_SECRET_ACCESS_KEY: secretAccessKey,
+  } = config;
+  if (!url && !accessKeyId && !secretAccessKey) return undefined;
+  if (!url || !accessKeyId || !secretAccessKey || !config.AUDIT_SIGNING_KEY) {
+    throw new Error(
+      'Copies of the audit log need AUDIT_SIGNING_KEY, AUDIT_ARCHIVE_URL, AUDIT_ARCHIVE_ACCESS_KEY_ID and AUDIT_ARCHIVE_SECRET_ACCESS_KEY',
+    );
+  }
+  return {
+    url,
+    accessKeyId,
+    secretAccessKey,
+    region: config.AUDIT_ARCHIVE_REGION,
+    days: config.AUDIT_ARCHIVE_DAYS,
+  };
+}
 
 /** The agents to run. A name that no agent has stops the start, or its runs would wait forever. */
 export function chooseAgents(wanted: string[], known: string[]): string[] {

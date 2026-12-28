@@ -32,6 +32,8 @@ import {
 } from 'drizzle-orm/pg-core';
 
 /** The login role the application uses. It owns nothing and cannot bypass row-level security. */
+/** Reads the audit logs of all workspaces, and nothing else. It may sign in once it has a password. */
+export const AUDITOR_ROLE = 'platform_auditor';
 export const APP_ROLE = 'platform_app';
 const appRole = pgRole(APP_ROLE).existing();
 
@@ -248,10 +250,20 @@ export const auditSeal = pgTable(
     entries: integer('entries').notNull(),
     hash: text('hash').notNull(),
     sealedAt: time('sealed_at').notNull().defaultNow(),
+    /** Made by a worker with a key that the database never sees. */
+    signature: text('signature'),
+    /** When a copy was written to storage that nobody can overwrite. */
+    archivedAt: time('archived_at'),
   },
   (t) => [
     primaryKey({ columns: [t.workspaceId, t.number] }),
     policy('audit_seal_select', 'select', inWorkspace(sql`workspace_id`)),
+    index('audit_seal_unsigned_idx')
+      .on(t.workspaceId, t.number)
+      .where(sql`signature is null`),
+    index('audit_seal_uncopied_idx')
+      .on(t.workspaceId, t.number)
+      .where(sql`archived_at is null`),
   ],
 );
 

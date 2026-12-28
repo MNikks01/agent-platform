@@ -76,6 +76,8 @@ erDiagram
     int entries
     text hash
     timestamptz sealed_at
+    text signature
+    timestamptz archived_at
   }
   agent_execution {
     uuid id PK

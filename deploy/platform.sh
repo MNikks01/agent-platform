@@ -43,6 +43,8 @@ APP_DB_PASSWORD=$(openssl rand -hex 24)
 REDIS_PASSWORD=$(openssl rand -hex 24)
 AUTH_SECRET=$(openssl rand -hex 32)
 ENCRYPTION_KEYS=$(openssl rand -base64 32)
+# Signs the seals of the audit log. Keep the public half elsewhere, see docs/deployment.md.
+AUDIT_SIGNING_KEY=$(openssl genpkey -algorithm ed25519 -outform DER | openssl base64 -A)
 # Public half of the backup key. The private half must not be on this server.
 BACKUP_KEY=$3
 
@@ -54,6 +56,12 @@ OPENAI_API_KEY=
 OPENROUTER_API_KEY=
 TAVILY_API_KEY=
 E2B_API_KEY=
+# A bucket with object lock, for copies of the audit log that nobody can change.
+AUDIT_ARCHIVE_URL=
+AUDIT_ARCHIVE_REGION=us-east-1
+AUDIT_ARCHIVE_ACCESS_KEY_ID=
+AUDIT_ARCHIVE_SECRET_ACCESS_KEY=
+AUDIT_ARCHIVE_DAYS=365
 # Called after each good check, and with /fail added after a bad one (healthchecks.io understands this).
 ALERT_URL=
 TEXT

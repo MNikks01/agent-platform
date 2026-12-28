@@ -68,7 +68,9 @@ workspace as for an invented one.
 
 Every ten seconds a worker seals the new audit entries of each workspace: a hash over them and over the seal
 before. The log can be checked at any time, and a fingerprint kept elsewhere shows even a log that was replaced
-as a whole ([ADR 12](adr/0012-sealed-audit-log.md)).
+as a whole ([ADR 12](adr/0012-sealed-audit-log.md)). If a key and a bucket are set, the worker signs each seal and copies it with
+its entries to storage that nobody can overwrite. A separate program verifies both, with a database role that can only read
+audit logs ([ADR 13](adr/0013-signed-audit-seals.md)).
 
 An owner can export a workspace as one file, a JSON object for each line. It is streamed in small batches, each
 in its own transaction, so what changes meanwhile can appear in one part and not in another. Credentials,
