@@ -103,7 +103,7 @@ and what exists is compared in [general requirements](verification/requirements.
 - [x] 7n A page with run times, reasons for failures, tools and approvals.
 - [x] 7o An owner exports a workspace as one file, without credentials.
 - [ ] 7f Feedback on reports. Trends of evaluations and failures of model providers on the performance page.
-- [ ] 7g A retention time for runs.
+- [x] 7g A retention time for runs. See 8c.
 - [ ] 7h A runbook, a review from five perspectives and a verification report for each agent. Then the acceptance report.
 - [ ] 7i Waiting for the owner: a GitHub App (SE-13, SE-18, DO-11), an AWS account (SA-06, SA-14, DO-01, DO-02, DO-14), E2B (SE-A06).
 
@@ -114,7 +114,7 @@ The owner's third document, of 28 December 2026: [next evolution](next-evolution
 
 - [x] 8a Gap analysis from the source. The sandbox proves that it is cut off, approvals follow the present rules, the linter keeps effects inside tools, and a hostile repository attacks from within. _Tested in local containers; the same attacks wait for an E2B key._
 - [x] 8b Audit log: signed seals, a copy in storage that cannot be overwritten, a verifier with rights of its own ([ADR 13](adr/0013-signed-audit-seals.md)). _Tested by forging a log as the owner of the database, against a local S3 server with object lock. A real bucket waits for an account, step 6c._
-- [ ] 8c Credentials move to a new key by themselves. A retention time for runs.
+- [x] 8c One command moves all credentials to a new key. A workspace can have finished runs erased after a number of days; without one they stay. _Tested against a real database, the command also in the server rehearsal._
 - [ ] 8d Evaluations record the versions of prompt and cases. Then all five agents again with a real model, and what fails is fixed.
 - [ ] 8e Observability: workers, leases, model providers, cost of a successful task, connections, filters.
 - [ ] 8f Feedback on reports, and results compared between versions.

@@ -137,8 +137,9 @@ cd /opt/platform && docker compose --project-name platform logs --tail 100 api w
 | The disk is nearly full             | Old images                                          | `docker image prune --all --filter until=720h`                                              |
 | A secret has leaked                 |                                                     | Replace it in `.env` and `deploy` the same version. See below for two of them               |
 
-- **`ENCRYPTION_KEYS`:** put the new key in front of the old one, with a comma. Then save each connection
-  again, and remove the old key.
+- **`ENCRYPTION_KEYS`:** put the new key in front of the old one, with a comma, and `deploy` the same version. Then
+  `platform.sh reseal` encrypts every connection with it and says whether the old key can go. Keep the old key
+  with the backups from before, which still need it. If a key has leaked, replace the credentials themselves too.
 - **`AUTH_SECRET`:** replacing it signs everyone out and makes every authenticator app setup unreadable.
 - **`POSTGRES_PASSWORD`:** the database only reads it when it is created. Change it in the database first,
   with `alter role postgres password`. The migration sets `APP_DB_PASSWORD` by itself.

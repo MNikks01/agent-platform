@@ -121,12 +121,14 @@ test('settings save, and a forgotten password can be replaced', async ({ page })
   await page.getByLabel('Workspace name').fill('Renamed');
   await page.getByLabel('People may approve their own runs').uncheck();
   await page.getByLabel('Model budget per month, US dollars').fill('25');
+  await page.getByLabel('Erase finished runs after, days').fill('90');
   await page.getByRole('button', { name: 'Save changes' }).click();
   await expect(page.getByText('Changes saved.')).toBeVisible();
   await page.reload();
   await expect(page.getByLabel('Workspace name')).toHaveValue('Renamed');
   await expect(page.getByLabel('People may approve their own runs')).not.toBeChecked();
   await expect(page.getByLabel('Model budget per month, US dollars')).toHaveValue('25');
+  await expect(page.getByLabel('Erase finished runs after, days')).toHaveValue('90');
   await inspect(page, 'settings');
 
   await page.getByRole('button', { name: 'Connect Prometheus' }).click();

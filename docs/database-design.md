@@ -47,6 +47,7 @@ erDiagram
     text name
     boolean allow_self_approval
     int monthly_budget_usd
+    int run_retention_days
   }
   workspace_member {
     uuid workspace_id PK
@@ -196,13 +197,13 @@ A test inspects the database catalogue and fails if any table with a `workspace_
 
 ## Retention
 
-| Data                                 | Kept                                                                                   |
-| ------------------------------------ | -------------------------------------------------------------------------------------- |
-| Audit log and its seals              | Indefinitely, until a customer requirement says otherwise                              |
-| Expired sessions and one-time tokens | Removed within the hour                                                                |
-| Expired invitations                  | Kept, as the record of who was invited                                                 |
-| Mail                                 | Deleted once sent. Undeliverable mail loses its text at once and its row after 30 days |
-| Runs, events and tool output         | Indefinitely for now; an archive job belongs to Phase 5                                |
+| Data                                                     | Kept                                                                                           |
+| -------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Audit log and its seals                                  | Indefinitely, until a customer requirement says otherwise                                      |
+| Expired sessions and one-time tokens                     | Removed within the hour                                                                        |
+| Expired invitations                                      | Kept, as the record of who was invited                                                         |
+| Mail                                                     | Deleted once sent. Undeliverable mail loses its text at once and its row after 30 days         |
+| Runs with their events, tool output, approvals and costs | Until the workspace's time is over, counted from the end of the run. Without one, indefinitely |
 
 ## Migrations
 

@@ -1,8 +1,12 @@
-import { queueEmail, schema, withContext, writeAudit } from '@platform/database';
+import { diagnosticAgent } from '@platform/agents/diagnostic';
+import { createDatabase, queueEmail, schema, withContext, writeAudit } from '@platform/database';
+import { createSecretBox, loadConnections, saveConnection } from '@platform/integrations';
 import { desc, eq, isNull, sql } from 'drizzle-orm';
+import pg from 'pg';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+import { resealConnections } from '../../../packages/integrations/src/reseal.ts';
 import { sealAuditLogs } from '../src/audit.ts';
-import { purgeExpired, sendDueEmails } from '../src/maintenance.ts';
+import { purgeExpired, purgeExpiredRuns, sendDueEmails } from '../src/maintenance.ts';
 import { startRuntime, type Runtime } from './harness.ts';
 
 const { emailOutbox, session, verification } = schema;
@@ -98,4 +102,110 @@ it('seals new audit entries and logs the fingerprint, which nobody can change th
   log.info.mockClear();
   await sealAuditLogs(r.db, log);
   expect(log.info).not.toHaveBeenCalled();
+});
+
+it('erases old runs with all they recorded, only where a workspace wants that', async () => {
+  const worker = r.worker([diagnosticAgent]);
+  const start = () => r.start(diagnosticAgent, { scenario: 'ok' });
+  const ids = await Promise.all(Array.from({ length: 7 }, start));
+  const [old, child, fresh, asking, outlasting, open, waiting] = ids as [
+    string,
+    string,
+    string,
+    string,
+    string,
+    string,
+    string,
+  ];
+  await Promise.all(ids.map((id) => r.waitFor(id, 'COMPLETED')));
+  await worker.stop();
+  const admin = new pg.Client(r.adminUrl);
+  await admin.connect();
+  try {
+    const age = (days: number, ...runs: string[]) =>
+      admin.query(
+        `update agent_execution set finished_at = now() - make_interval(days => $1) where id = any ($2)`,
+        [days, runs],
+      );
+    const ask = (parent: string, of: string) =>
+      admin.query('update agent_execution set parent_execution_id = $1 where id = $2', [
+        parent,
+        of,
+      ]);
+    // A finished run cannot be changed, not even by the owner of the database, unless its rules are off.
+    await admin.query('set session_replication_role = replica');
+    await age(41, old, child, asking, open);
+    await age(39, outlasting);
+    await ask(old, child);
+    await ask(asking, outlasting);
+    await ask(open, waiting);
+    await admin.query('update agent_execution set finished_at = null where id = $1', [waiting]);
+    await admin.query('set session_replication_role = origin');
+
+    const log = { info: vi.fn() };
+    const purge = () => purgeExpiredRuns(r.db, log, running);
+    const left = async () =>
+      (await admin.query<{ id: string }>('select id from agent_execution')).rows.map(
+        ({ id }) => id,
+      );
+    await purge();
+    expect((await left()).toSorted()).toEqual(ids.toSorted());
+
+    await admin.query('update workspace set run_retention_days = 40');
+    await purge();
+    expect((await left()).toSorted()).toEqual(
+      [fresh, asking, outlasting, open, waiting].toSorted(),
+    );
+    expect(log.info).toHaveBeenCalledExactlyOnceWith(
+      { workspaceId: r.owner.workspaceId, runs: 2 },
+      'expired runs erased',
+    );
+    for (const table of ['execution_event', 'tool_execution', 'usage_record', 'approval']) {
+      const { rowCount } = await admin.query(
+        `select 1 from ${table} where execution_id = any ($1)`,
+        [[old, child]],
+      );
+      expect(rowCount, table).toBe(0);
+    }
+    await expect(admin.query('update workspace set run_retention_days = 30')).rejects.toThrow(
+      'workspace_retention_covers_a_month',
+    );
+    // The application itself still cannot.
+    await expect(
+      withContext(r.db, r.owner, (tx) => tx.delete(schema.agentExecution)),
+    ).rejects.toThrow();
+  } finally {
+    await admin.end();
+  }
+});
+
+it('encrypts all connections with a new key, so that the old one can go', async () => {
+  const { workspaceId } = r.owner;
+  const key = (letter: string) => Buffer.alloc(32, letter).toString('base64');
+  const credential = { type: 'bearer' as const, token: ['made', 'up'].join('-') };
+  const save = (letter: string, kind: 'prometheus' | 'loki') =>
+    withContext(r.db, r.owner, (tx) =>
+      saveConnection(tx, createSecretBox(key(letter)), workspaceId, kind, {
+        url: `https://${kind}.example.com`,
+        credential,
+      }),
+    );
+  await save('a', 'prometheus');
+  await save('x', 'loki');
+  const owner = createDatabase({ url: r.adminUrl, maxConnections: 1, onIdleError: () => {} });
+  try {
+    const box = createSecretBox(`${key('b')},${key('a')}`);
+    // One was sealed with a key that nobody has any more.
+    const lost = { total: 2, resealed: 1, failed: [{ workspaceId, kind: 'loki' }] };
+    expect(await resealConnections(owner.db, box)).toEqual(lost);
+    await save('a', 'loki');
+    expect(await resealConnections(owner.db, box)).toEqual({ total: 2, resealed: 1, failed: [] });
+    expect(await resealConnections(owner.db, box)).toEqual({ total: 2, resealed: 0, failed: [] });
+  } finally {
+    await owner.close();
+  }
+  const opened = await withContext(r.db, r.owner, (tx) =>
+    loadConnections(tx, createSecretBox(key('b')), workspaceId),
+  );
+  expect(opened).toMatchObject({ prometheus: { credential }, loki: { credential } });
 });

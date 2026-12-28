@@ -175,7 +175,7 @@ The [threat model](../threat-model.md) lists the accepted ones.
 - Checks on GitHub: the billing of the account.
 - Numbers from a real server: a server.
 
-**Not built:** feedback on reports (7f), a retention time for runs (7g), a runbook and a report for each agent (7h),
+**Not built:** feedback on reports (7f), a runbook and a report for each agent (7h),
 audit entries in write-once storage (6c), traces and
 deployment history for Incident Response, cloud costs.
 
