@@ -33,11 +33,15 @@ For traces and metrics, uncomment `OTEL_EXPORTER_OTLP_ENDPOINT` in `.env` and ru
 
 ## Run an agent
 
-A model key is `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or `OPENROUTER_API_KEY` in `.env`. Anthropic's models
-are the default. [OpenRouter](https://openrouter.ai) has free ones, such as
-`openrouter/z-ai/glm-5.3:free`: enter that as the model of a run, or pass it to an evaluation with
-`--model`. They allow few requests a day and their providers may keep what is sent, so use them only for
-tests without private data.
+A model key is `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY` or `NVIDIA_API_KEY` in `.env`.
+Anthropic's models are the default. Two services have free ones. Enter the name as the model of a run, or pass
+it to an evaluation with `--model`:
+
+- [OpenRouter](https://openrouter.ai), such as `openrouter/z-ai/glm-5.3:free`. Few requests a day.
+- [NVIDIA](https://build.nvidia.com), such as `nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b`. For trying out,
+  not for a live product.
+
+They may keep what is sent, so use them only for tests without private data.
 
 Open http://localhost:3100, sign up, follow the link in Mailpit, create a workspace and start a run.
 

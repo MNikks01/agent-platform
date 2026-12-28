@@ -122,7 +122,10 @@ it.each([
   await expect(run()).rejects.toMatchObject({ code });
 });
 
-it('asks OpenRouter for the model behind its own name, with its key', async () => {
+it.each([
+  ['openrouter', 'https://openrouter.ai/api/v1', 'OPENROUTER_API_KEY', 'some/model:free'],
+  ['nvidia', 'https://integrate.api.nvidia.com/v1', 'NVIDIA_API_KEY', 'some/model'],
+])('asks %s for the model behind its own name, with its key', async (name, base, key, id) => {
   const fetch = vi.fn<typeof globalThis.fetch>(async () =>
     Response.json({
       choices: [{ index: 0, message: { role: 'assistant', content: 'hi' }, finish_reason: 'stop' }],
@@ -134,18 +137,20 @@ it('asks OpenRouter for the model behind its own name, with its key', async () =
     const keys = {
       ANTHROPIC_API_KEY: undefined,
       OPENAI_API_KEY: undefined,
-      OPENROUTER_API_KEY: 'test-key',
+      OPENROUTER_API_KEY: undefined,
+      NVIDIA_API_KEY: undefined,
+      [key]: 'test-key',
     };
     const model = createLanguageModel(configuredProviders(keys));
     const result = await model.generate(
-      { ...request, model: 'openrouter/some/model:free' },
+      { ...request, model: `${name}/${id}` },
       { signal: new AbortController().signal, maxRetries: 0 },
     );
     expect(result).toMatchObject({ text: 'hi', inputTokens: 5, outputTokens: 1, costMicroUsd: 0 });
     const [url, init] = fetch.mock.calls[0]!;
-    expect(url).toBe('https://openrouter.ai/api/v1/chat/completions');
+    expect(url).toBe(`${base}/chat/completions`);
     expect(new Headers(init?.headers).get('authorization')).toBe('Bearer test-key');
-    expect(JSON.parse(init?.body as string)).toMatchObject({ model: 'some/model:free' });
+    expect(JSON.parse(init?.body as string)).toMatchObject({ model: id });
   } finally {
     vi.unstubAllGlobals();
   }
