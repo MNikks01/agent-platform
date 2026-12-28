@@ -666,7 +666,7 @@ export function createIncidentAgent(adapters: Partial<IncidentAdapters> = {}) {
 
   return defineAgent({
     id: 'incident-response',
-    version: '6',
+    version: '7',
     name: 'Incident Response',
     description:
       'Investigates an incident from your metrics and logs: what changed, when, and the likely cause. It only reads, and recommends what to do.',
@@ -980,6 +980,7 @@ ${QUERY_HELP}`,
 Evidence that already names what is broken belongs under "supports" instead, unless nothing else shows it.
 - "causes": up to three possible causes, the most likely first. "supports" and "contradicts" list \
 evidence ids. Evidence contradicts a cause only if it could hardly be as it is with that cause. \
+So a measurement that did not change contradicts only a cause that would have had to change it. \
 Another change that is unrelated or came later does not. A cause comes before its effect. Do not list a consequence as a cause. If the evidence \
 does not point to a cause, return none.
 - "recommendation": what a person should do about that cause, starting with the safest step.
