@@ -2,7 +2,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate as runMigrations } from 'drizzle-orm/node-postgres/migrator';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
-import { APP_ROLE } from './schema.ts';
+import { APP_ROLE, AUDITOR_ROLE } from './schema.ts';
 
 const MIGRATIONS = fileURLToPath(new URL('../migrations', import.meta.url));
 const LOCK_KEY = 7_203_114;
@@ -25,6 +25,9 @@ export async function migrate(adminUrl: string, appUrl: string): Promise<void> {
       [APP_ROLE, decodeURIComponent(app.password)],
     );
     await client.query(statement.rows[0]!.ddl);
+    // Without a password or the right to sign in. An operator gives it both when somebody verifies.
+    const auditor = await client.query('select 1 from pg_roles where rolname = $1', [AUDITOR_ROLE]);
+    if (!auditor.rowCount) await client.query(`create role ${AUDITOR_ROLE} nologin`);
     const unsafe = await client.query(
       'select 1 from pg_roles where rolname = $1 and (rolsuper or rolbypassrls)',
       [APP_ROLE],

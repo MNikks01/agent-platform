@@ -6,6 +6,7 @@ const CONTAINER_TESTS = [
   'apps/worker/tests/incident.test.ts',
   'apps/worker/tests/security.test.ts',
   'apps/worker/tests/sandbox.test.ts',
+  'apps/worker/tests/audit.test.ts',
 ];
 
 export default defineConfig({

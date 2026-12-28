@@ -1,7 +1,8 @@
 import { queueEmail, schema, withContext, writeAudit } from '@platform/database';
 import { desc, eq, isNull, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
-import { purgeExpired, sealAuditLogs, sendDueEmails } from '../src/maintenance.ts';
+import { sealAuditLogs } from '../src/audit.ts';
+import { purgeExpired, sendDueEmails } from '../src/maintenance.ts';
 import { startRuntime, type Runtime } from './harness.ts';
 
 const { emailOutbox, session, verification } = schema;

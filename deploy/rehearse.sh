@@ -166,3 +166,20 @@ sign_in
 finished || bad 'the run is not in the restored data'
 platform check
 ok 'the database was lost and restored from the encrypted backup'
+
+# As an auditor would: with the public key and a role that can only read.
+docker exec "$(docker ps --quiet --filter "name=$PROJECT-postgres")" \
+  psql -qU postgres platform -c "alter role platform_auditor login password 'rehearsal'"
+sed -n 's/^AUDIT_SIGNING_KEY=//p' "$work/.env" | openssl base64 -d -A | openssl pkey -inform DER -pubout >"$work/public.pem"
+verify() {
+  VERSION=v1 docker compose --env-file "$work/.env" -f "$work/compose.yml" run --rm --no-deps -T \
+    -e AUDITOR_DATABASE_URL=postgres://platform_auditor:rehearsal@postgres:5432/platform \
+    worker node packages/database/src/verify-audit.ts --key /dev/stdin --database <"$work/public.pem"
+}
+# The newest entries are signed within ten seconds.
+for _ in $(seq 1 10); do
+  if verify >"$work/log" 2>&1; then break; fi
+  sleep 3
+done
+verify >"$work/log" 2>&1 || { cat "$work/log" >&2; bad 'the audit log does not verify'; }
+ok "the audit log verifies: $(tail -1 "$work/log")"

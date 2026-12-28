@@ -83,7 +83,7 @@ The web shell moves here from Phase 4, because the brief wants each agent finish
 
 - [x] 6a Setup for one server: HTTPS, deploy with return to the old version, encrypted backups, alerts, runbook. _Rehearsed on a Mac and in CI, including a lost database. [How](deployment.md)_
 - [ ] 6b The owner chooses where it runs. Then: rent, deploy, copy backups elsewhere, measure again
-- [ ] 6c Before going live: a Caddy image without known holes, audit entries in write-once storage, a decision on a key service
+- [ ] 6c Before going live: a Caddy image without known holes, a bucket for the copies of the audit log, a decision on a key service
 
 ## Phase 7: The operational specification
 
@@ -113,7 +113,7 @@ The owner's third document, of 28 December 2026: [next evolution](next-evolution
 [gap analysis](verification/gap-analysis.md). Security and correct agents come before features.
 
 - [x] 8a Gap analysis from the source. The sandbox proves that it is cut off, approvals follow the present rules, the linter keeps effects inside tools, and a hostile repository attacks from within. _Tested in local containers; the same attacks wait for an E2B key._
-- [ ] 8b Audit log: signed seals, a copy in storage that cannot be overwritten, a verifier with rights of its own.
+- [x] 8b Audit log: signed seals, a copy in storage that cannot be overwritten, a verifier with rights of its own ([ADR 13](adr/0013-signed-audit-seals.md)). _Tested by forging a log as the owner of the database, against a local S3 server with object lock. A real bucket waits for an account, step 6c._
 - [ ] 8c Credentials move to a new key by themselves. A retention time for runs.
 - [ ] 8d Evaluations record the versions of prompt and cases. Then all five agents again with a real model, and what fails is fixed.
 - [ ] 8e Observability: workers, leases, model providers, cost of a successful task, connections, filters.

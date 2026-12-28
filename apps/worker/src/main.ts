@@ -14,7 +14,8 @@ import { stopTelemetry } from '@platform/observability/telemetry';
 import { sql } from 'drizzle-orm';
 import { createServer } from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
-import { chooseAgents, loadConfig } from './config.ts';
+import { createAuditArchive } from './audit-archive.ts';
+import { archiveSettings, chooseAgents, loadConfig } from './config.ts';
 import { createSmtpMailer } from './mailer.ts';
 import { configuredProviders, createLanguageModel } from './model.ts';
 import { createPageReader } from './agents/deep-research/read-page.ts';
@@ -58,6 +59,7 @@ const agents = createAgents({
   devops: { cluster: createCluster(systems), earlierReport: reports.devops },
 });
 const runs = chooseAgents(config.WORKER_AGENTS, [...agents.keys()]);
+const archive = archiveSettings(config);
 const worker = startWorker({
   db: database.db,
   redisUrl: config.REDIS_URL,
@@ -69,6 +71,12 @@ const worker = startWorker({
   concurrency: config.WORKER_CONCURRENCY,
   leaseMs: config.WORKER_LEASE_MS,
   release: config.RELEASE,
+  ...(config.AUDIT_SIGNING_KEY && {
+    audit: {
+      key: config.AUDIT_SIGNING_KEY,
+      ...(archive && { archive: createAuditArchive(archive) }),
+    },
+  }),
 });
 
 /** `/health/live`: the process runs. Anything else: its dependencies answer too. */
@@ -116,6 +124,8 @@ log.info(
     modelProviders: [...providers.keys()],
     webSearch: config.TAVILY_API_KEY ? 'tavily' : 'not configured',
     sandbox: config.E2B_API_KEY ? 'e2b' : 'not configured',
+    auditSignature: config.AUDIT_SIGNING_KEY ? 'on' : 'not configured',
+    auditArchive: archive ? 'on' : 'not configured',
   },
   'worker started',
 );
