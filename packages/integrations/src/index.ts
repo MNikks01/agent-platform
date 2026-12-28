@@ -1,4 +1,5 @@
 export * from './audit-source.ts';
+export * from './connection-state.ts';
 export * from './connections.ts';
 export * from './guarded-request.ts';
 export * from './kubernetes.ts';

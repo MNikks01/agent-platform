@@ -117,7 +117,7 @@ The owner's third document, of 28 December 2026: [next evolution](next-evolution
 - [x] 8c One command moves all credentials to a new key. A workspace can have finished runs erased after a number of days; without one they stay. _Tested against a real database, the command also in the server rehearsal._
 - [ ] 8d Evaluations record the versions of prompt and cases. Then all five agents again with a real model, and what fails is fixed.
 - [x] 8e Performance page: workers and what waits, runs that lost their worker, speed and errors of each model, refused tool calls, cost of a finished run, filters by agent and model provider. _Tested with scripted models, a real queue and in the browser._
-- [ ] 8e2 The state of a workspace's connections over time. Today a person checks each one by hand under Settings.
+- [x] 8e2 A worker checks each connection every five minutes. Settings shows since when it works or fails, and earlier periods of up to 90 days. _Tested against a real database, with a system that answers, refuses and is replaced during a check._
 - [x] 8f People rate finished reports: helpful or not, accuracy, evidence, what was wrong, a comment. A page counts them by agent and version, with the most frequent problem. No model gets them. The test results page compares evaluations over time. _Tested against a real database and in the browser._
 - [ ] 8g Integrations: GitHub Actions and deployments, then CloudTrail and AWS costs. Waits for the owner's accounts.
 - [ ] 8h Architecture review as an agent; more test engineering in Software Engineering; costs in DevOps. Not before 8d.
@@ -133,3 +133,16 @@ The owner's third document, of 28 December 2026: [next evolution](next-evolution
 | Integrations cannot be validated without real systems      | Each agent's milestone starts with access to one                            |
 | Model behaviour shifts                                     | Versions are recorded per run; evaluations run on every change              |
 | Experimental OpenTelemetry packages (0.x) break on upgrade | Confined to one file; telemetry is optional at runtime                      |
+
+## Needed from the owner
+
+Nothing here blocks the steps above that are open to work on. The order is by how much each one unlocks.
+
+| What                                              | What it unlocks                                                                | Steps                                 |
+| ------------------------------------------------- | ------------------------------------------------------------------------------ | ------------------------------------- |
+| Credit for a strong model                         | Knowing how good the agents are. The free model allows about 50 requests a day | 2.8, 3.1b, 3.2b, 3.3b, 3.4b, 3.5b, 8d |
+| An E2B key, with the 5 dollars that E2B asks for  | Software Engineering in its real sandbox, and the attacks on it                | 3.2b, SE-A06                          |
+| A GitHub App                                      | Private repositories, pull requests after approval, build logs, deployments    | 3.2c, 3.3c, 3.5c, 8g                  |
+| An AWS account, with an access that can only read | CloudTrail, real costs                                                         | 3.4c, 8g                              |
+| A storage bucket with object lock                 | Copies of the audit log that nobody can delete                                 | 6c                                    |
+| A server and a domain                             | Going live                                                                     | 6b, 6c                                |

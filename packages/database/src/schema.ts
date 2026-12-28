@@ -575,12 +575,37 @@ export const integration = pgTable(
     credentialType: text('credential_type').$type<IntegrationCredential['type']>().notNull(),
     /** Encrypted, and bound to this workspace, kind and address. */
     sealedCredential: text('sealed_credential').notNull(),
+    /** When a worker checks next whether it works. */
+    nextCheckAt: time('next_check_at').notNull().defaultNow(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
     primaryKey({ columns: [t.workspaceId, t.kind] }),
     policy('integration_all', 'all', inWorkspace(sql`workspace_id`)),
+  ],
+);
+
+/** A period in which a connection worked, or did not. It goes when the connection goes. */
+export const integrationState = pgTable(
+  'integration_state',
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    kind: integrationKind('kind').notNull(),
+    ok: boolean('ok').notNull(),
+    problem: text('problem'),
+    since: time('since').notNull().defaultNow(),
+    checkedAt: time('checked_at').notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'integration_state_integration_fk',
+      columns: [t.workspaceId, t.kind],
+      foreignColumns: [integration.workspaceId, integration.kind],
+    }).onDelete('cascade'),
+    index('integration_state_idx').on(t.workspaceId, t.kind, t.id),
+    policy('integration_state_all', 'all', inWorkspace(sql`workspace_id`)),
   ],
 );
 

@@ -440,7 +440,9 @@ though deleting it is still critical.
 ## Integrations
 
 - An adapter implements a small interface owned by the agent that uses it, such as `logLines`.
-- A connection can be checked on the settings screen, and the agent reports gaps in its answer. Nothing is simulated outside tests.
+- A worker asks each connected system one small question every five minutes. The settings screen shows since
+  when a connection works or fails, and anyone who manages it can check at once. The agent reports gaps in
+  its answer. Nothing is simulated outside tests.
 - Credentials are encrypted per workspace with a key from the environment
   ([ADR 9](adr/0009-connections-to-customer-systems.md)). They are decrypted for each call and never reach
   a prompt, a log or the browser.

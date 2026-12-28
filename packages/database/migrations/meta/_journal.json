@@ -127,6 +127,13 @@
       "when": 1798440069580,
       "tag": "0017_feedback",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1798442126334,
+      "tag": "0018_connection_state",
+      "breakpoints": true
     }
   ]
 }

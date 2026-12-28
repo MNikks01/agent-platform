@@ -18,6 +18,7 @@ erDiagram
   workspace ||--o{ audit_seal : seals
   audit_seal ||--o{ audit_log : covers
   agent_execution ||--o{ feedback : "rated by"
+  integration ||--o{ integration_state : "was in"
   workspace ||--o{ agent_execution : runs
   user ||--o{ agent_execution : starts
   agent_execution ||--o{ agent_execution : "asks for"
@@ -71,6 +72,15 @@ erDiagram
     jsonb metadata
     text request_id
     int seal FK
+  }
+  integration_state {
+    uuid id PK
+    uuid workspace_id FK
+    enum kind FK
+    bool ok
+    text problem
+    timestamptz since
+    timestamptz checked_at
   }
   feedback {
     uuid execution_id PK
@@ -156,6 +166,11 @@ because runs and calls would then refer to each other in a circle.
 `integration` holds a workspace's connection to one of its own systems: at most one of each kind, with its
 address and encrypted sign-in details. The credential is a column, not a table of its own, because it
 never exists without its connection.
+
+`integration_state` holds the periods in which a connection worked or failed. A check that finds what the last
+one found moves `checked_at` of the newest row, so the table grows with changes and not with checks. When a new
+period begins, those that ended more than 90 days ago go. An answer is dropped if the connection was saved
+again during the check.
 
 ## Planned
 
