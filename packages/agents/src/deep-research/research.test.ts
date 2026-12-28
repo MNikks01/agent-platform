@@ -116,6 +116,18 @@ describe('judging claims', () => {
     expect(two(claim('c2', 's3', 'two'))).toEqual(['single_source', 'single_source']);
     expect(two(claim('c2', 's2', 'two', false))).toEqual(['single_source', 'unverified']);
   });
+  it('takes a passage that repeats another one, only shorter, for the same text', () => {
+    const claims = [
+      claim('c1', 's1', 'The bridge opened in 1932, after nine years of work.'),
+      claim('c2', 's2', 'The bridge opened in 1932'),
+    ];
+    const same = [['c1', 'c2']] as never;
+    expect(statuses(claims, { same })).toEqual(['single_source', 'single_source']);
+    const own = claim('c3', 's2', 'Since 1932 people have crossed the bridge');
+    expect(statuses([...claims, own], { same: [['c1', 'c2', 'c3']] as never })).toContain(
+      'corroborated',
+    );
+  });
   it('lets a dispute win over agreement and ignores unknown ids', () => {
     const claims = [claim('c1', 's1', 'one'), claim('c2', 's2', 'two'), claim('c3', 's3', 'three')];
     expect(

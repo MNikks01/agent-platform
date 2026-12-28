@@ -402,7 +402,7 @@ function fromMetric(
       points: Point[];
     }[];
   },
-): Found[] {
+): { found: Found[]; left: number } {
   const found = result.series.flatMap(({ labels, change, restarts, points }): Found[] => {
     const where = labelText(labels);
     const base = {
@@ -442,9 +442,10 @@ function fromMetric(
     const title = `${query.metric}${where && ` (${where})`}${MEASURE[query.measure]}`;
     return [{ ...base, kind: 'metric' as const, title }];
   });
-  const changed = found.filter(({ state }) => state !== 'normal').slice(0, MAX_CHANGED);
+  const changed = found.filter(({ state }) => state !== 'normal');
   // One quiet series is worth keeping: it can rule a suspicion out.
-  return changed.length ? changed : found.filter(({ kind }) => kind === 'metric').slice(0, 1);
+  const kept = changed.length ? changed : found.filter(({ kind }) => kind === 'metric').slice(0, 1);
+  return { found: kept.slice(0, MAX_CHANGED), left: Math.max(0, changed.length - MAX_CHANGED) };
 }
 
 const TROUBLE =
@@ -666,7 +667,7 @@ export function createIncidentAgent(adapters: Partial<IncidentAdapters> = {}) {
 
   return defineAgent({
     id: 'incident-response',
-    version: '7',
+    version: '8',
     name: 'Incident Response',
     description:
       'Investigates an incident from your metrics and logs: what changed, when, and the likely cause. It only reads, and recommends what to do.',
@@ -843,7 +844,10 @@ memory, connections and queues, failing dependencies). ${QUERY_HELP}`,
               if (result.total === 0 && query.metric !== 'ALERTS') {
                 gaps.push(`${result.query} returned no data.`);
               }
-              return fromMetric(query, result);
+              const { found, left } = fromMetric(query, result);
+              if (left)
+                gaps.push(`${result.query} changed in ${left} more places than are listed.`);
+              return found;
             }, failed(query.metric)),
           ),
           ...state.logQueries.map((query) =>
@@ -999,7 +1003,9 @@ Do not put ids in the text, and do not state numbers that are not in the evidenc
         );
         const ids = new Set(evidence.map((item) => item.id));
         const existing = (list: string[]) => [...new Set(list)].filter((id) => ids.has(id));
-        const causes = answer.causes.slice(0, 3).map((cause) => {
+        // A model now and then fills the form with dots or nothing.
+        const stated = answer.causes.filter(({ statement }) => /\p{L}{3}/u.test(statement));
+        const causes = stated.slice(0, 3).map((cause) => {
           const checked = {
             ...cause,
             supports: existing(cause.supports),

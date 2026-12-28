@@ -339,9 +339,15 @@ export function judge(
   const corroborated = new Set<string>();
   for (const group of review.same) {
     const members = [...new Set(group)].flatMap((id) => usable.get(id) ?? []);
-    // The same words on two sites are one text copied, not two sources.
-    const quotes = new Map(members.map((c) => [normalise(c.quote), sites.get(c.sourceId)]));
-    if (new Set(quotes.values()).size > 1) members.forEach((c) => corroborated.add(c.id));
+    // The same words on two sites, or a part of them, are one text copied, not two sources.
+    const isIndependent = (a: Claim, b: Claim) => {
+      const [one, other] = [normalise(a.quote), normalise(b.quote)];
+      const isCopy = one.includes(other) || other.includes(one);
+      return sites.get(a.sourceId) !== sites.get(b.sourceId) && !isCopy;
+    };
+    if (members.some((a) => members.some((b) => isIndependent(a, b)))) {
+      members.forEach((c) => corroborated.add(c.id));
+    }
   }
   return claims.map((c) => ({
     ...c,
@@ -413,7 +419,7 @@ export function createResearchAgent(adapters: Partial<ResearchAdapters> = {}) {
 
   return defineAgent({
     id: 'deep-research',
-    version: '4',
+    version: '5',
     name: 'Deep Research',
     description:
       'Answers a question from public web pages and PDFs. Every statement links to a quotation that was checked against its page.',

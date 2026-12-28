@@ -1,7 +1,8 @@
 import type { Message } from '@platform/agent-runtime';
 import { describe, expect, it } from 'vitest';
+import { drive } from '../../evals/shared/drive.ts';
 import { isTestFile } from './code-safety.ts';
-import { detectCommands, trimConversation } from './engineering.ts';
+import { createEngineeringAgent, detectCommands, trimConversation } from './engineering.ts';
 import { quote, repositoryTools } from './repository.ts';
 
 describe('commands', () => {
@@ -75,4 +76,29 @@ it('drops the oldest tool results when a conversation grows too long', () => {
   expect(trimmed[0]).toEqual(messages[0]);
   expect(trimmed[3]).toEqual(messages[3]);
   expect(trimConversation(messages, 10_000)).toEqual(messages);
+});
+
+it.each([
+  ['NO_TEST_COMMAND', {}],
+  ['INSTALL_FAILED', { installCommand: 'false', testCommand: 'true' }],
+])('removes its sandbox when it gives up: %s', async (code, commands) => {
+  const open = new Set<string>();
+  const sandbox = {
+    create: () => Promise.resolve([...open.add('box')][0]!),
+    disconnect: () => Promise.resolve(),
+    exec: (_: string, script: string) =>
+      Promise.resolve({ exitCode: script.includes('{ false') ? 1 : 0, stdout: '' }),
+    write: () => Promise.resolve(),
+    destroy: (id: string) => Promise.resolve(void open.delete(id)),
+  };
+  const model = { generate: () => Promise.reject(new Error('not asked')) };
+  const input = {
+    repository: 'https://github.com/owner/name',
+    task: 'Fix the bug in it',
+    ...commands,
+  };
+  await expect(drive(createEngineeringAgent({ sandbox }), input, model)).rejects.toMatchObject({
+    code,
+  });
+  expect(open.size).toBe(0);
 });

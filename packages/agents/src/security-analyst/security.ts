@@ -7,7 +7,15 @@ import {
   type SecurityIncident,
 } from '@platform/contracts';
 import { z } from 'zod';
-import { assess, correlate, detect, TITLES, type Finding, type Importance } from './detections.ts';
+import {
+  assess,
+  byWeight,
+  correlate,
+  detect,
+  TITLES,
+  type Finding,
+  type Importance,
+} from './detections.ts';
 import { explain } from '../shared/explain.ts';
 import { noMonitoring, type Monitoring, type MonitoringContext } from '../shared/monitoring.ts';
 import { notConfigured } from '../shared/not-configured.ts';
@@ -71,7 +79,7 @@ const unavailable = (name: string, note: string): Read => ({
 
 async function readLogs(
   monitoring: Monitoring,
-  { from, to }: z.output<typeof span>,
+  { from, start: examined, to }: z.output<typeof span>,
   streams: string,
   context: MonitoringContext,
 ): Promise<Read> {
@@ -96,10 +104,19 @@ async function readLogs(
     const events: SecurityEvent[] = [];
     let lines = 0;
     let complete = true;
+    let stopped = '';
     for (let index = 0; index < SLICES; index++) {
       const start = from + index * width;
       const slice = { from: start, to: start + width, step: 60, limit: LINES };
-      const read = await monitoring.logLines(query, slice, context);
+      let read;
+      try {
+        read = await monitoring.logLines(query, slice, context);
+      } catch (error) {
+        // Without the time that was asked about, the rest is of no use.
+        if (start <= examined) throw error;
+        stopped = ` Reading stopped at ${iso(start)}: ${messageOf(error)}.`;
+        break;
+      }
       lines += read.lines.length;
       complete &&= read.lines.length < LINES;
       events.push(...read.lines.flatMap(({ time, line }) => eventFromLine(time, line) ?? []));
@@ -107,14 +124,16 @@ async function readLogs(
     const understood = `${events.length} of ${lines} lines that could matter were understood.`;
     return {
       events,
-      source: complete
-        ? { name, state: 'read', events: events.length, note: understood }
-        : {
-            name,
-            state: 'partly_read',
-            events: events.length,
-            note: `${understood} There were more than could be read, so something may be missing.`,
-          },
+      source: stopped
+        ? { name, state: 'partly_read', events: events.length, note: understood + stopped }
+        : complete
+          ? { name, state: 'read', events: events.length, note: understood }
+          : {
+              name,
+              state: 'partly_read',
+              events: events.length,
+              note: `${understood} There were more than could be read, so something may be missing.`,
+            },
     };
   } catch (error) {
     return unavailable(name, `${messageOf(error)}.`);
@@ -180,9 +199,12 @@ export function analyse(events: SecurityEvent[], start: number, weight: Importan
     .map((group) => ({ group, ...assess(group, weight) }))
     .sort((a, b) => b.score - a.score);
   const findings: SecurityFinding[] = [];
+  let unlisted = 0;
   const incidents = groups.slice(0, MAX_INCIDENTS).map(({ group, ...assessment }, index) => {
+    const worst = new Set([...group].sort(byWeight).slice(0, MAX_LISTED));
+    unlisted += group.length - worst.size;
     const own = group
-      .slice(0, MAX_LISTED)
+      .filter((finding) => worst.has(finding))
       .map((finding, i) => present(finding, `f${findings.length + i + 1}`));
     findings.push(...own);
     const all = (key: 'identities' | 'addresses' | 'resources') =>
@@ -196,7 +218,7 @@ export function analyse(events: SecurityEvent[], start: number, weight: Importan
       findings: own.map(({ id }) => id),
     };
   });
-  return { findings, incidents, left: groups.length - incidents.length };
+  return { findings, incidents, left: groups.length - incidents.length, unlisted };
 }
 
 const scanTool = ({ monitoring, audit }: SecuritySources) =>
@@ -204,7 +226,7 @@ const scanTool = ({ monitoring, audit }: SecuritySources) =>
     name: 'security.scan',
     description:
       'Reads sign-in and access logs and the audit log, and looks for known patterns of attack.',
-    version: '1',
+    version: '2',
     permission: 'audit:read',
     risk: 'low',
     effect: 'reads',
@@ -219,6 +241,8 @@ const scanTool = ({ monitoring, audit }: SecuritySources) =>
       incidents: z.array(incident),
       /** Less severe incidents that did not fit. */
       left: z.number(),
+      /** Less severe findings of the incidents that are listed. */
+      unlisted: z.number(),
     }),
     target: () => 'sign-in logs and the audit log',
     async execute({ window, streams, importance: weight }, context) {
@@ -393,7 +417,7 @@ export function createSecurityAgent(adapters: Partial<SecuritySources> = {}) {
 
   return defineAgent({
     id: 'security-analyst',
-    version: '2',
+    version: '3',
     name: 'Security Analyst',
     description:
       'Looks for signs of an attack in your sign-in logs and this workspace’s audit log, rates them and says what to do. It only reads.',
@@ -446,6 +470,9 @@ export function createSecurityAgent(adapters: Partial<SecuritySources> = {}) {
             .filter((item) => item.state !== 'read')
             .map(({ name, note }) => `${name}: ${note}`),
           ...(result.left ? [`${result.left} less severe incidents are not listed.`] : []),
+          ...(result.unlisted
+            ? [`${result.unlisted} less severe findings of these incidents are not listed.`]
+            : []),
           LIMITS_OF_VIEW,
         ];
         const { sources: read, findings } = result;

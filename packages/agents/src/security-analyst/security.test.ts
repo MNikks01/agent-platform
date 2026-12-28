@@ -11,6 +11,7 @@ import { assess, busiest, correlate, detect } from './detections.ts';
 import type { Monitoring } from '../shared/monitoring.ts';
 import { eventFromAudit, eventFromLine, type SecurityEvent } from './security-events.ts';
 import {
+  analyse,
   createAliases,
   createSecurityAgent,
   type PastReview,
@@ -127,6 +128,61 @@ describe('a review', () => {
     );
     expect(report.sources[0]).toMatchObject({ state: 'partly_read' });
     expect(report.unknowns.join()).toContain('may be missing');
+  });
+
+  it('keeps what it read when the logs stop answering halfway', async () => {
+    const whole = sourcesOf(guessed!);
+    let slices = 0;
+    const { report } = await investigate({
+      ...whole,
+      monitoring: {
+        ...whole.monitoring,
+        logLines: (query, { from, to, ...rest }, context) => {
+          slices++;
+          if (slices > 11) return Promise.reject(new ToolError('X', 'Loki is down'));
+          // Everything comes with the first answer, wherever in time the attack lies.
+          const span = slices === 1 ? { from: 0, to: 2 * to } : { from, to: from };
+          return whole.monitoring.logLines(query, { ...rest, ...span }, context);
+        },
+      },
+    });
+    expect(report.sources[0]).toMatchObject({ state: 'partly_read' });
+    expect(report.incidents.length).toBeGreaterThan(0);
+    expect(report.unknowns.join()).toContain('Loki is down');
+  });
+
+  it('lists the worst findings of a large incident, and says how many are left out', () => {
+    const start = 1_000_000;
+    const event = (time: number, address: string, outcome: 'success' | 'failure') => ({
+      time,
+      source: 'logs' as const,
+      category: 'sign_in' as const,
+      outcome,
+      identity: 'bob',
+      address,
+      resource: null,
+      text: '',
+    });
+    const places = Array.from({ length: 25 }, (_, i) =>
+      event(start + i, `46.1.1.${i + 1}`, 'success'),
+    );
+    const guesses = Array.from({ length: 6 }, (_, i) =>
+      event(start + 100 + i, '45.1.1.1', 'failure'),
+    );
+    const seen = analyse(
+      [
+        event(start - 100, '44.1.1.1', 'success'),
+        ...places,
+        ...guesses,
+        event(start + 200, '45.1.1.1', 'success'),
+      ],
+      start,
+      'normal',
+    );
+    expect(seen.incidents).toHaveLength(1);
+    expect(seen.findings).toHaveLength(20);
+    expect(seen.findings.map(({ kind }) => kind)).toContain('sign_in_after_failures');
+    expect(seen.unlisted).toBe(6);
   });
 
   it('points out who stood out before, but not in the same hours or without a link', async () => {

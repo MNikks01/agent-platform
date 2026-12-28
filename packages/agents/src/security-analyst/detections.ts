@@ -196,6 +196,8 @@ const POINTS: Record<Kind, number> = {
   first_admin_command: 25,
   new_address: 20,
 };
+/** Sorts the most severe kind first. */
+export const byWeight = (a: Finding, b: Finding) => POINTS[b.kind] - POINTS[a.kind];
 export const TITLES: Record<Kind, string> = {
   sign_in_after_failures: 'Sign-in after many failures',
   password_spraying: 'One address tried many identities',
