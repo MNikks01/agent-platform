@@ -1,0 +1,79 @@
+# Runbook: Software Engineering
+
+Finds and fixes a fault, makes a change, or reviews a repository or a branch. It hands over a patch and never pushes.
+What is the same for all agents is in the [overview](README.md).
+
+## Operate
+
+Give the address of a public repository, what to do, and a branch or commit if it is not the default one. If the
+project has no lock file or an unusual setup, give the commands for installing and testing. A review runs nothing of
+the repository.
+
+Before you use a patch, read `verified`, `reproduced` and `warnings` in the report. `verified` means that the tests
+passed in a second, fresh sandbox. It does not mean that the change is right.
+
+## Integrations
+
+- **A sandbox service:** E2B. Required.
+- **Public Git repositories** over HTTPS. Private ones need the GitHub App, which does not exist yet.
+- **osv.dev** for known vulnerabilities. Without it the report says that packages were not checked.
+
+## Permissions
+
+`execution:run` to start, `execution:read` to read reports. The tools work on a copy in the sandbox:
+
+- Reading: `repository.open`, `repository.compare`, `repository.locate`, `repository.search`, `repository.read`,
+  `repository.diff`, `packages.check`
+- Working in the copy: `repository.install`, `repository.test`, `repository.edit`, `repository.write`,
+  `repository.verify`
+- Protecting and tidying: `repository.isolate`, `repository.close`
+
+In the mode `ADVISORY` or stricter only reviews work, because a fix has to install and test.
+
+## Configuration
+
+`E2B_API_KEY` in the worker's `.env`. The platform's other keys never reach the sandbox. Model and limits: the
+agent's settings. A run can take up to 50 minutes and 1.5 million tokens, so set a limit in dollars first.
+
+## Common failures
+
+| Code                                                                | Meaning                                                    | Do                                                                   |
+| ------------------------------------------------------------------- | ---------------------------------------------------------- | -------------------------------------------------------------------- |
+| `NOT_CONFIGURED`                                                    | No key for the sandbox service                             | Set `E2B_API_KEY`, deploy the same version                           |
+| `SANDBOX_KEY_REJECTED`, `SANDBOX_LIMIT`                             | The service refuses the key, or the plan has no room       | Replace the key; wait for other runs, or change the plan             |
+| `SANDBOX_GONE`                                                      | The sandbox ended before the run did                       | Start again                                                          |
+| `NETWORK_STILL_OPEN`                                                | The sandbox could still reach the internet. It was removed | **Turn the agent off** and escalate. Do not start again              |
+| `REPOSITORY_FAILED`                                                 | The repository, branch or commit cannot be read            | Check the address, and that it is public                             |
+| `INSTALL_FAILED`                                                    | Dependencies did not install                               | Give the right command. Packages from private registries do not work |
+| `NO_TEST_COMMAND`                                                   | No tests were recognised                                   | Give the test command                                                |
+| `NOTHING_CHANGED`                                                   | A review found no difference to the other branch           | Check the name of the branch                                         |
+| `CHANGE_TOO_LARGE`, `PATCH_TOO_LARGE`, `FILE_TOO_LARGE`             | Too much for one run                                       | Split the task, or review a smaller part                             |
+| `PASSAGE_NOT_UNIQUE`, `SEARCH_FAILED`, `NOT_FOUND`, `SECRET_HIDDEN` | A call of the model did not fit. The run goes on           | Nothing                                                              |
+| `ADVISORIES_FAILED`                                                 | osv.dev did not answer. The run goes on                    | Check new packages yourself                                          |
+
+## Troubleshooting
+
+- **The patch is marked as not working:** open the last test output in the run. Often the tests failed before the
+  change too, which the first test run shows.
+- **`reproduced` is false:** the changed tests also pass without the change, so they do not prove the fix.
+- **The run ends at the turn limit:** describe the fault more precisely, with the file or the failing test.
+
+## Recovery
+
+Nothing outside the sandbox changes, so starting again is safe. A run that ends early leaves its sandbox to end by
+itself within an hour. It can also be ended in the E2B dashboard.
+
+## Known limitations
+
+It has not yet run in the real sandbox service, only in local containers. It cannot push or open pull requests. It
+installs what the project's lock file or your command says. Hidden faults in tests that already pass stay hidden.
+
+## Monitoring
+
+Under Performance: the time of `repository.install` and `repository.test`, and the share of runs that reach their
+limits. Watch the cost for a finished run more closely than with the other agents.
+
+## Escalation
+
+`NETWORK_STILL_OPEN`, or anything that suggests that code left the sandbox: treat it as a security incident, turn the
+agent off, and tell whoever runs the server at once. Everything else as in the [overview](README.md#escalation).
