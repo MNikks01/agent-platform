@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useMemo, useState, type ReactNode } from 'react';
 import { ApprovalCard } from '../../../../../components/approval-card.tsx';
-import { Output } from '../../../../../components/output.tsx';
+import { Output } from '../../../../../agents/index.tsx';
 import {
   Button,
   Confirm,

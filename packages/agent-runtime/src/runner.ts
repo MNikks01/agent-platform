@@ -37,7 +37,7 @@ const tokens = meter.createCounter('agent.model.tokens');
 
 export interface Notifier {
   /** Asks a worker to pick the run up. Best effort: the sweeper finds runs this misses. */
-  enqueue(ref: ExecutionRef, generation: number): Promise<void>;
+  enqueue(run: Execution): Promise<void>;
   /** Tells open event streams to look again. Best effort: they also look on a timer. */
   changed(executionId: string): Promise<void>;
 }
@@ -596,8 +596,7 @@ class Run {
     if (row?.status === 'QUEUED') await this.requeue(row);
     if (row?.status === 'CANCELLED') await enqueueParent(this.deps, this.ref, row);
     if (child?.status === 'QUEUED') {
-      const ref = { ...this.ref, executionId: child.id };
-      await notify(this.deps, this.deps.notifier.enqueue(ref, child.queueGeneration));
+      await notify(this.deps, this.deps.notifier.enqueue(child));
     }
   }
 
@@ -616,7 +615,7 @@ class Run {
   }
 
   private requeue(row: Execution) {
-    return notify(this.deps, this.deps.notifier.enqueue(this.ref, row.queueGeneration));
+    return notify(this.deps, this.deps.notifier.enqueue(row));
   }
 
   private changed(): void {
@@ -652,7 +651,7 @@ async function enqueueParent(
     const [row] = await withContext(deps.db, parent, (tx) =>
       tx.select().from(agentExecution).where(eq(agentExecution.id, parentExecutionId)),
     );
-    if (row?.status === 'QUEUED') await deps.notifier.enqueue(parent, row.queueGeneration);
+    if (row?.status === 'QUEUED') await deps.notifier.enqueue(row);
     await deps.notifier.changed(parentExecutionId);
   };
   await notify(deps, wake());
@@ -685,7 +684,7 @@ export async function recoverExecutions(
     };
     const recovered = await withContext(deps.db, ref, (tx) => recover(tx, ref));
     if (recovered?.status === 'QUEUED') {
-      await notify(deps, deps.notifier.enqueue(ref, recovered.queueGeneration));
+      await notify(deps, deps.notifier.enqueue(recovered));
     }
     if (recovered && isFinished(recovered.status)) await enqueueParent(deps, ref, recovered);
     await notify(deps, deps.notifier.changed(ref.executionId));

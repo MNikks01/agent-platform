@@ -9,7 +9,7 @@ import {
 } from '@platform/agent-runtime';
 import type { ExecutionStatus, Role } from '@platform/contracts';
 import { createDatabase, schema, withContext } from '@platform/database';
-import { createNotifier, createQueue } from '@platform/messaging';
+import { createNotifier, createQueues } from '@platform/messaging';
 import { createLogger } from '@platform/observability';
 import { asc, eq } from 'drizzle-orm';
 import { Redis } from 'ioredis';
@@ -55,8 +55,8 @@ export async function startRuntime(redisDb: number) {
   });
   const { db } = database;
   const redis = new Redis(redisUrl, { maxRetriesPerRequest: 1 });
-  const queue = createQueue(redis);
-  const notifier = createNotifier(queue, redis);
+  const queues = createQueues(redis);
+  const notifier = createNotifier(queues, redis);
   const log = createLogger(process.env.TEST_LOG_LEVEL ?? 'silent');
   const sent: Parameters<Mailer['send']>[0][] = [];
   const mail = { failing: false };
@@ -118,18 +118,20 @@ export async function startRuntime(redisDb: number) {
     databaseUrl: databaseUrl.href,
     redisUrl,
     redis,
-    queue,
+    queues,
     notifier,
     owner,
     addMember,
     sent,
     mail,
     read,
-    worker(agents: Agent[], model: LanguageModel = noModel) {
+    /** `runs`: the agents whose runs it takes, all of them unless told otherwise. */
+    worker(agents: Agent[], model: LanguageModel = noModel, runs = agents.map(({ id }) => id)) {
       const worker = startWorker({
         db,
         redisUrl,
         agents: createRegistry(agents),
+        runs,
         model,
         mailer,
         log,
@@ -146,22 +148,13 @@ export async function startRuntime(redisDb: number) {
         input: agent.input.parse(input),
         maxActivePerWorkspace: 1_000,
       });
-      const { id, workspaceId, initiatedBy, queueGeneration } = execution;
-      await notifier.enqueue(
-        { executionId: id, workspaceId, userId: initiatedBy },
-        queueGeneration,
-      );
-      return id;
+      await notifier.enqueue(execution);
+      return execution.id;
     },
     cancel: (executionId: string) => cancelExecution(db, owner, executionId),
     async decide(approvalId: string, decision: 'approve' | 'reject', caller = owner) {
       const { resume } = await decideApproval(db, caller, approvalId, { decision });
-      if (!resume) return;
-      const { id, workspaceId, initiatedBy, queueGeneration } = resume;
-      await notifier.enqueue(
-        { executionId: id, workspaceId, userId: initiatedBy },
-        queueGeneration,
-      );
+      if (resume) await notifier.enqueue(resume);
     },
     waitFor: (executionId: string, status: ExecutionStatus) =>
       vi.waitFor(
@@ -174,7 +167,7 @@ export async function startRuntime(redisDb: number) {
       ),
     async stop() {
       await Promise.all(workers.map((worker) => worker.stop()));
-      await queue.close();
+      await queues.close();
       redis.disconnect();
       await database.close();
       await admin.end();

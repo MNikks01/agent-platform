@@ -117,11 +117,13 @@ apps/api            HTTP API
   src/common        access control, errors
   src/modules       one file per feature: auth, workspaces, members, executions, approvals...
 apps/web            web app (Next.js); talks to the API from the browser
+  src/agents        one folder per agent: how it shows what it found
 apps/worker         runs agents, recovers lost runs, sends mail; model providers
-  src/web           web search, guarded page fetcher
-  src/sandbox.ts    the sandbox service
+  src/agents        what single agents need: web search and pages, the sandbox service
 packages/agent-runtime  lifecycle, step runner, tool executor, approvals
 packages/agents     the agents themselves
+  src               one folder per agent, and what they share
+  evals             the evaluation set of each
 packages/contracts  request and response schemas, roles, permissions
 packages/database   schema, migrations, tenant context
 packages/messaging  the queue and change notifications

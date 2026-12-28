@@ -85,6 +85,13 @@
       "when": 1798386714570,
       "tag": "0011_agent_handoffs",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798423599188,
+      "tag": "0012_fair_recovery",
+      "breakpoints": true
     }
   ]
 }

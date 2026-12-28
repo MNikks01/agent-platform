@@ -1,5 +1,5 @@
 import { RunError, type LanguageModel } from '@platform/agent-runtime';
-import { diagnosticAgent } from '@platform/agents';
+import { diagnosticAgent } from '@platform/agents/diagnostic';
 import { expect, it } from 'vitest';
 import { evaluate, type Case } from './evaluate.ts';
 

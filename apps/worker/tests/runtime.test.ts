@@ -1,5 +1,6 @@
 import {
   defineAgent,
+  defineHandoff,
   defineTool,
   recoverExecutions,
   runExecution,
@@ -11,7 +12,7 @@ import {
   type Agent,
   type LanguageModel,
 } from '@platform/agent-runtime';
-import { diagnosticAgent } from '@platform/agents';
+import { diagnosticAgent } from '@platform/agents/diagnostic';
 import { EXECUTION_STATUSES, type Mode } from '@platform/contracts';
 import { schema, withContext } from '@platform/database';
 import { and, eq, sql } from 'drizzle-orm';
@@ -996,7 +997,7 @@ describe('crash recovery', () => {
 
   it('finds a run whose job never reached Redis', async () => {
     const id = await r.start(diagnosticAgent, { scenario: 'ok' });
-    await r.queue.obliterate({ force: true });
+    await r.queues.of(diagnosticAgent.id).obliterate({ force: true });
     work([diagnosticAgent]);
     await r.waitFor(id, 'COMPLETED');
   });
@@ -1069,6 +1070,66 @@ describe('crash recovery', () => {
       await new Promise((resolve) => survivor.once('exit', resolve));
     }
     expect(survivor.exitCode).toBe(0);
+  });
+});
+
+describe('agents apart from each other', () => {
+  it('takes only the runs of the agents it was given', async () => {
+    const other = testAgent([], { first: async () => ({ done: 'done' }) });
+    const known = [diagnosticAgent, other];
+    work(known, undefined, [diagnosticAgent.id]);
+    const waiting = await r.start(other, {});
+    await r.waitFor(await r.start(diagnosticAgent, { scenario: 'ok' }), 'COMPLETED');
+    // Longer than a round of recovery, which queues the run again but must not take it.
+    await delay(LEASE_MS);
+    expect((await r.read(waiting)).run).toMatchObject({ status: 'QUEUED', stepsUsed: 0 });
+    const second = r.worker(known, undefined, [other.id]);
+    await r.waitFor(waiting, 'COMPLETED');
+    await second.stop();
+  });
+
+  it('lets an agent ask one that another worker runs', async () => {
+    const asked = testAgent([], {
+      first: async () => ({ done: 'an answer' }),
+    });
+    const handoff = defineHandoff({
+      to: asked.id,
+      description: 'asks',
+      maxMinutes: 1,
+      maxTokens: 1_000,
+    });
+    const asking = testAgent([handoff], {
+      async first({ call }) {
+        const question = { task: 'look', reason: 'to know', evidence: ['e1'], input: {} };
+        return { done: await call(handoff, question) };
+      },
+    });
+    const known = [asking, asked];
+    work(known, undefined, [asking.id]);
+    const second = r.worker(known, undefined, [asked.id]);
+    const { run } = await r.waitFor(await r.start(asking, {}), 'COMPLETED');
+    expect(run.output).toMatchObject({ status: 'completed', report: 'an answer' });
+    await second.stop();
+  });
+
+  it('recovers the runs of one agent though many of another wait without a worker', async () => {
+    const [idle, broken, lost] = [1, 2, 3].map(() => testAgent([], {}));
+    const crowd = await Promise.all(Array.from({ length: 6 }, () => r.start(idle!, {})));
+    const crashed = await r.start(broken!, {});
+    const jobless = await r.start(lost!, {});
+    await withContext(r.db, r.owner, (tx) =>
+      tx
+        .update(agentExecution)
+        .set({ status: 'RUNNING', leaseOwner: crypto.randomUUID(), leaseExpiresAt: new Date(0) })
+        .where(eq(agentExecution.id, crashed)),
+    );
+    const { rows } = await r.db.execute<{ execution_id: string }>(
+      sql`select * from due_executions(interval '0', 3)`,
+    );
+    const due = rows.map((row) => row.execution_id);
+    expect(due[0]).toBe(crashed);
+    expect(due.slice(1)).toEqual(expect.arrayContaining([jobless]));
+    for (const id of [...crowd, jobless]) await r.cancel(id);
   });
 });
 

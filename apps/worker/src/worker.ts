@@ -6,7 +6,7 @@ import {
   type LanguageModel,
 } from '@platform/agent-runtime';
 import type { Database } from '@platform/database';
-import { createNotifier, createQueue, QUEUE_NAME, type ExecutionJob } from '@platform/messaging';
+import { createNotifier, createQueues, queueOf, type ExecutionJob } from '@platform/messaging';
 import type { Logger } from '@platform/observability';
 import { Worker } from 'bullmq';
 import { Redis } from 'ioredis';
@@ -17,48 +17,60 @@ import { purgeExpired, sendDueEmails } from './maintenance.ts';
 export interface WorkerOptions {
   db: Database;
   redisUrl: string;
+  /** All agents: a run may ask one whose runs another worker takes. */
   agents: AgentRegistry;
+  /** The agents whose runs this worker takes, by id. */
+  runs: readonly string[];
   model: LanguageModel;
   mailer: Mailer;
   log: Logger;
+  /** Runs of each agent at once. */
   concurrency: number;
   leaseMs: number;
   release: string;
 }
 
-/** Runs queued executions, recovers lost ones, sends mail and removes expired rows. */
+/**
+ * Runs queued executions of the chosen agents. Every worker also recovers lost runs of all agents,
+ * sends mail and removes expired rows.
+ */
 export function startWorker(options: WorkerOptions) {
-  const { db, agents, model, mailer, log, leaseMs, release } = options;
+  const { db, agents, runs, model, mailer, log, leaseMs, release } = options;
   // BullMQ blocks on this connection, so its commands must wait instead of failing.
   const redis = new Redis(options.redisUrl, { maxRetriesPerRequest: null });
   redis.on('error', (err: Error) => log.error({ err }, 'redis connection failed'));
-  const queue = createQueue(redis);
-  const notifier = createNotifier(queue, redis);
+  const queues = createQueues(redis);
+  const notifier = createNotifier(queues, redis);
   const heartbeatMs = Math.min(2_000, leaseMs / 5);
   const runtime = { db, agents, model, notifier, log, leaseMs, heartbeatMs, release };
   const shutdown = new AbortController();
 
-  const worker = new Worker<ExecutionJob>(
-    QUEUE_NAME,
-    ({ data: { trace, ...ref } }) =>
-      context.with(propagation.extract(context.active(), trace), () =>
-        runExecution(runtime, ref, shutdown.signal),
-      ),
-    {
-      connection: redis,
-      concurrency: options.concurrency,
-      removeOnComplete: { count: 0 },
-      removeOnFail: { count: 0 },
-    },
-  );
-  worker.on('error', (err) => log.error({ err }, 'queue worker error'));
-  // The run itself is safe: it stays QUEUED or its lease runs out, and recovery finds it.
-  worker.on('failed', (job, err) => log.error({ err, jobId: job?.id }, 'job failed'));
+  const workers = runs.map((agent) => {
+    const worker = new Worker<ExecutionJob>(
+      queueOf(agent),
+      ({ data: { trace, ...ref } }) =>
+        context.with(propagation.extract(context.active(), trace), () =>
+          runExecution(runtime, ref, shutdown.signal),
+        ),
+      {
+        connection: redis,
+        concurrency: options.concurrency,
+        removeOnComplete: { count: 0 },
+        removeOnFail: { count: 0 },
+      },
+    );
+    worker.on('error', (err) => log.error({ err, agent }, 'queue worker error'));
+    // The run itself is safe: it stays QUEUED or its lease runs out, and recovery finds it.
+    worker.on('failed', (job, err) => log.error({ err, agent, jobId: job?.id }, 'job failed'));
+    return worker;
+  });
 
   const depth = metrics.getMeter('worker').createObservableGauge('agent.queue.depth');
   depth.addCallback(async (result) => {
-    const counts = await queue.getJobCounts('waiting', 'active');
-    for (const [state, value] of Object.entries(counts)) result.observe(value, { state });
+    for (const agent of runs) {
+      const counts = await queues.of(agent).getJobCounts('waiting', 'active');
+      for (const [state, value] of Object.entries(counts)) result.observe(value, { agent, state });
+    }
   });
 
   /** Repeats a task until shutdown. One failure is logged and the next round tries again. */
@@ -81,8 +93,8 @@ export function startWorker(options: WorkerOptions) {
     /** Lets each run reach the end of its step, then hands it back to the queue. */
     async stop() {
       shutdown.abort();
-      await Promise.all([worker.close(), ...loops]);
-      await queue.close();
+      await Promise.all([...workers.map((worker) => worker.close()), ...loops]);
+      await queues.close();
       redis.disconnect();
     },
   };

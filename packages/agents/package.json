@@ -5,7 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./evals": "./evals/index.ts"
+    "./evals/*": "./evals/*/index.ts",
+    "./*": "./src/*/index.ts"
   },
   "dependencies": {
     "@platform/agent-runtime": "workspace:*",

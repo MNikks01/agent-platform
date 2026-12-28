@@ -98,6 +98,7 @@ and what exists is compared in [general requirements](verification/requirements.
 - [x] 7j Four modes for each agent and workspace, decided in one place; a record of refused tool calls; spans and metrics for tool calls.
 - [x] 7e One agent asks another for help, with its own permission check, depth, time and cost limits. _Incident Response asks DevOps when what changed belongs to Kubernetes. Tested with scripted replies, not with a real model._
 - [x] 7k More scenarios without a new connection: features, refactorings and tests (SE-04, SE-05, SE-09), packages of a repository (SE-12), problems gone after a fix (DO-20), who stood out before (SA-17), further questions (DR-17), limits of sources (DR-16), and tests for what had none. _What is new was tested with scripted replies only. The evaluations of Incident Response and Software Engineering with a free real model cover what they did before._
+- [x] 7l Each agent is a module of its own in the backend and the frontend, with its own queue. `WORKER_AGENTS` gives an agent workers of its own ([ADR 11](adr/0011-agents-as-modules.md)). _Tested: a worker takes only the runs of its agents, one agent asks another that a second worker runs, and the linter refuses imports between agents._
 - [ ] 7f Feedback on reports, and a dashboard with durations, failures and approvals.
 - [ ] 7g Export of a workspace, and a retention time for runs.
 - [ ] 7h A runbook, a review from five perspectives and a verification report for each agent. Then the acceptance report.

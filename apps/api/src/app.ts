@@ -5,7 +5,7 @@ import swagger from '@fastify/swagger';
 import swaggerUi from '@fastify/swagger-ui';
 import type { AgentRegistry } from '@platform/agent-runtime';
 import type { Database } from '@platform/database';
-import { createNotifier, createQueue } from '@platform/messaging';
+import { createNotifier, createQueues } from '@platform/messaging';
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from 'fastify';
 import {
   jsonSchemaTransform,
@@ -85,9 +85,9 @@ export async function buildApp({
     await app.register(swaggerUi, { routePrefix: '/docs' });
   }
 
-  const queue = createQueue(redis);
-  app.addHook('onClose', () => queue.close());
-  const runtime = { config, db, agents, notifier: createNotifier(queue, redis), log };
+  const queues = createQueues(redis);
+  app.addHook('onClose', () => queues.close());
+  const runtime = { config, db, agents, notifier: createNotifier(queues, redis), log };
   const auth = createAuth(config, db, log);
   await app.register(async (routes) => {
     // Inside this scope a route that does not declare who may call it stops startup.

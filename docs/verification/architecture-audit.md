@@ -71,19 +71,19 @@ The [architecture](../architecture.md) describes each part.
 
 All tests below passed on 27 December 2026.
 
-| Requirement                                   | Component           | Implementation                                | Test                                                                                                                  |
-| --------------------------------------------- | ------------------- | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| No agent goes around the permission engine    | Tool executor       | `agent-runtime/src/tool-caller.ts`            | `runtime.test.ts`: “reaches only the tools on the agent’s list, with valid input”                                     |
-| Four modes                                    | Policy              | `contracts/src/policy.ts`                     | `policy.test.ts`; `runtime.test.ts`: “execution modes”                                                                |
-| Approval of exactly this operation            | Tool executor       | `tool-caller.ts`, `commands.ts`               | “blocks a call whose parameters differ from the approved ones”, “cannot be spent twice by workers racing for the run” |
-| Record of every tool call and refusal         | Events, audit log   | `tool-caller.ts`                              | `runtime.test.ts`: “tools”                                                                                            |
-| Delegation within limits                      | Handoffs            | `agent-runtime/src/handoff.ts`                | `handoffs.test.ts`, 17 tests                                                                                          |
-| Tenant isolation                              | Database, API       | policies in `database/src/schema.ts`          | `tenancy.test.ts`, 9 tests                                                                                            |
-| Limits of time, steps, calls, tokens, dollars | Runner              | `agent-runtime/src/runner.ts`                 | `runtime.test.ts`: “limits”                                                                                           |
-| Survives crashes                              | Runner, sweeper     | `runner.ts`, `due_executions`                 | `runtime.test.ts`: “crash recovery”; `load/failures.ts`                                                               |
-| Structured output, checked                    | Each agent          | output schemas in `contracts/src`             | workflow tests of the five agents                                                                                     |
-| No secrets in prompts or logs                 | Adapters, telemetry | `integrations`, `observability/src/redact.ts` | `integrations.test.ts`, `redact.test.ts`                                                                              |
-| Generated code runs in isolation              | Sandbox adapter     | `apps/worker/src/sandbox.ts`                  | `engineering.test.ts` with a container in its place. **The real service is not verified**                             |
+| Requirement                                   | Component           | Implementation                                           | Test                                                                                                                  |
+| --------------------------------------------- | ------------------- | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| No agent goes around the permission engine    | Tool executor       | `agent-runtime/src/tool-caller.ts`                       | `runtime.test.ts`: “reaches only the tools on the agent’s list, with valid input”                                     |
+| Four modes                                    | Policy              | `contracts/src/policy.ts`                                | `policy.test.ts`; `runtime.test.ts`: “execution modes”                                                                |
+| Approval of exactly this operation            | Tool executor       | `tool-caller.ts`, `commands.ts`                          | “blocks a call whose parameters differ from the approved ones”, “cannot be spent twice by workers racing for the run” |
+| Record of every tool call and refusal         | Events, audit log   | `tool-caller.ts`                                         | `runtime.test.ts`: “tools”                                                                                            |
+| Delegation within limits                      | Handoffs            | `agent-runtime/src/handoff.ts`                           | `handoffs.test.ts`, 17 tests                                                                                          |
+| Tenant isolation                              | Database, API       | policies in `database/src/schema.ts`                     | `tenancy.test.ts`, 9 tests                                                                                            |
+| Limits of time, steps, calls, tokens, dollars | Runner              | `agent-runtime/src/runner.ts`                            | `runtime.test.ts`: “limits”                                                                                           |
+| Survives crashes                              | Runner, sweeper     | `runner.ts`, `due_executions`                            | `runtime.test.ts`: “crash recovery”; `load/failures.ts`                                                               |
+| Structured output, checked                    | Each agent          | output schemas in `contracts/src`                        | workflow tests of the five agents                                                                                     |
+| No secrets in prompts or logs                 | Adapters, telemetry | `integrations`, `observability/src/redact.ts`            | `integrations.test.ts`, `redact.test.ts`                                                                              |
+| Generated code runs in isolation              | Sandbox adapter     | `apps/worker/src/agents/software-engineering/sandbox.ts` | `engineering.test.ts` with a container in its place. **The real service is not verified**                             |
 
 The failure scenarios that the request names:
 

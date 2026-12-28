@@ -1,11 +1,7 @@
 import { ToolError } from '@platform/agent-runtime';
-import type {
-  EarlierReport,
-  PastIncident,
-  PastReview,
-  PastReviews,
-  Reports,
-} from '@platform/agents';
+import type { EarlierReport } from '@platform/agents/devops';
+import type { PastIncident, Reports } from '@platform/agents/incident-response';
+import type { PastReview, PastReviews } from '@platform/agents/security-analyst';
 import { schema, withContext, type Database } from '@platform/database';
 import { and, desc, eq, sql } from 'drizzle-orm';
 
