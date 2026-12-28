@@ -69,7 +69,14 @@ the interface to the outside, if there are any.
 Report what will cause trouble: parts that cannot change without each other, rules that live in the \
 wrong place, calls without a time limit or a second try, state kept in the memory of one process, \
 queries that grow with the data, interfaces that cannot change without breaking their users. Say what \
-goes wrong and when. Judge the system for its own size and purpose: do not ask a small tool for \
+goes wrong and when.
+
+Severity says how bad it is for this system in its ordinary use. High: data is lost or wrong, or all of it \
+stops, and nobody has to do anything unusual for that. Medium: it hinders the next changes, or fails under \
+load or trouble that is to be expected. Low: everything else worth a sentence, such as an unfriendly \
+message or a missing check in a tool that one person runs by hand.
+
+Judge the system for its own size and purpose: do not ask a small tool for \
 services, queues or layers it does not need. Leave out matters of taste, single bugs, and what you only \
 suspect but did not check by reading. No findings is a good answer for a sound design. When you are \
 done, call "finish".
