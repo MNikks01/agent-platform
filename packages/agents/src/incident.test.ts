@@ -355,6 +355,105 @@ describe('what monitoring can hide', () => {
   });
 });
 
+describe('kinds of incidents', () => {
+  type Item = { id: string; what: string };
+  /** Asks for every metric, then names a cause by the metrics that speak for and against it. */
+  const examine = (
+    series: Series,
+    symptom: string,
+    supports: string[],
+    contradicts: string[] = [],
+  ) => {
+    const { monitoring } = fake(series);
+    return investigate(monitoring, {
+      queries: [() => ({ metrics: Object.keys(series).map((name) => metric(name)), logs: [] })],
+      conclusion: ({ evidence }: { evidence: Item[] }) => {
+        const idsOf = (names: string[]) =>
+          names.map((name) => evidence.find(({ what }) => what.includes(name))?.id ?? 'missing');
+        return conclusion({
+          symptom: idsOf([symptom])[0],
+          causes: [cause(idsOf(supports), idsOf(contradicts))],
+        })();
+      },
+    });
+  };
+
+  it.each([
+    [
+      'a blocked event loop',
+      { eventloop_lag: jumpAt(0.4), cpu: jumpAt(0.4), latency: jumpAt(0.5) },
+      'latency',
+      ['eventloop_lag', 'cpu'],
+    ],
+    [
+      'a queue that nobody empties',
+      { consumers: jumpAt(0.3, 8, 1), queue_depth: jumpAt(0.4, 5, 900), delay: jumpAt(0.5) },
+      'delay',
+      ['consumers', 'queue_depth'],
+    ],
+    [
+      'a slow network',
+      { round_trip: jumpAt(0.4), retransmits: jumpAt(0.4), latency: jumpAt(0.45), cpu: jumpAt(1) },
+      'latency',
+      ['round_trip', 'retransmits'],
+    ],
+  ])('finds %s', async (_, series, symptom, supports) => {
+    const { report } = await examine(series, symptom, supports);
+    expect(report.outcome).toBe('likely_cause');
+    expect(report.causes[0]!.strength).toBe('strong');
+    expect(report.timeline.at(-1)!.text).toContain(symptom);
+  });
+
+  it('shows in which order a failure spread, and does not blame what failed last', async () => {
+    const series = {
+      database_errors: jumpAt(0.3),
+      orders_errors: jumpAt(0.45),
+      shop_errors: jumpAt(0.6),
+      mail_errors: jumpAt(0.9),
+      mail_queue: jumpAt(0.9),
+    };
+    const { report } = await examine(series, 'shop_errors', ['database_errors', 'orders_errors']);
+    expect(report.timeline.map(({ text }) => text.split(' ')[0])).toEqual(Object.keys(series));
+    expect(report.causes[0]!.strength).toBe('strong');
+    const last = await examine(series, 'shop_errors', ['mail_errors', 'mail_queue']);
+    expect(last.report.causes[0]!.strength).toBe('weak');
+  });
+
+  it('is not sure when measurements contradict each other, and shows both', async () => {
+    const { report } = await examine(
+      {
+        client_errors: jumpAt(0.5),
+        retries: jumpAt(0.5),
+        server_errors: jumpAt(1),
+        slow: jumpAt(0.5),
+      },
+      'slow',
+      ['client_errors', 'retries'],
+      ['server_errors'],
+    );
+    expect(report.outcome).toBe('no_clear_cause');
+    expect(report.causes[0]!.doubts.join()).toContain('speaks against');
+    expect(report.evidence.map(({ title, state }) => `${title} ${state}`)).toEqual(
+      expect.arrayContaining(['client_errors up', 'server_errors normal']),
+    );
+  });
+
+  it('lists each restart of a process that keeps restarting', async () => {
+    const restarting: Series[string] = ({ from, to, step }) => {
+      const middle = (from + to) / 2;
+      return jumpAt(1)({ from, to, step }).map(([time]) => [
+        time,
+        time < middle ? from - 9_000 : middle + Math.floor((time - middle) / 600) * 600,
+      ]);
+    };
+    const { monitoring } = fake({ process_start_time_seconds: restarting });
+    const { report } = await investigate(monitoring, { conclusion: conclusion({}) });
+    const restarts = report.timeline.filter(({ text }) => text.includes('Restart'));
+    expect(restarts).toHaveLength(3);
+    expect(new Set(restarts.map(({ at }) => at)).size).toBe(3);
+  });
+});
+
 describe('checking whether it is over', () => {
   const earlierRun = '019b0000-0000-7000-8000-000000000001';
   const now = () => Math.floor(Date.now() / 1000);

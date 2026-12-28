@@ -3,13 +3,26 @@ import {
   RunError,
   ToolError,
   type Message,
+  type StepContext,
   type ToolDefinition,
 } from '@platform/agent-runtime';
 import { codeReview, commandResult, engineeringReport } from '@platform/contracts';
 import { z } from 'zod';
-import { advisoryTool, describeAdvisories, type Advisories } from './advisories.ts';
+import {
+  advisoryTool,
+  describeAdvisories,
+  type Advisories,
+  type PackageVersion,
+} from './advisories.ts';
 import { MAX_FINDINGS, REVIEW_SYSTEM, reviewResult, settle } from './code-review.ts';
-import { HIDDEN, hideSecrets, isTestFile, newPackages, patchWarnings } from './code-safety.ts';
+import {
+  HIDDEN,
+  hideSecrets,
+  isTestFile,
+  listedPackages,
+  newPackages,
+  patchWarnings,
+} from './code-safety.ts';
 import { path, repositoryTools, repositoryUrl, type SandboxAdapter } from './repository.ts';
 
 /**
@@ -21,6 +34,7 @@ import { path, repositoryTools, repositoryUrl, type SandboxAdapter } from './rep
 const MAX_TURNS = 40;
 const MAX_ATTEMPTS = 2;
 const MAX_LOOKUPS = 20;
+const MAX_LISTED_LOOKUPS = 60;
 /** Older tool results are dropped from the conversation above this size. */
 const MAX_CONVERSATION = 300_000;
 /** What the model gets of a change at once. It can read the rest file by file. */
@@ -29,9 +43,10 @@ const MAX_SHOWN_CHANGE = 100_000;
 const ref = z.string().regex(/^[\w][\w./-]{0,199}$/, 'Use a branch, tag or commit');
 
 const input = z.object({
-  kind: z.enum(['fix', 'review']).default('fix').meta({
-    title: 'Fix or review',
-    description: 'A fix returns a tested patch. A review only reads, and returns findings.',
+  kind: z.enum(['fix', 'change', 'review']).default('fix').meta({
+    title: 'Fix, change or review',
+    description:
+      'A fix or another change, such as a feature, tests or a refactoring, returns a tested patch. A review only reads, and returns findings.',
   }),
   repository: repositoryUrl.meta({
     title: 'Repository',
@@ -48,7 +63,7 @@ const input = z.object({
   task: z.string().trim().min(10).max(10_000).meta({
     title: 'Task',
     description:
-      'A bug or a small change, or what a review should look for. It is sent to the model provider with parts of the code.',
+      'A bug, a small change, or what a review should look for. It is sent to the model provider with parts of the code.',
   }),
   installCommand: z.string().max(500).default('').meta({
     title: 'Install command',
@@ -86,6 +101,7 @@ const state = z.object({
   opened: z.array(z.string()),
   proposed: reviewResult.shape.findings,
   gaps: z.array(z.string()),
+  dependencies: codeReview.shape.dependencies,
 });
 type State = z.output<typeof state>;
 
@@ -95,10 +111,23 @@ const READS = new Set(['search', 'read']);
 const finish = z.object({ summary: z.string().describe('What was wrong and what you changed') });
 const reviewShape = z.object({ concerns: z.array(z.string()) });
 
-const SYSTEM = `You are a careful software engineer working in a sandbox copy of a repository.
+/** How to work, for each kind of task that ends in a patch. */
+const ORDER = {
+  fix: `Work in this order: understand the code the task touches, add or change a test that fails because of \
+the problem, make the smallest change that fixes the cause, run the tests, then call "finish".`,
+  change: `Work in this order: understand the code the task touches and how similar things are done here, \
+make the smallest change that does all of the task, run the tests, then call "finish". New behaviour \
+needs tests for its ordinary use, its limits and its errors. A refactoring or a move to another \
+language must keep the behaviour: leave the existing tests as they are, and add some first where \
+nothing covers the code. Asked for tests, change nothing else, and check results, not how the code \
+works inside. A test between parts uses the real parts. Documentation must match what the code does, \
+not what its comments say.`,
+};
+const systemFor = (
+  kind: keyof typeof ORDER,
+) => `You are a careful software engineer working in a sandbox copy of a repository.
 
-Work in this order: understand the code the task touches, add or change a test that fails because of \
-the problem, make the smallest change that fixes the cause, run the tests, then call "finish". Follow \
+${ORDER[kind]} Follow \
 the style of the code around you. Do not weaken or delete tests to make them pass, and do not change \
 anything the task does not need. If the task is impossible or already done, change nothing and say why \
 in "finish".
@@ -154,6 +183,25 @@ export function trimConversation(messages: Message[], max = MAX_CONVERSATION): M
 export function createEngineeringAgent(sandbox: SandboxAdapter, advisories: Advisories) {
   const tools = repositoryTools(sandbox);
   const check = advisoryTool(advisories);
+  /** One sentence for each package, also when it could not be looked up. */
+  const lookUp = async (
+    call: StepContext<State>['call'],
+    packages: PackageVersion[],
+    most: number,
+  ): Promise<string[]> => {
+    const looked = await Promise.all(
+      packages.slice(0, most).map(async (wanted) => {
+        try {
+          return describeAdvisories(wanted, (await call(check, wanted)).known);
+        } catch (error) {
+          if (!(error instanceof ToolError)) throw error;
+          return `${wanted.name} ${wanted.version} could not be looked up for known vulnerabilities: ${error.message}.`;
+        }
+      }),
+    );
+    const left = packages.length - most;
+    return left > 0 ? [...looked, `${left} more packages were not looked up.`] : looked;
+  };
   /** What the model sees. The sandbox and the test command are filled in by code. */
   const offered: Record<string, { tool: ToolDefinition; input: z.ZodType }> = {
     search: { tool: tools.search, input: tools.search.input.omit({ sandboxId: true }) },
@@ -177,15 +225,16 @@ export function createEngineeringAgent(sandbox: SandboxAdapter, advisories: Advi
 
   return defineAgent({
     id: 'software-engineering',
-    version: '5',
+    version: '6',
     name: 'Software Engineering',
     description:
-      'Fixes a bug or makes a small change in a public repository, and returns a patch that was tested in a fresh copy. It also reviews a repository or a change. It does not push anything.',
+      'Fixes a bug or makes another small change in a public repository, and returns a patch that was tested in a fresh copy. It also reviews a repository or a change. It does not push anything.',
     isFor: [
       'Finding and fixing a bug that you describe',
       'Showing with a test that the bug was there and is gone',
+      'A small feature, a refactoring, or tests for code that has none',
       'Returning a patch to review',
-      'Reviewing a repository, or what changed between two branches',
+      'Reviewing a repository and the packages it names, or what changed between two branches',
     ],
     isNotFor: [
       'Private repositories, pull requests and pushing',
@@ -233,7 +282,11 @@ export function createEngineeringAgent(sandbox: SandboxAdapter, advisories: Advi
         const opened = await call(tools.open, { repository, ref });
         if (state.input.kind === 'review') {
           const { sandboxId, commit, files } = opened;
-          return { next: 'survey', state: { ...state, sandboxId, commit, files } };
+          // A change brings its own packages into view. A whole repository needs them looked up.
+          const dependencies = state.input.compareWith
+            ? undefined
+            : await lookUp(call, listedPackages(opened.packageJson), MAX_LISTED_LOOKUPS);
+          return { next: 'survey', state: { ...state, sandboxId, commit, files, dependencies } };
         }
         const found = detectCommands(opened.files, opened.packageJson);
         const test = testCommand || found.test;
@@ -329,7 +382,7 @@ export function createEngineeringAgent(sandbox: SandboxAdapter, advisories: Advi
         }
         const answer = await generate({
           model: state.input.model,
-          system: isReview(state) ? REVIEW_SYSTEM : SYSTEM,
+          system: state.input.kind === 'review' ? REVIEW_SYSTEM : systemFor(state.input.kind),
           messages: state.messages,
           tools: isReview(state) ? reviewTools : modelTools,
           maxOutputTokens: 16_000,
@@ -441,6 +494,7 @@ export function createEngineeringAgent(sandbox: SandboxAdapter, advisories: Advi
             opened: state.opened,
             files: state.files.length,
             gaps: [...state.gaps, ...gaps],
+            dependencies: state.dependencies,
           },
         };
       },
@@ -530,22 +584,10 @@ export function createEngineeringAgent(sandbox: SandboxAdapter, advisories: Advi
           if (!(error instanceof ToolError)) throw error;
         });
         const { after, patch } = state;
-        const packages = newPackages(patch);
-        const looked = await Promise.all(
-          packages.slice(0, MAX_LOOKUPS).map(async (wanted) => {
-            try {
-              return describeAdvisories(wanted, (await call(check, wanted)).known);
-            } catch (error) {
-              if (!(error instanceof ToolError)) throw error;
-              return `${wanted.name} ${wanted.version} could not be looked up for known vulnerabilities: ${error.message}.`;
-            }
-          }),
-        );
-        if (packages.length > MAX_LOOKUPS) {
-          looked.push(`${packages.length - MAX_LOOKUPS} more packages were not looked up.`);
-        }
+        const looked = await lookUp(call, newPackages(patch), MAX_LOOKUPS);
         return {
           done: {
+            kind: state.input.kind === 'change' ? 'change' : 'fix',
             repository: state.input.repository,
             commit: state.commit,
             commands: state.commands,

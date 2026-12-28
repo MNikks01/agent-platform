@@ -75,6 +75,7 @@ export function CodeReview({ report }: { report: Review }) {
           </ol>
         </section>
       )}
+      <Bullets title="Packages it names, looked up at osv.dev" items={report.dependencies ?? []} />
       <Bullets title="What this review could not cover" items={report.gaps} />
       {opened.length > 0 && (
         <details>

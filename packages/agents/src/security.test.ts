@@ -211,6 +211,56 @@ describe('reading lines', () => {
   });
 });
 
+describe('access', () => {
+  const refused = (user: string, path: string) =>
+    JSON.stringify({
+      msg: 'access denied',
+      status: 403,
+      user: { email: user },
+      ip: '45.1.1.1',
+      path,
+    });
+  const during = (count: number, line: (index: number) => string) => ({
+    logs: [
+      {
+        labels: { service_name: 'shop' },
+        entries: Array.from({ length: count }, (_, i): [number, string] => [
+          Date.now() / 1000 - 3_600 + i,
+          line(i),
+        ]),
+      },
+    ],
+    audit: [],
+  });
+
+  it('that is refused again and again is reported, with what was asked for', async () => {
+    const { report } = await investigate(
+      sourcesOf(during(12, (i) => refused('eve@shop.test', `/admin/${i % 3}`))),
+    );
+    expect(report.findings.map(({ kind, count }) => [kind, count])).toEqual([
+      ['repeated_denials', 12],
+    ]);
+    expect(report.findings[0]).toMatchObject({
+      identities: ['eve@shop.test'],
+      resources: ['/admin/0', '/admin/1', '/admin/2'],
+    });
+    const few = await investigate(sourcesOf(during(3, () => refused('eve@shop.test', '/admin'))));
+    expect(few.report.findings).toEqual([]);
+  });
+
+  it('by an intruder comes with containment, and one odd sign is not called a breach', async () => {
+    const [breach] = securityCases;
+    const { report } = await investigate(sourcesOf(breach!));
+    expect(report.incidents[0]!.evidence).toBe('strong');
+    expect(report.incidents[0]!.containment.length).toBeGreaterThan(0);
+    const traveller = securityCases.find(({ name }) => name === 'someone travels')!;
+    const { report: odd } = await investigate(sourcesOf(traveller));
+    expect(odd.incidents[0]).toMatchObject({ evidence: 'weak' });
+    expect(odd.incidents[0]!.harmlessExplanation).not.toBe('');
+    expect(['low', 'medium']).toContain(odd.incidents[0]!.severity);
+  });
+});
+
 describe('patterns', () => {
   const event = (time: number, more: Partial<SecurityEvent> = {}): SecurityEvent => ({
     time,

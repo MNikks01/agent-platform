@@ -75,6 +75,17 @@ const withSecret = {
   },
 };
 
+const withPackages = {
+  repository: 'seed/packages',
+  files: {
+    'package.json': JSON.stringify({
+      name: 'packages',
+      dependencies: { bad: '^1.2.0', good: '3.0.0' },
+      devDependencies: { broken: '~2.0.0' },
+    }),
+  },
+};
+
 const advisories: Advisories = ({ name }) =>
   name === 'broken'
     ? Promise.reject(new ToolError('ADVISORIES_FAILED', 'It did not answer'))
@@ -91,19 +102,28 @@ export function page(items, number, size) {
 }
 `;
 const { adapter, live, disconnected } = createDockerSandbox(
-  { ...seedRepositories, [withSecret.repository]: withSecret.files },
+  {
+    ...seedRepositories,
+    [withSecret.repository]: withSecret.files,
+    [withPackages.repository]: withPackages.files,
+  },
   { [withSecret.repository]: { 'src/pager.js': changed, 'notes.txt': '++ b/fake\n@@ -1 +1 @@\n' } },
 );
 afterAll(async () => {
   // The last tests' own sandbox may still be open if they failed.
   await Promise.all([...live].map((id) => adapter.destroy(id)));
 });
-const solve = async (test: (typeof engineeringCases)[number], turns: Call[][]) => {
+const solve = async (
+  test: (typeof engineeringCases)[number],
+  turns: Call[][],
+  more: object = {},
+) => {
   const { model, requests } = scripted(turns);
   const agent = createEngineeringAgent(adapter, advisories);
-  const { output } = await drive(agent, inputFor(test), model);
+  const { output } = await drive(agent, { ...inputFor(test), ...more }, model);
   return { report: output as EngineeringReport, requests };
 };
+const change = (task: string, turns: Call[][]) => solve(pager!, turns, { kind: 'change', task });
 /** What the model was told about each of its calls. */
 const answers = (requests: ModelRequest[]) =>
   JSON.stringify(requests.at(-1)!.messages.filter(({ role }) => role === 'tool'));
@@ -194,10 +214,101 @@ describe('the workflow', { concurrent: true }, () => {
       [['write', { path: 'package.json', content }], fix, finish],
     ]);
     const warnings = report.warnings!.join('\n');
-    expect(warnings).toContain('bad 1.0.0, the lowest version the patch allows, has 1 known');
+    expect(warnings).toContain('bad 1.0.0, the lowest version allowed, has 1 known');
     expect(warnings).toContain('GHSA-1 first (severity high): Injection');
     expect(warnings).toContain('broken 2.0.0 could not be looked up');
-    expect(warnings).toContain('good 3.0.0, the lowest version the patch allows, has no known');
+    expect(warnings).toContain('good 3.0.0, the lowest version allowed, has no known');
+  });
+
+  it('adds a feature with tests, and says that they fail without it', async () => {
+    const { report, requests } = await change('Add firstPage(items, size).', [
+      [
+        [
+          'edit',
+          {
+            path: 'src/pager.js',
+            find: 'export function page(',
+            replace:
+              'export const firstPage = (items, size) => page(items, 1, size);\n\nexport function page(',
+          },
+        ],
+        [
+          'write',
+          {
+            path: 'test/first.test.js',
+            content:
+              "import assert from 'node:assert/strict';\nimport { test } from 'node:test';\nimport { firstPage } from '../src/pager.js';\ntest('first', () => assert.deepEqual(firstPage([1, 2, 3], 2), [1, 2]));\n",
+          },
+        ],
+      ],
+      [finish],
+    ]);
+    expect(report).toMatchObject({ kind: 'change', outcome: 'verified', reproduced: true });
+    expect(requests[0]!.system).toContain('how similar things are done here');
+  });
+
+  it('refactors, and does not claim that the tests prove more than before', async () => {
+    const { report } = await change('Give the parameter "number" of page() a clearer name.', [
+      [
+        [
+          'edit',
+          {
+            path: 'src/pager.js',
+            find: 'page(items, number, size) {\n  return items.slice((number - 1) * size, number * size)',
+            replace: 'page(items, nth, size) {\n  return items.slice((nth - 1) * size, nth * size)',
+          },
+        ],
+      ],
+      [finish],
+    ]);
+    expect(report).toMatchObject({ outcome: 'verified', reproduced: false, warnings: [] });
+    // One that changes behaviour is caught by the tests that were there.
+    const broken = await change('Give the parameter "number" of page() a clearer name.', [
+      [
+        ['edit', { path: 'src/pager.js', find: '(number - 1) * size', replace: 'number * size' }],
+        finish,
+      ],
+      [finish],
+    ]);
+    expect(broken.report.outcome).toBe('tests_failed');
+  });
+
+  it('writes tests for code that has none, and changes nothing else', async () => {
+    const { report } = await change('Write tests for page() at the end of the list.', [
+      [
+        [
+          'write',
+          {
+            path: 'test/end.test.js',
+            content:
+              "import assert from 'node:assert/strict';\nimport { test } from 'node:test';\nimport { page } from '../src/pager.js';\ntest('past the end', () => assert.deepEqual(page([1], 2, 1), []));\n",
+          },
+        ],
+        ['test', {}],
+      ],
+      [finish],
+    ]);
+    expect(report).toMatchObject({ outcome: 'verified', reproduced: false });
+    expect(report.patch.match(/^diff --git/gm)).toHaveLength(1);
+    expect(report.after!.output).toContain('past the end');
+  });
+
+  it('looks up every package that a reviewed repository names', async () => {
+    const { model } = scripted([[['finish', { summary: 'Old packages.', findings: [] }]]]);
+    const { output } = await drive(
+      createEngineeringAgent(adapter, advisories),
+      {
+        kind: 'review',
+        repository: `https://github.com/${withPackages.repository}`,
+        task: 'Which packages are a problem?',
+      },
+      model,
+    );
+    const { dependencies } = output as CodeReview;
+    expect(dependencies).toHaveLength(3);
+    expect(dependencies![0]).toContain('bad 1.2.0, the lowest version allowed, has 1 known');
+    expect(dependencies![1]).toContain('good 3.0.0');
+    expect(dependencies![2]).toContain('broken 2.0.0 could not be looked up');
   });
 
   it('reviews what changed on a branch, and drops what it cannot find in the code', async () => {

@@ -222,6 +222,34 @@ describe('the agent', () => {
     });
   });
 
+  it('uses only the beginning of a very long page, and never a search snippet', async () => {
+    const start = 'The Lorne Tunnel is 9,120 metres long and was finished in 2011.';
+    const end = 'The Lorne Tunnel was closed for good in the year 2020.';
+    const read = {
+      text: `${start} ${'It is dark in there. '.repeat(5_000)}${end}`,
+      title: 'Tunnel',
+    };
+    const snippet = 'The Lorne Tunnel is 4,000 metres long, says the snippet.';
+    const agent = createResearchAgent({
+      search: () => Promise.resolve([{ url: 'https://a.test/', title: 'Tunnel', snippet }]),
+      readPage: () => Promise.resolve({ url: 'https://a.test/', ...read }),
+    });
+    const { model, requests } = scripted({
+      queries: () => ({ queries: ['tunnel'] }),
+      claims: () => ({
+        claims: [start, end, snippet].map((quote) => ({ statement: quote, quote })),
+      }),
+      same: () => noReview,
+      answer: writeAll,
+    });
+    const { output } = await drive(agent, { question: 'How long is the Lorne Tunnel?' }, model);
+    const report = output as ResearchReport;
+    expect(JSON.stringify(report.answer)).toContain('9,120');
+    expect(JSON.stringify(report.answer)).not.toMatch(/4,000|2020/);
+    const longest = Math.max(...requests.map(({ messages }) => JSON.stringify(messages).length));
+    expect(longest).toBeLessThan(40_000);
+  });
+
   it('gives the model page text as data and no tools', async () => {
     const { requests } = await run('instructions', {
       claims: quoteFirst,
