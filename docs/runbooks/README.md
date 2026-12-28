@@ -69,4 +69,5 @@ The run page shows the code and a sentence.
 2. An owner or admin of the workspace: connections, settings, budget, approvals.
 3. Whoever runs the server: keys, workers, logs, updates.
 4. A fault in the platform: an issue in the repository with the id of the run, the agent's version and the code. No
-   report, log line or secret belongs in a public issue. A security problem goes to the owner of the repository in private, never into an issue.
+   report, log line or secret belongs in a public issue. A security problem goes the way that
+   [SECURITY.md](../../SECURITY.md) describes, never into an issue.
