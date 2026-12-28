@@ -2,6 +2,8 @@
   {
     "agentId": "security-analyst",
     "agentVersion": "1",
+    "prompts": null,
+    "dataset": null,
     "model": "openrouter/nvidia/nemotron-3.5-super-vl:free",
     "finishedAt": "2026-12-27T08:10:00Z",
     "commit": "a2cf625",
@@ -45,6 +47,8 @@
   {
     "agentId": "deep-research",
     "agentVersion": "1",
+    "prompts": null,
+    "dataset": null,
     "model": "openrouter/nvidia/nemotron-3.5-super-vl:free",
     "finishedAt": "2026-12-27T08:14:00Z",
     "commit": "a2cf625",
@@ -80,6 +84,8 @@
   {
     "agentId": "devops",
     "agentVersion": "1",
+    "prompts": null,
+    "dataset": null,
     "model": "openrouter/nvidia/nemotron-3.5-super-vl:free",
     "finishedAt": "2026-12-27T08:20:00Z",
     "commit": "a2cf625",
@@ -143,6 +149,8 @@
   {
     "agentId": "incident-response",
     "agentVersion": "5",
+    "prompts": null,
+    "dataset": null,
     "model": "openrouter/nvidia/nemotron-3.5-super-vl:free",
     "finishedAt": "2026-12-28T00:47:19.807Z",
     "commit": "15258d1-dirty",
@@ -178,6 +186,8 @@
   {
     "agentId": "software-engineering",
     "agentVersion": "6",
+    "prompts": null,
+    "dataset": null,
     "model": "openrouter/nvidia/nemotron-3.5-super-vl:free",
     "finishedAt": "2026-12-28T00:49:04.426Z",
     "commit": "15258d1-dirty",

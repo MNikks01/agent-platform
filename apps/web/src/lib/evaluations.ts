@@ -21,5 +21,12 @@ export function changes([newest, ...older]: EvaluationRun[]) {
   const rows = caseRows([newest, before]);
   const having = (now: boolean, then: boolean) =>
     rows.filter(({ results }) => results[0] === now && results[1] === then).map(({ name }) => name);
-  return { broken: having(false, true), fixed: having(true, false) };
+  const known = before.prompts;
+  return {
+    broken: having(false, true),
+    fixed: having(true, false),
+    /** False when the cases differ, or when either test did not record them. */
+    sameCases: newest.dataset !== null && newest.dataset === before.dataset,
+    newPrompts: known && newest.prompts ? newest.prompts.some((id) => !known.includes(id)) : null,
+  };
 }

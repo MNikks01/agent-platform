@@ -12,19 +12,19 @@ copies go to a real bucket.
 
 ## What the reading found
 
-| Finding                                                                                                            | State                                                                                           |
-| ------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
-| Nothing checked that the sandbox had really lost its network. The code trusted the provider's answer               | Fixed: addresses are tried out, and a sandbox that still reaches one is removed                 |
-| The test for this (SE-A04) ran in a container that never had a network, so it proved nothing about cutting it      | Fixed: a hostile repository now runs on a network that is taken away                            |
-| A program left behind by an installation script kept running beside the tests                                      | Fixed: it is ended                                                                              |
-| A workspace that began to require a second person still carried out what people had approved for themselves        | Fixed: checked again at execution                                                               |
-| Only convention kept agents from causing effects outside the tool executor                                         | Fixed: a lint rule refuses network, files, processes and direct execution in agents and runtime |
-| Seals of the audit log had no signature, and nothing copied them to storage that cannot be overwritten             | Fixed: the worker signs and copies them. A real bucket is still missing                         |
-| No separate role or program verified the audit log                                                                 | Fixed: a role that can only read it, and a program that needs only the public key               |
-| After a new encryption key, each connection had to be saved again by hand before the old key could go              | Fixed: one command does it and says when the old key can go                                     |
-| Runs were kept for ever                                                                                            | Fixed: a workspace can set a time. Without one they stay                                        |
-| Evaluation results record model, agent version, commit, tokens and cost, but no version of the prompt or the cases | Open, milestone 8d                                                                              |
-| When a step repeats after an approval, refusals in it are recorded a second time                                   | Accepted: the agent did try twice                                                               |
+| Finding                                                                                                       | State                                                                                           |
+| ------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Nothing checked that the sandbox had really lost its network. The code trusted the provider's answer          | Fixed: addresses are tried out, and a sandbox that still reaches one is removed                 |
+| The test for this (SE-A04) ran in a container that never had a network, so it proved nothing about cutting it | Fixed: a hostile repository now runs on a network that is taken away                            |
+| A program left behind by an installation script kept running beside the tests                                 | Fixed: it is ended                                                                              |
+| A workspace that began to require a second person still carried out what people had approved for themselves   | Fixed: checked again at execution                                                               |
+| Only convention kept agents from causing effects outside the tool executor                                    | Fixed: a lint rule refuses network, files, processes and direct execution in agents and runtime |
+| Seals of the audit log had no signature, and nothing copied them to storage that cannot be overwritten        | Fixed: the worker signs and copies them. A real bucket is still missing                         |
+| No separate role or program verified the audit log                                                            | Fixed: a role that can only read it, and a program that needs only the public key               |
+| After a new encryption key, each connection had to be saved again by hand before the old key could go         | Fixed: one command does it and says when the old key can go                                     |
+| Runs were kept for ever                                                                                       | Fixed: a workspace can set a time. Without one they stay                                        |
+| Evaluation results recorded no version of the prompts or the cases                                            | Fixed for new results. The five kept ones say that it was not recorded                          |
+| When a step repeats after an approval, refusals in it are recorded a second time                              | Accepted: the agent did try twice                                                               |
 
 ## Priority 0: security
 

@@ -2,7 +2,13 @@ import type { EvaluationRun } from '@platform/contracts';
 import { expect, it } from 'vitest';
 import { caseRows, changes, passed } from './evaluations.ts';
 
-const run = (model: string, results: Record<string, boolean>): EvaluationRun => ({
+const run = (
+  model: string,
+  results: Record<string, boolean>,
+  versions: Partial<EvaluationRun> = {},
+): EvaluationRun => ({
+  prompts: null,
+  dataset: null,
   agentId: 'devops',
   agentVersion: '1',
   model,
@@ -11,6 +17,7 @@ const run = (model: string, results: Record<string, boolean>): EvaluationRun => 
   tokens: null,
   costMicroUsd: 0,
   cases: Object.entries(results).map(([name, ok]) => ({ name, problems: ok ? [] : ['wrong'] })),
+  ...versions,
 });
 
 it('lines up the cases of all runs, also those that one of them lacks', () => {
@@ -27,7 +34,21 @@ it('compares only with the last run of the same model', () => {
   const now = run('m', { a: true, b: false, c: false });
   const other = run('other', { a: true, b: true, c: true });
   const before = run('m', { a: false, b: true });
-  expect(changes([now, other, before])).toEqual({ broken: ['b'], fixed: ['a'] });
+  expect(changes([now, other, before])).toMatchObject({ broken: ['b'], fixed: ['a'] });
   expect(changes([now, other])).toBeNull();
   expect(changes([])).toBeNull();
+});
+
+it('says whether the cases and prompts were the same, and when nobody knows', () => {
+  const compare = (now: Partial<EvaluationRun>, then: Partial<EvaluationRun>) =>
+    changes([run('m', { a: true }, now), run('m', { a: true }, then)]);
+  const first = { dataset: 'x', prompts: ['1', '2'] };
+  expect(compare(first, first)).toMatchObject({ sameCases: true, newPrompts: false });
+  // A step that did not run this time is not a new prompt.
+  expect(compare({ ...first, prompts: ['1'] }, first)).toMatchObject({ newPrompts: false });
+  expect(compare({ dataset: 'y', prompts: ['1', '3'] }, first)).toMatchObject({
+    sameCases: false,
+    newPrompts: true,
+  });
+  expect(compare(first, {})).toMatchObject({ sameCases: false, newPrompts: null });
 });
