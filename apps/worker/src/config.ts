@@ -50,6 +50,8 @@ const schema = z.object({
   ANTHROPIC_API_KEY: optionalKey,
   OPENAI_API_KEY: optionalKey,
   OPENROUTER_API_KEY: optionalKey,
+  /** Free, for trying out and evaluations. NVIDIA does not allow it for a live product. */
+  NVIDIA_API_KEY: optionalKey,
   /** Without it, Deep Research stops at its first search with NOT_CONFIGURED. */
   TAVILY_API_KEY: optionalKey,
   /** Without it, Software Engineering stops at its first step with NOT_CONFIGURED. */

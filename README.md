@@ -33,7 +33,7 @@ For traces and metrics, uncomment `OTEL_EXPORTER_OTLP_ENDPOINT` in `.env` and ru
 
 ## Run an agent
 
-A model key is `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or `OPENROUTER_API_KEY` in `.env`. Anthropic's models
+A model key is `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY` or `NVIDIA_API_KEY` in `.env`. Anthropic's models
 are the default. [OpenRouter](https://openrouter.ai) has free ones, such as
 `openrouter/z-ai/glm-5.3:free`: enter that as the model of a run, or pass it to an evaluation with
 `--model`. They allow few requests a day and their providers may keep what is sent, so use them only for
