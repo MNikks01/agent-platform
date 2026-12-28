@@ -20,8 +20,13 @@ const schema = z.object({
   ...integrationSettings,
   /** Which build this is, recorded with each run. The deployment sets it. */
   RELEASE: z.string().min(1).max(100).default('development'),
-  /** Runs this process works on at once. */
-  WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(100).default(5),
+  /** Ids of the agents whose runs this process takes, separated by commas. Empty: all of them. */
+  WORKER_AGENTS: z
+    .string()
+    .default('')
+    .transform((text) => text.split(',').flatMap((id) => id.trim() || [])),
+  /** Runs of each agent that this process works on at once. */
+  WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(100).default(2),
   /** How long a dead worker keeps its runs before another takes them. */
   WORKER_LEASE_MS: z.coerce.number().int().min(1_000).default(30_000),
   /** Without a provider's key, runs that ask for its models fail with MODEL_UNAVAILABLE. */
@@ -33,6 +38,17 @@ const schema = z.object({
   /** Without it, Software Engineering stops at its first step with NOT_CONFIGURED. */
   E2B_API_KEY: optionalKey,
 });
+
+/** The agents to run. A name that no agent has stops the start, or its runs would wait forever. */
+export function chooseAgents(wanted: string[], known: string[]): string[] {
+  const unknown = wanted.filter((id) => !known.includes(id));
+  if (unknown.length) {
+    throw new Error(
+      `WORKER_AGENTS names no agent: ${unknown.join(', ')}. Known: ${known.join(', ')}`,
+    );
+  }
+  return wanted.length ? [...new Set(wanted)] : known;
+}
 
 export type Config = z.output<typeof schema>;
 export const loadConfig = (env: Record<string, string | undefined>): Config =>

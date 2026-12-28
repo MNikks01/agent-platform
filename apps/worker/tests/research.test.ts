@@ -1,6 +1,7 @@
 import type { LanguageModel } from '@platform/agent-runtime';
-import { createAgents, createResearchAgent } from '@platform/agents';
-import { caseAdapters, researchCases } from '@platform/agents/evals';
+import { createAgents } from '@platform/agents';
+import { createResearchAgent } from '@platform/agents/deep-research';
+import { caseAdapters, researchCases } from '@platform/agents/evals/deep-research';
 import type { ResearchReport } from '@platform/contracts';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { startRuntime, type Runtime } from './harness.ts';

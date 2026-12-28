@@ -1,6 +1,7 @@
 import type { LanguageModel } from '@platform/agent-runtime';
-import { createSecurityAgent } from '@platform/agents';
-import { scoreSecurity, securityCases, startLogs } from '@platform/agents/evals';
+import { createSecurityAgent } from '@platform/agents/security-analyst';
+import { scoreSecurity, securityCases } from '@platform/agents/evals/security-analyst';
+import { startLogs } from '@platform/agents/evals/shared';
 import type { SecurityReport } from '@platform/contracts';
 import { withContext, writeAudit } from '@platform/database';
 import {

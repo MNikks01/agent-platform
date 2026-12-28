@@ -1,5 +1,6 @@
-import { createSecurityAgent } from '@platform/agents';
-import { scoreSecurity, securityCases, startLogs } from '@platform/agents/evals';
+import { createSecurityAgent } from '@platform/agents/security-analyst';
+import { scoreSecurity, securityCases } from '@platform/agents/evals/security-analyst';
+import { startLogs } from '@platform/agents/evals/shared';
 import type { SecurityReport } from '@platform/contracts';
 import { createMonitoring, parseNetworks } from '@platform/integrations';
 import { main } from './main.ts';

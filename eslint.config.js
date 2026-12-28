@@ -1,7 +1,39 @@
 import js from '@eslint/js';
 import { defineConfig } from 'eslint/config';
 import hooks from 'eslint-plugin-react-hooks';
+import { readdirSync } from 'node:fs';
 import tseslint from 'typescript-eslint';
+
+// Each agent is a module of its own, so that one can be read, changed or moved out without the others.
+// A new folder here is covered without a new rule.
+const SHARED = 'shared';
+const agents = readdirSync('packages/agents/src', { withFileTypes: true })
+  .filter((entry) => entry.isDirectory() && entry.name !== SHARED)
+  .map(({ name }) => name);
+const boundaries = [...agents, SHARED].map((own) => {
+  const others = agents.filter((name) => name !== own).join('|');
+  return {
+    files: [
+      `packages/agents/{src,evals}/${own}/**`,
+      `packages/contracts/src/agents/${own}.ts`,
+      `apps/*/src/agents/${own}/**`,
+    ],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              // Its folder, its file, its package, or the list of all agents.
+              regex: `^(\\.|@platform/agents).*/(${others})(/|\\.ts$|$)|^(\\.\\./)+(src/|agents/)?index\\.tsx?$|^@platform/agents$`,
+              message: 'An agent may not depend on another one. Put what both need into `shared`.',
+            },
+          ],
+        },
+      ],
+    },
+  };
+});
 
 export default defineConfig(
   {
@@ -38,5 +70,6 @@ export default defineConfig(
       ],
     },
   },
+  ...boundaries,
   { files: ['apps/web/**/*.tsx', 'apps/web/**/use-*.ts'], ...hooks.configs.flat.recommended },
 );

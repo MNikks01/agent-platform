@@ -1,6 +1,6 @@
 import type { LanguageModel } from '@platform/agent-runtime';
-import { createDevopsAgent } from '@platform/agents';
-import { devopsCases, scoreDevops, startCluster } from '@platform/agents/evals';
+import { createDevopsAgent } from '@platform/agents/devops';
+import { devopsCases, scoreDevops, startCluster } from '@platform/agents/evals/devops';
 import type { DevopsReport } from '@platform/contracts';
 import { withContext } from '@platform/database';
 import {
@@ -32,14 +32,14 @@ beforeAll(async () => {
 afterAll(() => Promise.all([r.stop(), cluster.stop()]));
 
 const agent = () =>
-  createDevopsAgent(
-    createCluster({
+  createDevopsAgent({
+    cluster: createCluster({
       connections: (context) =>
         withContext(r.db, context, (tx) => loadConnections(tx, box, context.workspaceId)),
       isInternal,
     }),
-    createReportSource(r.db).devops,
-  );
+    earlierReport: createReportSource(r.db).devops,
+  });
 const model: LanguageModel = {
   generate(request) {
     const { problems } = JSON.parse((request.messages[0] as { content: string }).content) as {

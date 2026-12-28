@@ -10,7 +10,9 @@ import {
   type Step,
   type ToolDefinition,
 } from '@platform/agent-runtime';
-import { createAgents, type Cluster, type Monitoring } from '@platform/agents';
+import { createAgents } from '@platform/agents';
+import { type Cluster } from '@platform/agents/devops';
+import { type Monitoring } from '@platform/agents/shared';
 import type { DevopsReport, IncidentReport, Mode, Permission } from '@platform/contracts';
 import { schema, withContext } from '@platform/database';
 import { and, eq } from 'drizzle-orm';
@@ -553,7 +555,10 @@ describe('Incident Response and DevOps', () => {
     const asked: string[] = [];
     const reports = { read: () => Promise.reject(new Error('unused')), recent: async () => [] };
     const cluster = clusterWith(state, asked);
-    const agents = createAgents({ monitoring, reports, cluster });
+    const agents = createAgents({
+      'incident-response': { monitoring, reports },
+      devops: { cluster },
+    });
     const incident = agents.get('incident-response')!;
     work([incident, agents.get('devops')!], model);
     const id = await r.start(incident, { description: 'The shop answers slowly' });

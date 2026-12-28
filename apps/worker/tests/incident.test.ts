@@ -1,6 +1,8 @@
 import type { LanguageModel } from '@platform/agent-runtime';
-import { createAgents, createIncidentAgent } from '@platform/agents';
-import { incidentCases, startSystems } from '@platform/agents/evals';
+import { createAgents } from '@platform/agents';
+import { createIncidentAgent } from '@platform/agents/incident-response';
+import { incidentCases } from '@platform/agents/evals/incident-response';
+import { startSystems } from '@platform/agents/evals/shared';
 import type { IncidentEvidence, IncidentReport } from '@platform/contracts';
 import { withContext } from '@platform/database';
 import {
@@ -34,14 +36,14 @@ beforeAll(async () => {
 afterAll(() => Promise.all([r.stop(), systems.stop()]));
 
 const agent = () =>
-  createIncidentAgent(
-    createMonitoring({
+  createIncidentAgent({
+    monitoring: createMonitoring({
       connections: (context) =>
         withContext(r.db, context, (tx) => loadConnections(tx, box, context.workspaceId)),
       isInternal: parseNetworks('127.0.0.0/8'),
     }),
-    createReportSource(r.db),
-  );
+    reports: createReportSource(r.db),
+  });
 /** On the list of Incident Response, though nothing here belongs to a cluster. */
 const devops = createAgents().get('devops')!;
 const metric = (name: string, measure: string, by: string[]) => ({
@@ -156,13 +158,13 @@ it('finds planted changes in real systems, and does not blame a release that cam
 });
 
 it('stops with a clear reason when the workspace has connected nothing', async () => {
-  const unconnected = createIncidentAgent(
-    createMonitoring({
+  const unconnected = createIncidentAgent({
+    monitoring: createMonitoring({
       connections: () => Promise.resolve({}),
       isInternal: parseNetworks(''),
     }),
-    createReportSource(r.db),
-  );
+    reports: createReportSource(r.db),
+  });
   const worker = r.worker([unconnected, devops]);
   const id = await r.start(unconnected, { description: 'Something is broken' });
   const { run } = await r.waitFor(id, 'FAILED');

@@ -4,15 +4,16 @@ import {
   type ModelRequest,
   type ModelResponse,
 } from '@platform/agent-runtime';
-import { createAgents, createEngineeringAgent, type Advisories } from '@platform/agents';
+import { createAgents } from '@platform/agents';
+import { createEngineeringAgent, type Advisories } from '@platform/agents/software-engineering';
+import { drive } from '@platform/agents/evals/shared';
 import {
   createDockerSandbox,
   prepareDockerSandbox,
-  drive,
   engineeringCases,
   scoreEngineering,
   seedRepositories,
-} from '@platform/agents/evals';
+} from '@platform/agents/evals/software-engineering';
 import type { CodeReview, EngineeringReport } from '@platform/contracts';
 import { existsSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -148,7 +149,7 @@ const solve = async (
   more: object = {},
 ) => {
   const { model, requests } = scripted(turns);
-  const agent = createEngineeringAgent(adapter, advisories);
+  const agent = createEngineeringAgent({ sandbox: adapter, advisories });
   const { output } = await drive(agent, { ...inputFor(test), ...more }, model);
   return { report: output as EngineeringReport, requests };
 };
@@ -368,7 +369,7 @@ describe('the workflow', { concurrent: true }, () => {
   it('looks up every package that a reviewed repository names', async () => {
     const { model } = scripted([[['finish', { summary: 'Old packages.', findings: [] }]]]);
     const { output } = await drive(
-      createEngineeringAgent(adapter, advisories),
+      createEngineeringAgent({ sandbox: adapter, advisories }),
       {
         kind: 'review',
         repository: `https://github.com/${withPackages.repository}`,
@@ -409,7 +410,7 @@ describe('the workflow', { concurrent: true }, () => {
       [['finish', { summary: 'A small pager.', findings }]],
     ]);
     const { output } = await drive(
-      createEngineeringAgent(adapter, advisories),
+      createEngineeringAgent({ sandbox: adapter, advisories }),
       {
         kind: 'review',
         repository: `https://github.com/${withSecret.repository}`,
@@ -447,7 +448,7 @@ describe('the workflow', { concurrent: true }, () => {
   it('says so when there is nothing to review', async () => {
     const review = (more: object) =>
       drive(
-        createEngineeringAgent(adapter, advisories),
+        createEngineeringAgent({ sandbox: adapter, advisories }),
         { ...inputFor(pager!), kind: 'review', ...more },
         scripted([]).model,
       );
@@ -508,7 +509,7 @@ describe('in the real runtime', () => {
   afterAll(() => r.stop());
 
   it('stores each call and the report, and says when no sandbox is set up', async () => {
-    const agent = createEngineeringAgent(adapter, advisories);
+    const agent = createEngineeringAgent({ sandbox: adapter, advisories });
     const { model } = scripted([[addTest, fix], [finish]]);
     const worker = r.worker([agent], model);
     const { run, calls } = await r.waitFor(await r.start(agent, inputFor(pager!)), 'COMPLETED');

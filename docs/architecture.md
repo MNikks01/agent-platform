@@ -29,10 +29,15 @@ flowchart TB
 Dashed parts are not built. It is one codebase with three processes. The API stays responsive because
 agents run in the worker, and both keep all durable state in Postgres, so either can be restarted or
 multiplied. The web app keeps no state: the browser calls the API directly. The worker scales with concurrent runs, the API with users.
+Each agent has a queue of its own, and `WORKER_AGENTS` says whose runs a worker takes, so one agent can get
+more workers than the others ([ADR 11](adr/0011-agents-as-modules.md)).
 
-**Dependency rule:** `apps → agents → agent-runtime → contracts, database`. Agents do not import each
-other. Vendor SDKs appear only inside adapters: BullMQ in `packages/messaging`, model clients in
-`apps/worker/src/model.ts`, web search in `apps/worker/src/web/search.ts`.
+**Dependency rule:** `apps → agents → agent-runtime → contracts, database`. Each agent is a
+module: `packages/agents/src/<agent>` (its public face is `index.ts`), `packages/agents/evals/<agent>`,
+`packages/contracts/src/agents/<agent>.ts`, `apps/worker/src/agents/<agent>` for its adapters, and
+`apps/web/src/agents/<agent>` for its report. Agents do not import each other; the linter refuses it. What
+several need is in `shared`. Vendor SDKs appear only inside adapters: BullMQ in `packages/messaging`, model clients in
+`apps/worker/src/model.ts`, web search in `apps/worker/src/agents/deep-research/search.ts`.
 
 ## Stack
 
@@ -194,8 +199,9 @@ checks the reader's membership again.
 **Email** is written to an outbox table in the transaction that causes it. The worker sends it and
 retries for about two hours. A crash between sending and deleting can send one email twice.
 
-**Adding an agent.** Define its tools with `defineTool` and its steps with `defineAgent`, then add it to
-the list in `packages/agents/src/index.ts`. Change `version` whenever steps or state change: a run only
+**Adding an agent.** Give it a folder in `packages/agents/src`. Define its tools with `defineTool` and its
+steps with `defineAgent`, then add it to the list in `packages/agents/src/index.ts`. If its result needs a view
+of its own, add one in `apps/web/src/agents`. Change `version` whenever steps or state change: a run only
 continues on the version it began with. A step may run again from its start, so it must make the same
 calls in the same order, and it may not call a tool after a model. The runtime enforces both.
 
@@ -254,12 +260,12 @@ them. A model finds them, so one can be missed.
 **A further question** can build on a finished run of the same workspace. Its checked claims and their pages are
 taken over and not read again, which the report says. Only new pages are read.
 
-**PDFs** are read by PDF.js in a process of its own (`apps/worker/src/web/read-pdf.ts`), up to 15 MB and
+**PDFs** are read by PDF.js in a process of its own (`apps/worker/src/agents/deep-research/read-pdf.ts`), up to 15 MB and
 100 pages. Words divided at the end of a line are joined, so a quotation can lack a hyphen that the paper has.
 Tables lose their columns.
 
 The first adapter is Tavily, because one key covers it and it has a free allowance. Another service is
-one function with the same shape as `apps/worker/src/web/search.ts`.
+one function with the same shape as `apps/worker/src/agents/deep-research/search.ts`.
 
 ### Software Engineering (*built for public repositories; ran with a free real model, not yet in the real sandbox*)
 

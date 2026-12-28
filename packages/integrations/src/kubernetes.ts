@@ -1,5 +1,5 @@
 import { ToolError } from '@platform/agent-runtime';
-import type { Cluster, ClusterKind } from '@platform/agents';
+import type { Cluster, ClusterKind } from '@platform/agents/devops';
 import { z } from 'zod';
 import type { Connection, Connections } from './connections.ts';
 import { readBytes, readJson } from './http.ts';

@@ -1,11 +1,11 @@
-import { createDevopsAgent } from '@platform/agents';
+import { createDevopsAgent } from '@platform/agents/devops';
 import {
   devopsCases,
   planCases,
   planText,
   scoreDevops,
   startCluster,
-} from '@platform/agents/evals';
+} from '@platform/agents/evals/devops';
 import type { DevopsReport } from '@platform/contracts';
 import { createCluster, parseNetworks } from '@platform/integrations';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -13,13 +13,12 @@ import type { Case } from './evaluate.ts';
 import { main } from './main.ts';
 
 let cluster: Awaited<ReturnType<typeof startCluster>>;
-const agent = createDevopsAgent(
-  createCluster({
+const agent = createDevopsAgent({
+  cluster: createCluster({
     connections: () => Promise.resolve({ kubernetes: cluster }),
     isInternal: parseNetworks('127.0.0.0/8'),
   }),
-  () => Promise.reject(new Error('unused')),
-);
+});
 
 await main(
   [

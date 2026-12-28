@@ -1,4 +1,5 @@
-import { createAgents, diagnosticAgent, evaluationResults } from '@platform/agents';
+import { createAgents, evaluationResults } from '@platform/agents';
+import { diagnosticAgent } from '@platform/agents/diagnostic';
 import type { AgentEvaluations, AgentSettings, ExecutionEvent } from '@platform/contracts';
 import { createDatabase, schema, withContext } from '@platform/database';
 import { createLogger } from '@platform/observability';
@@ -30,6 +31,7 @@ beforeAll(async () => {
     db: database.db,
     redisUrl,
     agents: createAgents(),
+    runs: [...createAgents().keys()],
     model: { generate: () => Promise.reject(new Error('This test has no model')) },
     // Mail stays in the outbox, where the harness reads it.
     mailer: { send: () => Promise.reject(new Error('not sent in tests')) },

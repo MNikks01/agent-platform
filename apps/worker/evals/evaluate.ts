@@ -1,5 +1,5 @@
 import { RunError, type Agent, type LanguageModel } from '@platform/agent-runtime';
-import { drive } from '@platform/agents/evals';
+import { drive } from '@platform/agents/evals/shared';
 import type { EvaluationRun } from '@platform/contracts';
 
 /** Runs an agent with the chosen model and gives its report. */
