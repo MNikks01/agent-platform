@@ -132,7 +132,7 @@ The owner's third document, of 28 December 2026: [next evolution](next-evolution
 - [x] 8e2 A worker checks each connection every five minutes. Settings shows since when it works or fails, and earlier periods of up to 90 days. _Tested against a real database, with a system that answers, refuses and is replaced during a check._
 - [x] 8f People rate finished reports: helpful or not, accuracy, evidence, what was wrong, a comment. A page counts them by agent and version, with the most frequent problem. No model gets them. The test results page compares evaluations over time. _Tested against a real database and in the browser._
 - [ ] 8g Integrations: GitHub Actions and deployments, then CloudTrail and AWS costs. Waits for the owner's accounts.
-- [x] 8h Architecture review as an agent ([ADR 14](adr/0014-architecture-review.md)): code counts how files depend on each other, the model judges, and every finding quotes a file. _Tested in local containers and in the browser. 4 of 4 cases with a free real model; the real sandbox service is still open._
+- [x] 8h Architecture review as an agent ([ADR 14](adr/0014-agents-beyond-the-five.md)): code counts how files depend on each other, the model judges, and every finding quotes a file. _Tested in local containers and in the browser. 4 of 4 cases with a free real model; the real sandbox service is still open._
 - [ ] 8h2 More test engineering in Software Engineering: files that no test reaches, tests that pass only sometimes.
 - [ ] 8h3 Costs in DevOps. Waits for an AWS account.
 - [ ] 8i A supervisor on top of handoffs, one step at a time first.
