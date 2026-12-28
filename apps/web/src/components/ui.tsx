@@ -83,6 +83,7 @@ const STATUS_MARK: Record<ExecutionStatus, string> = {
   QUEUED: '○',
   RUNNING: '●',
   WAITING_FOR_APPROVAL: '‖',
+  WAITING_FOR_AGENT: '◌',
   COMPLETED: '✓',
   FAILED: '✕',
   CANCELLED: '–',

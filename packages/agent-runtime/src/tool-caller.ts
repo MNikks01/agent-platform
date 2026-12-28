@@ -1,14 +1,17 @@
 import { metrics, SpanStatusCode, trace } from '@opentelemetry/api';
 import { decide, roleHasPermission } from '@platform/contracts';
 import { schema, writeAudit, type Transaction } from '@platform/database';
-import { and, count, eq, gt, sql } from 'drizzle-orm';
+import { and, count, eq, gt, isNull, sql } from 'drizzle-orm';
 import type { z } from 'zod';
-import type { Agent, CallOptions, Limits } from './agent.ts';
+import type { Agent, AgentRegistry, CallOptions, Limits } from './agent.ts';
 import { RunError, RunStopped, toFailure, ToolError } from './errors.ts';
+import { childOf, prepareHandoff, resultOf, startHandoff } from './handoff.ts';
 import { operationHash, storable } from './json.ts';
+import { isFinished } from './lifecycle.ts';
 import { currentMode } from './settings.ts';
 import {
   currentRole,
+  familyUsage,
   lockExecution,
   updateExecution,
   type Execution,
@@ -17,7 +20,7 @@ import {
 } from './store.ts';
 import type { ToolDefinition } from './tool.ts';
 
-const { approval, toolExecution } = schema;
+const { agentExecution, approval, toolExecution } = schema;
 type ToolRow = typeof toolExecution.$inferSelect;
 
 const APPROVAL_LIFETIME_MS = 24 * 60 * 60 * 1000;
@@ -34,7 +37,10 @@ export interface ToolCallerOptions {
   ref: ExecutionRef;
   lease: string;
   agent: Pick<Agent, 'id' | 'tools' | 'defaultMode'>;
+  /** For handing over to another agent. */
+  agents: AgentRegistry;
   limits: Limits;
+  maxCostUsd: number | null;
   stepNumber: number;
   signal: AbortSignal;
   /** Runs a transaction in the run's workspace. */
@@ -157,7 +163,7 @@ export function createToolCaller(options: ToolCallerOptions) {
       );
     }
 
-    const mode = await currentMode(tx, ref.workspaceId, agent, run.settingsVersion);
+    const mode = await currentMode(tx, ref.workspaceId, agent, run);
     const verdict = decide(mode, tool);
     if (verdict === 'deny') {
       return forbid(
@@ -173,9 +179,59 @@ export function createToolCaller(options: ToolCallerOptions) {
     // Once a person was asked, their answer counts, even if the mode no longer asks.
     const request = previous && (await findApproval(tx, previous.id));
     if (request) return useApproval(tx, tool, input, hash, previous.id, request);
+    if (tool.handoff && verdict === 'allow') {
+      const terms = { ...options, run, role, mode, terms: tool.handoff };
+      return handOver(tx, terms, tool, input, previous, forbid, () =>
+        insert(tx, callKey, tool, input, hash),
+      );
+    }
     const id = previous?.id ?? (await insert(tx, callKey, tool, input, hash));
     if (verdict === 'allow') return start(tx, id, tool, input);
     await requestApproval(tx, id, tool, input, hash, callOptions);
+    return refuse(new RunStopped('suspended'));
+  }
+
+  /** The run pauses while another agent works, and comes back here when that has ended. */
+  async function handOver(
+    tx: Transaction,
+    asking: Omit<Parameters<typeof prepareHandoff>[1], 'maxTokens'>,
+    tool: ToolDefinition,
+    input: unknown,
+    previous: ToolRow | undefined,
+    forbid: (error: ToolError) => Promise<Admission>,
+    insertCall: () => Promise<string>,
+  ): Promise<Admission> {
+    const child = previous && (await childOf(tx, previous.id));
+    if (child) {
+      if (!isFinished(child.status)) return refuse(new RunStopped('suspended'));
+      const output = storable(tool.output.parse(resultOf(child, tool.maxOutputBytes)));
+      await finish(tx, previous.id, tool, 'SUCCEEDED', { output });
+      // What the other agent used is taken from this run's limit, not added to its own use.
+      const { tokens } = await familyUsage(tx, child.id);
+      await updateExecution(tx, ref, {
+        from: ['RUNNING'],
+        set: { maxTokens: limits.maxTokens - tokens },
+        events: [],
+      });
+      return { kind: 'replay', output };
+    }
+    const [open] = await tx
+      .select({ id: agentExecution.id })
+      .from(agentExecution)
+      .where(
+        and(
+          eq(agentExecution.parentExecutionId, ref.executionId),
+          isNull(agentExecution.finishedAt),
+        ),
+      );
+    // One at a time. This call gets its turn when the step runs again.
+    if (open) return refuse(new RunStopped('suspended'));
+    const given = tool.input.parse(input) as Parameters<typeof prepareHandoff>[2];
+    const prepared = await prepareHandoff(tx, { ...asking, maxTokens: limits.maxTokens }, given);
+    if (prepared instanceof ToolError) return forbid(prepared);
+    const id = await insertCall();
+    const { id: childExecutionId } = await startHandoff(tx, ref, id, prepared);
+    await start(tx, id, tool, input, { childExecutionId });
     return refuse(new RunStopped('suspended'));
   }
 
@@ -349,6 +405,7 @@ export function createToolCaller(options: ToolCallerOptions) {
     id: string,
     tool: ToolDefinition,
     input: unknown,
+    more: Record<string, unknown> = {},
   ): Promise<Admission> {
     await tx
       .update(toolExecution)
@@ -356,7 +413,7 @@ export function createToolCaller(options: ToolCallerOptions) {
       .where(eq(toolExecution.id, id));
     await record(tx, {
       type: 'tool.started',
-      payload: { toolExecutionId: id, tool: tool.name, target: tool.target(input) },
+      payload: { toolExecutionId: id, tool: tool.name, target: tool.target(input), ...more },
     });
     return { kind: 'execute', id };
   }

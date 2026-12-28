@@ -78,6 +78,13 @@
       "when": 1798385280412,
       "tag": "0010_agent_modes",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798386714570,
+      "tag": "0011_agent_handoffs",
+      "breakpoints": true
     }
   ]
 }

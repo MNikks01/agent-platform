@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { clusterProblem } from './devops.ts';
 
 /** What Incident Response returns. The web app shows it. */
 
@@ -77,6 +78,28 @@ export const incidentReport = z.object({
         cause: z.string().nullable(),
       }),
     )
+    .optional(),
+  /** What DevOps found in the cluster when it was asked, which is later than the incident. */
+  consulted: z
+    .object({
+      executionId: z.uuid(),
+      agentId: z.string(),
+      /** Evidence that made the agent ask. */
+      because: z.array(z.string()),
+      checkedAt: time.nullable(),
+      summary: z.string(),
+      problems: z.array(
+        clusterProblem.pick({
+          title: true,
+          resource: true,
+          level: true,
+          facts: true,
+          likelyCause: true,
+        }),
+      ),
+      /** Why there is no answer. */
+      failure: z.string().nullable(),
+    })
     .optional(),
   /** Only when an earlier run was checked again. */
   check: z

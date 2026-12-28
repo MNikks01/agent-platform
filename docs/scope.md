@@ -28,6 +28,7 @@ why each gives equal safety for less work. Any of them can be reversed; the last
 | A step that classifies the intent | The person chooses the agent | A guess can only be wrong where a choice is already there | One text box starts all agents |
 | “Assisted” prepares actions and executes them after approval | “Assisted” prepares, and a person carries it out. “Controlled” executes, and every change needs approval, whatever its risk | The owner's later request of 27 December 2026 describes the modes this way | A low-risk change is common enough that approving it each time is a burden |
 | Choosing an agent's tools, approval rules and own instructions per workspace | On or off, mode, model, tokens, minutes and dollars | Every tool of the five agents is needed for its workflow and only reads, or stays in the sandbox. Own instructions would change prompts that the evaluations measured | An agent gets optional tools, or tools that change something |
+| Four pairs of agents that work together | One: Incident Response asks DevOps. The way to ask is the same for all | The others need the GitHub App, or a source that names the repository. A pair without use would only look functional | The GitHub App exists |
 | Seven verification documents | Two pages, one checked by a test, and one report at the end | The same facts in seven places drift apart | — |
 | Connections to Grafana, Elasticsearch, Sentry and CloudWatch | One after the other, when someone uses them | None can be tested without a system to connect to | The owner names one |
 

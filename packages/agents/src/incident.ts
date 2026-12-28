@@ -24,6 +24,7 @@ import {
   summarise,
   type Reports,
 } from './recheck.ts';
+import { answerOf, askDevops, clusterQuestion } from './consult.ts';
 import {
   compare,
   logPatterns,
@@ -265,6 +266,7 @@ const state = z.object({
   newest: z.number().nullable(),
   seriesRead: z.number(),
   gaps: z.array(z.string()),
+  consulted: incidentReport.shape.consulted,
 });
 type State = z.output<typeof state>;
 
@@ -310,6 +312,10 @@ const QUERY_HELP = `Metrics: use "rate" for counters (names ending in _total or 
 or "p99" for histograms (give the name without _bucket), "value" for everything else. "by" splits the \
 result by labels, such as status, instance or route. Logs: "where" needs labels from the list; \
 "contains" is plain text to look for, or empty.`;
+
+const CLUSTER_HELP = `- "cluster" is what another agent found there at "checkedAt", which is after the incident \
+began. Weigh it, and say so if it speaks against a cause. It has no evidence ids.
+`;
 
 const system = (task: string) => `You are one step of an investigation of a production incident, \
 working like an experienced site reliability engineer.
@@ -606,11 +612,11 @@ const shown = (evidence: IncidentEvidence[]) =>
   }));
 
 export function createIncidentAgent(monitoring: Monitoring, reports: Reports) {
-  const tools = { ...incidentTools(monitoring), ...recheckTools(monitoring, reports) };
+  const tools = { ...incidentTools(monitoring), ...recheckTools(monitoring, reports), askDevops };
 
   return defineAgent({
     id: 'incident-response',
-    version: '4',
+    version: '5',
     name: 'Incident Response',
     description:
       'Investigates an incident from your metrics and logs: what changed, when, and the likely cause. It only reads, and recommends what to do.',
@@ -624,7 +630,7 @@ export function createIncidentAgent(monitoring: Monitoring, reports: Reports) {
     isNotFor: [
       'Noticing incidents by itself. A person starts it',
       'Carrying out a fix. A person also decides when an incident is over',
-      'The state of a Kubernetes cluster. That is for DevOps',
+      'The state of a Kubernetes cluster. When the evidence points there, it asks DevOps',
       'Signs of an attack. That is for the Security Analyst',
     ],
     input,
@@ -829,7 +835,7 @@ memory, connections and queues, failing dependencies). ${QUERY_HELP}`,
           logQueries: [],
           round: state.round + 1,
         };
-        return { next: state.round < ROUNDS ? 'dig' : 'conclude', state: next };
+        return { next: state.round < ROUNDS ? 'dig' : 'consult', state: next };
       },
 
       async dig(context) {
@@ -852,7 +858,23 @@ ${QUERY_HELP}`,
         );
         const next = admit(state, wanted);
         const more = next.metricQueries.length + next.logQueries.length > 0;
-        return { next: more ? 'gather' : 'conclude', state: next };
+        return { next: more ? 'gather' : 'consult', state: next };
+      },
+
+      /** Asks DevOps when what changed belongs to Kubernetes. Code decides that, not the model. */
+      async consult({ state, call }) {
+        const question = clusterQuestion(state, Date.now());
+        if (!question) return { next: 'conclude', state };
+        try {
+          const answer = answerOf(await call(askDevops, question), question.evidence);
+          return {
+            next: 'conclude',
+            state: { ...state, consulted: answer.consulted, gaps: [...state.gaps, ...answer.gaps] },
+          };
+        } catch (error) {
+          const gap = `DevOps could not be asked about the cluster: ${messageOf(error)}.`;
+          return { next: 'conclude', state: { ...state, gaps: [...state.gaps, gap] } };
+        }
       },
 
       async conclude(context) {
@@ -911,12 +933,14 @@ does not point to a cause, return none.
 - "recommendation": what a person should do about that cause, starting with the safest step.
 - "unknowns": what the evidence leaves open and would matter.
 - "followUps": work that would prevent this or show it sooner.
+${state.consulted ? CLUSTER_HELP : ''}\
 Do not put ids in the text, and do not state numbers that are not in the evidence.`,
           conclusion,
           {
             incident: state.input.description,
             window: windowText(window),
             evidence: shown(evidence),
+            ...(state.consulted?.checkedAt && { cluster: state.consulted }),
             problems: gaps,
           },
         );
@@ -945,6 +969,7 @@ Do not put ids in the text, and do not state numbers that are not in the evidenc
             unknowns: [...answer.unknowns.slice(0, 10), ...gaps],
             followUps: answer.followUps.slice(0, 10),
             earlier,
+            consulted: state.consulted,
           },
         };
       },

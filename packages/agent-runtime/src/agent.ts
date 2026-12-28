@@ -137,9 +137,18 @@ export const hiddenFrom = (agents: AgentRegistry, role: Role): string[] =>
 export function createRegistry(agents: Agent[]): AgentRegistry {
   const registry = new Map(agents.map((agent) => [agent.id, agent]));
   if (registry.size !== agents.length) throw new Error('Two agents share an id');
-  for (const { id, tools } of agents) {
+  for (const { id, tools, readPermission } of agents) {
     if (new Set(tools.map((tool) => tool.name)).size !== tools.length) {
       throw new Error(`Agent ${id} has two tools with one name`);
+    }
+    for (const { handoff } of tools) {
+      if (!handoff) continue;
+      const target = registry.get(handoff.to);
+      if (!target) throw new Error(`Agent ${id} hands over to unknown agent "${handoff.to}"`);
+      // Whoever may read a report may read what it took from the other agent.
+      if (![readPermission, 'execution:read'].includes(target.readPermission)) {
+        throw new Error(`Runs of ${id} would show results of ${handoff.to} to people who may not`);
+      }
     }
   }
   return registry;

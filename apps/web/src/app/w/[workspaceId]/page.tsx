@@ -68,7 +68,10 @@ export default function Overview() {
                 <Fact name="Failed">{states.FAILED + states.TIMED_OUT}</Fact>
                 <Fact name="Cancelled">{states.CANCELLED}</Fact>
                 <Fact name="Working or waiting">
-                  {states.QUEUED + states.RUNNING + states.WAITING_FOR_APPROVAL}
+                  {states.QUEUED +
+                    states.RUNNING +
+                    states.WAITING_FOR_APPROVAL +
+                    states.WAITING_FOR_AGENT}
                 </Fact>
                 <Fact name="Tokens">
                   {data.agents.reduce((sum, { tokens }) => sum + tokens, 0).toLocaleString()}

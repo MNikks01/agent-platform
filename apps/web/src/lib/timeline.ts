@@ -11,6 +11,8 @@ export interface Entry {
   state: 'done' | 'live' | 'waiting' | 'bad';
   toolExecutionId?: string;
   approvalId?: string;
+  /** The run of another agent that this call started. */
+  childExecutionId?: string;
 }
 
 const text = (value: unknown) => (typeof value === 'string' ? value : undefined);
@@ -63,6 +65,8 @@ export function toTimeline(events: ExecutionEvent[]): Entry[] {
       entry.detail = `${text(payload.model)}, ${Number(payload.inputTokens) + Number(payload.outputTokens)} tokens`;
     }
     if (type === 'tool.started') entry.state = 'live';
+    const childExecutionId = text(payload.childExecutionId);
+    if (childExecutionId) entry.childExecutionId = childExecutionId;
     if (callId) {
       entry.toolExecutionId = callId;
       calls.set(callId, entry);

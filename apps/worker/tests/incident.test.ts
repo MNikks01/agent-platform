@@ -42,6 +42,8 @@ const agent = () =>
     }),
     createReportSource(r.db),
   );
+/** On the list of Incident Response, though nothing here belongs to a cluster. */
+const devops = createAgents().get('devops')!;
 const metric = (name: string, measure: string, by: string[]) => ({
   metric: name,
   measure,
@@ -102,7 +104,7 @@ it('finds planted changes in real systems, and does not blame a release that cam
       });
     },
   };
-  const worker = r.worker([agent()], model);
+  const worker = r.worker([agent(), devops], model);
   const id = await r.start(agent(), { description: test.description });
   const { run, calls } = await r.waitFor(id, 'COMPLETED');
   const report = run.output as IncidentReport;
@@ -161,7 +163,7 @@ it('stops with a clear reason when the workspace has connected nothing', async (
     }),
     createReportSource(r.db),
   );
-  const worker = r.worker([unconnected]);
+  const worker = r.worker([unconnected, devops]);
   const id = await r.start(unconnected, { description: 'Something is broken' });
   const { run } = await r.waitFor(id, 'FAILED');
   expect(run.error).toMatchObject({ code: 'NOT_CONNECTED' });
@@ -170,7 +172,7 @@ it('stops with a clear reason when the workspace has connected nothing', async (
 
 it('is not available where no adapter is set up', async () => {
   const bare = createAgents().get('incident-response')!;
-  const worker = r.worker([bare]);
+  const worker = r.worker([bare, devops]);
   const { run } = await r.waitFor(
     await r.start(bare, { description: 'Something is broken' }),
     'FAILED',

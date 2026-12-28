@@ -27,6 +27,7 @@ import {
   timestamp,
   uniqueIndex,
   uuid,
+  type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
 
 /** The login role the application uses. It owns nothing and cannot bypass row-level security. */
@@ -259,6 +260,7 @@ export const executionStatus = pgEnum('execution_status', EXECUTION_STATUSES);
 export const toolStatus = pgEnum('tool_status', TOOL_STATUSES);
 export const approvalStatus = pgEnum('approval_status', APPROVAL_STATUSES);
 export const riskLevel = pgEnum('risk_level', RISK_LEVELS);
+export const agentMode = pgEnum('agent_mode', MODES);
 
 export interface Failure {
   code: string;
@@ -277,6 +279,16 @@ export const agentExecution = pgTable(
     agentVersion: text('agent_version').notNull(),
     /** The version of the workspace's settings it runs under. 0 if nothing was set. */
     settingsVersion: integer('settings_version').notNull().default(0),
+    /** Set when an agent asked for this run. The next five columns belong to that. */
+    parentExecutionId: uuid('parent_execution_id').references((): AnyPgColumn => agentExecution.id),
+    /** The call that asked. Unique, so that a repeated call finds its run instead of a second one. */
+    handoffCallId: uuid('handoff_call_id').unique(),
+    handoffDeadline: time('handoff_deadline'),
+    /** What was left of the asking run's own limits, and its mode. `maxTokens` also falls in the asking
+     * run by what others used for it. */
+    maxTokens: integer('max_tokens'),
+    maxCostUsd: doublePrecision('max_cost_usd'),
+    maxMode: agentMode('max_mode'),
     status: executionStatus('status').notNull().default('QUEUED'),
     input: jsonb('input').$type<unknown>().notNull(),
     currentStep: text('current_step').notNull(),
@@ -308,6 +320,13 @@ export const agentExecution = pgTable(
     index('agent_execution_active_idx')
       .on(t.status)
       .where(sql`status in ('QUEUED', 'RUNNING', 'WAITING_FOR_APPROVAL')`),
+    index('agent_execution_parent_idx')
+      .on(t.parentExecutionId)
+      .where(sql`parent_execution_id is not null`),
+    // A run has one helper at a time, so what is left of its limits is never given out twice.
+    uniqueIndex('agent_execution_open_child_uq')
+      .on(t.parentExecutionId)
+      .where(sql`parent_execution_id is not null and finished_at is null`),
     uniqueIndex('agent_execution_idempotency_uq').on(
       t.workspaceId,
       t.initiatedBy,
@@ -426,8 +445,6 @@ export const usageRecord = pgTable(
     policy('usage_insert', 'insert', inWorkspace(sql`workspace_id`)),
   ],
 );
-
-export const agentMode = pgEnum('agent_mode', MODES);
 
 /** One row for each change, never updated, so a run can always say what applied to it. */
 export const agentSettings = pgTable(

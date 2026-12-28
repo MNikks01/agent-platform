@@ -17,7 +17,14 @@ the same here. A row with several parts has the status of its weakest part.
 
 ## Working together (section 7)
 
-`NOT_IMPLEMENTED`. Step 7e.
+One agent can ask another through the runtime, and Incident Response asks DevOps. The other three pairs of the
+specification are not connected, for the reasons in [use cases](use-cases.md).
+
+| Requirement                 | Status            | Where, or what is missing                                                                                                                               |
+| --------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 7.1 Collaboration scenarios | `NOT_IMPLEMENTED` | Scenario A works, with scripted replies. B, C and D are missing                                                                                         |
+| 7.2 Handoff contract        | `TESTED_PASS`     | Task, reason, evidence and input are given. Source, target, workspace, person and deadline are set by the runtime, not by the agent: `handoffs.test.ts` |
+| 7.3 Restrictions            | `TESTED_PASS`     | Depth, number, circles, repetition, time, tokens, dollars, rights and mode: `handoffs.test.ts`                                                          |
 
 ## Shared rules (section 8)
 
@@ -67,7 +74,6 @@ No gate has passed as a whole. The platform is not ready for production.
 | 2 Authorization and security | The audit log                                                                                     |
 | 3 Reliability                | Nothing known on one machine. Not tried on a real server                                          |
 | 4 Agent quality              | Incident Response and Software Engineering with a real model, and all five with the default model |
-| 5 Safety between agents      | Step 7e                                                                                           |
 | 6 Performance                | Measured on one Mac: [load tests](../load-tests.md). Not on a real server                         |
 | 7 Observability              | Step 7f                                                                                           |
 | 8 User experience            | A screen reader, and people other than the authors                                                |

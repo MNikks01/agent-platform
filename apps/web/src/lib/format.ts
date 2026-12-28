@@ -4,6 +4,7 @@ export const STATUS_LABEL: Record<ExecutionStatus, string> = {
   QUEUED: 'Queued',
   RUNNING: 'Running',
   WAITING_FOR_APPROVAL: 'Waiting for approval',
+  WAITING_FOR_AGENT: 'Waiting for another agent',
   COMPLETED: 'Finished',
   FAILED: 'Failed',
   CANCELLED: 'Cancelled',
@@ -18,8 +19,13 @@ export const ROLE_LABEL: Record<Role, string> = {
   VIEWER: 'Viewer',
 };
 
-export const isActive = (status: ExecutionStatus) =>
-  status === 'QUEUED' || status === 'RUNNING' || status === 'WAITING_FOR_APPROVAL';
+const ACTIVE: ExecutionStatus[] = [
+  'QUEUED',
+  'RUNNING',
+  'WAITING_FOR_APPROVAL',
+  'WAITING_FOR_AGENT',
+];
+export const isActive = (status: ExecutionStatus) => ACTIVE.includes(status);
 
 export function duration(ms: number): string {
   if (ms < 1_000) return `${Math.max(0, Math.round(ms))} ms`;

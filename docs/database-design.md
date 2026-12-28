@@ -17,6 +17,7 @@ erDiagram
   user ||--o{ audit_log : acts
   workspace ||--o{ agent_execution : runs
   user ||--o{ agent_execution : starts
+  agent_execution ||--o{ agent_execution : "asks for"
   agent_execution ||--o{ execution_event : emits
   agent_execution ||--o{ tool_execution : calls
   agent_execution ||--o{ usage_record : costs
@@ -79,6 +80,8 @@ erDiagram
     uuid lease_owner
     timestamptz lease_expires_at
     text idempotency_key "unique per workspace and user"
+    uuid parent_execution_id FK "the run that asked for this one"
+    uuid handoff_call_id UK "the call that asked"
   }
   execution_event {
     uuid execution_id PK
@@ -116,7 +119,9 @@ erDiagram
 ```
 
 `email_outbox` holds mail waiting to be sent and relates to nothing. A trigger on `agent_execution`
-rejects status changes the lifecycle forbids; a test checks that it agrees with the code for every pair.
+rejects status changes the lifecycle forbids; a test checks that it agrees with the code for every pair. A
+unique index allows each run one unfinished run that it asked for. `handoff_call_id` has no foreign key,
+because runs and calls would then refer to each other in a circle.
 
 `verification` holds Better Auth's short-lived tokens and relates to nothing.
 

@@ -17,6 +17,7 @@ export async function drive(agent: Agent, rawInput: unknown, model: LanguageMode
     // Tools fail here with the same kind of error as in the runtime.
     const parsed = tool.input.safeParse(input);
     if (!parsed.success) throw new ToolError('INVALID_INPUT', parsed.error.message);
+    if (tool.handoff) throw new ToolError('AGENT_OFF', 'There are no other agents here');
     const output = await tool.execute(parsed.data, {
       workspaceId: 'eval',
       userId: 'eval',

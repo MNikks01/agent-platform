@@ -96,7 +96,7 @@ and what exists is compared in [general requirements](verification/requirements.
 - [x] 7c Close the gaps in Software Engineering: secrets in files, removed tests, new packages pointed out (SE-A02, SE-A13).
 - [x] 7d Scenarios that need no new connection: slow climbs, stale data, earlier incidents, checking that a fix worked, publication dates, PDFs, export of a report, reviewing a repository or a change. Done so far: new packages are looked up in a list of known vulnerabilities (SE-A14); Incident Response checks whether an incident is over (IR-16); Deep Research reads PDFs (DR-11, DR-A11); slow climbs (IR-06); old answers from monitoring and Kubernetes are pointed out (IR-A04, DO-A08); publication dates and a chosen period (DR-06, DR-15, DR-A06); Deep Research report as Markdown (DR-18); earlier incidents with the same signs (IR-17); review of a repository or a change (SE-01, SE-06, SE-07, SE-08, SE-14), not yet tried with a real model.
 - [x] 7j Four modes for each agent and workspace, decided in one place; a record of refused tool calls; spans and metrics for tool calls.
-- [ ] 7e One agent asks another for help, with its own permission check, depth, time and cost limits.
+- [x] 7e One agent asks another for help, with its own permission check, depth, time and cost limits. _Incident Response asks DevOps when what changed belongs to Kubernetes. Tested with scripted replies, not with a real model._
 - [ ] 7f Feedback on reports, and a dashboard with durations, failures and approvals.
 - [ ] 7g Export of a workspace, and a retention time for runs.
 - [ ] 7h A runbook, a review from five perspectives and a verification report for each agent. Then the acceptance report.

@@ -356,6 +356,23 @@ test('an incident report shows causes, the evidence behind them and a postmortem
         cause: 'The tax service was out of memory',
       },
     ],
+    consulted: {
+      executionId: '019b0000-0000-7000-8000-000000000003',
+      agentId: 'devops',
+      because: ['release'],
+      checkedAt: '2026-06-01T10:05:00.000Z',
+      summary: 'One workload runs out of memory.',
+      problems: [
+        {
+          title: 'A container ran out of memory',
+          resource: 'shop/checkout',
+          level: 'degraded',
+          facts: ['Restarted 7 times'],
+          likelyCause: 'The new version needs more memory',
+        },
+      ],
+      failure: null,
+    },
     causes: [
       {
         statement: 'Version 4.12.0 breaks the tax calculation in checkout',
@@ -405,6 +422,8 @@ test('an incident report shows causes, the evidence behind them and a postmortem
   await page.reload();
   await expect(page.getByText('There is a well supported cause.')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Checkout failed in May' })).toBeVisible();
+  await expect(page.getByText('Partly working: A container ran out of memory')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Open the run of DevOps' })).toBeVisible();
   // Numbered by time, so the release comes before the errors it caused.
   await page.getByRole('link', { name: 'Evidence 1' }).click();
   await expect(page.locator('#evidence-release')).toBeInViewport();

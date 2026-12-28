@@ -105,6 +105,7 @@ async function present(tx: Transaction, rows: Execution[]) {
     status: row.status,
     currentStep: row.currentStep,
     initiatedBy: row.initiatedBy,
+    parentExecutionId: row.parentExecutionId,
     input: row.input,
     output: row.output,
     error: row.error,
