@@ -14,6 +14,7 @@ audit log. One queue for all, with workers that put back what is not theirs, wou
 agent delay the rest.
 
 **Consequences.** One agent can get more workers through a setting alone, from the same image.
-`WORKER_CONCURRENCY` now counts for each agent, so a worker for all six (the diagnostic one included) can hold
-six times as many runs. An agent without any worker leaves its runs waiting. Moving an agent into its own service later means
+`WORKER_CONCURRENCY` now counts for each agent. Its default went from 5 to 2, so a worker for all six agents (the
+diagnostic one included) holds at most 12 runs. There is no limit over all agents: a worker that took runs and let them wait
+for a free place would keep them from another worker that is idle. An agent without any worker leaves its runs waiting. Moving an agent into its own service later means
 moving its folders and giving that service the registry entry; the web app stays one app.

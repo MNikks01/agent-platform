@@ -26,7 +26,7 @@ const schema = z.object({
     .default('')
     .transform((text) => text.split(',').flatMap((id) => id.trim() || [])),
   /** Runs of each agent that this process works on at once. */
-  WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(100).default(5),
+  WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(100).default(2),
   /** How long a dead worker keeps its runs before another takes them. */
   WORKER_LEASE_MS: z.coerce.number().int().min(1_000).default(30_000),
   /** Without a provider's key, runs that ask for its models fail with MODEL_UNAVAILABLE. */
