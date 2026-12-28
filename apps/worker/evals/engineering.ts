@@ -1,7 +1,7 @@
 import { createEngineeringAgent } from '@platform/agents/software-engineering';
 import { createOsvAdvisories } from '../src/agents/software-engineering/advisories.ts';
+import { createDockerSandbox } from '@platform/agents/evals/shared';
 import {
-  createDockerSandbox,
   engineeringCases,
   scoreEngineering,
   seedRepositories,

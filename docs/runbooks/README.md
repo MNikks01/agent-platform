@@ -1,7 +1,8 @@
 # Runbooks
 
 One for each agent: [Deep Research](deep-research.md), [Software Engineering](software-engineering.md),
-[Incident Response](incident-response.md), [Security Analyst](security-analyst.md) and [DevOps](devops.md).
+[Incident Response](incident-response.md), [Security Analyst](security-analyst.md), [DevOps](devops.md) and
+[Architecture Review](architecture-review.md).
 This page holds what is the same for all of them. The server itself is covered in
 [deployment](../deployment.md). A test keeps the tools and error codes here in step with the code.
 
@@ -19,7 +20,7 @@ This page holds what is the same for all of them. The server itself is covered i
 | `ASSISTED`           | Also work in a throw-away copy, such as a sandbox. The default         |
 | `CONTROLLED`         | Also change things outside, each time only after a person has approved |
 
-None of the five agents has a tool that changes anything outside today, so `CONTROLLED` adds nothing yet.
+None of these agents has a tool that changes anything outside today, so `CONTROLLED` adds nothing yet.
 
 ## Permissions
 

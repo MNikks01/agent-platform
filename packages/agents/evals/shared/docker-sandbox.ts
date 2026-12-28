@@ -1,6 +1,6 @@
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
-import type { SandboxAdapter } from '../../src/software-engineering/repository.ts';
+import type { SandboxAdapter } from '../../src/shared/repository.ts';
 
 /**
  * Stands in for the sandbox service in tests and evaluations. It runs only the small repositories

@@ -328,6 +328,24 @@ file, and code adds the line and whether the change touched it. The report says 
 repository, code looks up the packages in its top `package.json` at osv.dev, at the lowest version allowed. What is
 really installed can be newer, and packages of packages are not looked up.
 
+### Architecture Review (*built after the five; see [ADR 14](adr/0014-agents-beyond-the-five.md)*)
+
+`open` copies the repository into a sandbox, with the same tools as Software Engineering. `measure` cuts the
+network and counts the structure. `think` and `act` alternate: the model may only search, read and finish. `report`
+looks up what it quoted.
+
+Decided in code:
+
+- The structure comes from the import lines and not from the model: components, how often each imports from others,
+  circles, the files that most others need, and the diagram. Imports for types alone close no circle.
+- A finding needs at least one passage that stands in the file it names. Its line is found by code.
+- Decisions are proposals, and are left out when no finding was proved.
+- The tools that install, run or change something do not exist for this agent.
+- Shortly before the turn limit only `finish` is offered, so that a long reading still ends in a judgement.
+
+Whether a finding matters is the model's judgement. The structure covers TypeScript, JavaScript and Python; other
+languages are named as not counted.
+
 ### Incident Response (*built for Prometheus and Loki; ran with a free real model*)
 
 `overview` lists the metrics and log labels that exist, for the time examined and the same length of time

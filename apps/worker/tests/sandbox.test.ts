@@ -1,14 +1,11 @@
-import { repositoryTools, type SandboxAdapter } from '@platform/agents/software-engineering';
-import {
-  createDockerSandbox,
-  prepareDockerSandbox,
-} from '@platform/agents/evals/software-engineering';
+import { repositoryTools, type SandboxAdapter } from '@platform/agents/shared';
+import { createDockerSandbox, prepareDockerSandbox } from '@platform/agents/evals/shared';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createE2bSandbox } from '../src/agents/software-engineering/sandbox.ts';
+import { createE2bSandbox } from '../src/sandbox.ts';
 
 /**
  * A repository that attacks the machine it runs on. The network is a real one, closed to the world:

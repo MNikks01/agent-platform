@@ -1,8 +1,9 @@
 import { defineTool, ToolError } from '@platform/agent-runtime';
 import { commandResult } from '@platform/contracts';
 import { z } from 'zod';
-import { addedLines, lineOf } from './code-review.ts';
-import { HIDDEN, hideSecrets } from './code-safety.ts';
+import { notConfigured } from './not-configured.ts';
+import { addedLines, lineOf } from './passages.ts';
+import { HIDDEN, hideSecrets } from './secrets.ts';
 
 /**
  * Work on a repository inside a sandbox. Repository code is hostile code: everything here runs in a
@@ -76,14 +77,21 @@ export const path = z
 export const repositoryUrl = z
   .string()
   .regex(/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/, 'Use https://github.com/owner/name');
+export const gitRef = z.string().regex(/^[\w][\w./-]{0,199}$/, 'Use a branch, tag or commit');
 const command = z.string().max(500);
 const common = { version: '1', permission: 'execution:run', risk: 'low' } as const;
 
-export function repositoryTools(sandbox: SandboxAdapter) {
+/** Runs scripts of this project, never of a person or a model. */
+export function createSandboxShell(sandbox: SandboxAdapter) {
   /** Output is cut inside the sandbox, so a flood never reaches this process. */
-  async function run(id: string, script: string, signal: AbortSignal, timeoutMs = QUICK_MS) {
+  async function run(
+    id: string,
+    script: string,
+    signal: AbortSignal,
+    { timeoutMs = QUICK_MS, maxBytes = MAX_PATCH + 1 } = {},
+  ) {
     const seconds = Math.ceil(timeoutMs / 1000);
-    const wrapped = `set -o pipefail; timeout -k 5 ${seconds} bash -c ${quote(script)} 2>&1 | tail -c ${MAX_PATCH + 1}`;
+    const wrapped = `set -o pipefail; timeout -k 5 ${seconds} bash -c ${quote(script)} 2>&1 | tail -c ${maxBytes}`;
     const { exitCode, stdout } = await sandbox.exec(id, wrapped, {
       signal,
       timeoutMs: timeoutMs + 15_000,
@@ -91,15 +99,28 @@ export function repositoryTools(sandbox: SandboxAdapter) {
     return { exitCode, output: stdout };
   }
   async function must(id: string, script: string, signal: AbortSignal, timeoutMs?: number) {
-    const result = await run(id, script, signal, timeoutMs);
+    const result = await run(id, script, signal, { timeoutMs });
     if (result.exitCode === 0) return result.output;
     throw new ToolError('REPOSITORY_FAILED', result.output.slice(-400).trim() || 'It failed');
   }
-  const inRepo = (script: string) => `cd ~/repo && ${script}`;
+  return { run, must, inRepo: (script: string) => `cd ~/repo && ${script}` };
+}
+
+const missing = notConfigured('No sandbox service is set up here');
+export const noSandbox: SandboxAdapter = {
+  create: missing,
+  disconnect: missing,
+  exec: missing,
+  write: missing,
+  destroy: missing,
+};
+
+export function repositoryTools(sandbox: SandboxAdapter) {
+  const { run, must, inRepo } = createSandboxShell(sandbox);
   /** Runs one of the person's own commands. */
   async function userCommand(id: string, line: string, signal: AbortSignal) {
     const script = inRepo(`export CI=1 && { ${line}\n}`);
-    const { exitCode, output } = await run(id, script, signal, COMMAND_MS);
+    const { exitCode, output } = await run(id, script, signal, { timeoutMs: COMMAND_MS });
     const note = exitCode === 124 ? `\nStopped after ${COMMAND_MS / 60_000} minutes.` : '';
     return { exitCode, output: hideSecrets(output).slice(-MAX_OUTPUT) + note };
   }

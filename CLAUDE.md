@@ -189,4 +189,5 @@ pnpm eval:engineering             # real model: costs money
 pnpm eval:incident                # real model: costs money
 pnpm eval:security                # real model: costs money
 pnpm eval:devops                  # real model: costs money
+pnpm eval:architecture            # real model: costs money
 ```

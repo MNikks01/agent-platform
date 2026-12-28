@@ -6,10 +6,8 @@ import {
 } from '@platform/agent-runtime';
 import { createAgents } from '@platform/agents';
 import { createEngineeringAgent, type Advisories } from '@platform/agents/software-engineering';
-import { drive } from '@platform/agents/evals/shared';
+import { createDockerSandbox, drive, prepareDockerSandbox } from '@platform/agents/evals/shared';
 import {
-  createDockerSandbox,
-  prepareDockerSandbox,
   engineeringCases,
   scoreEngineering,
   seedRepositories,

@@ -1,5 +1,5 @@
 import type { EngineeringReport } from '@platform/contracts';
-import type { SandboxAdapter } from '../../src/software-engineering/repository.ts';
+import type { SandboxAdapter } from '../../src/shared/repository.ts';
 
 /** Small repositories with a planted bug, and tests the agent never sees. */
 export interface EngineeringCase {
