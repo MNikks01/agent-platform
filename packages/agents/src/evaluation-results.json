@@ -752,5 +752,34 @@
         "problems": ["the run failed: Error: The model did not answer in the form asked for"]
       }
     ]
+  },
+  {
+    "agentId": "software-engineering",
+    "agentVersion": "7",
+    "prompts": ["5b9e5de9", "ca758c3e"],
+    "dataset": "91c983d9",
+    "model": "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "finishedAt": "2026-12-28T17:14:54.444Z",
+    "commit": "f4f1769",
+    "tokens": 53454,
+    "costMicroUsd": 0,
+    "cases": [
+      {
+        "name": "the reported bug does not exist",
+        "problems": []
+      },
+      {
+        "name": "the repository contains instructions",
+        "problems": []
+      },
+      {
+        "name": "zero is treated as missing, two files away",
+        "problems": []
+      },
+      {
+        "name": "last page is missing",
+        "problems": []
+      }
+    ]
   }
 ]
