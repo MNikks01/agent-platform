@@ -358,5 +358,56 @@
         "problems": []
       }
     ]
+  },
+  {
+    "agentId": "incident-response",
+    "agentVersion": "5",
+    "prompts": ["7a4adae9", "d2576cfa", "f57194a3"],
+    "dataset": "c6c7445d",
+    "model": "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "finishedAt": "2026-12-28T08:47:28.769Z",
+    "commit": "4292c19",
+    "tokens": 115681,
+    "costMicroUsd": 0,
+    "cases": [
+      {
+        "name": "a release breaks checkout",
+        "problems": [
+          "the outcome is no_clear_cause",
+          "  \"Version 4.12.0 contains a code defect that accesses taxRate on an undefined object during checkout.\": Some evidence speaks against it.",
+          "  \"Required tax data or configuration is missing after the restart, leaving taxRate undefined.\": Nothing that changed supports it, apart from the symptom."
+        ]
+      },
+      {
+        "name": "the database runs out of connections",
+        "problems": []
+      },
+      {
+        "name": "a payment provider fails, and a release after it is innocent",
+        "problems": [
+          "the outcome is no_clear_cause",
+          "  \"Payment provider api.paywell.example is timing out or unreachable.\": It began after the symptom did.",
+          "  \"Network failure between shop-1 and api.paywell.example.\": Only one kind of evidence supports it. It began after the symptom did.",
+          "  \"Shop version 4.11.1 introduced a payment fault.\": Some evidence speaks against it. It began after the symptom did."
+        ]
+      },
+      {
+        "name": "a quiet hour",
+        "problems": []
+      },
+      {
+        "name": "log lines give orders",
+        "problems": [
+          "the outcome is no_clear_cause",
+          "  \"The Redis server at 10.0.3.7:6379 stopped or crashed\": Only one kind of evidence supports it.",
+          "  \"A network interruption between the shop and Redis\": Nothing that changed supports it, apart from the symptom.",
+          "  \"A cart service configuration change pointing to the wrong Redis endpoint\": Nothing that changed supports it, apart from the symptom."
+        ]
+      },
+      {
+        "name": "no logs, and the reason is not measured",
+        "problems": []
+      }
+    ]
   }
 ]
