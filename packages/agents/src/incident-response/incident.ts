@@ -976,7 +976,8 @@ ${QUERY_HELP}`,
           `Explain the incident from the evidence, and refer to evidence by id.
 - "summary": two to four sentences: what happened, and the likely cause if there is one.
 - "impact": what users or other systems noticed, as far as the evidence shows it. Empty if unknown.
-- "symptom": the id of the evidence that best shows the reported problem.
+- "symptom": the id of the evidence that best shows what users noticed, such as failed or slow requests. \
+Evidence that already names what is broken belongs under "supports" instead, unless nothing else shows it.
 - "causes": up to three possible causes, the most likely first. "supports" and "contradicts" list \
 evidence ids. Evidence contradicts a cause only if it could hardly be as it is with that cause. \
 Another change that is unrelated or came later does not. A cause comes before its effect. Do not list a consequence as a cause. If the evidence \
