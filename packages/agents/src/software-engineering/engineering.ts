@@ -15,6 +15,7 @@ import {
   type PackageVersion,
 } from './advisories.ts';
 import { MAX_FINDINGS, REVIEW_SYSTEM, reviewResult, settle } from './code-review.ts';
+import { untestedTool } from './untested.ts';
 import { listedPackages, newPackages, patchWarnings } from './code-safety.ts';
 import { trimConversation } from '../shared/conversation.ts';
 import { notConfigured } from '../shared/not-configured.ts';
@@ -101,11 +102,17 @@ const state = z.object({
   proposed: reviewResult.shape.findings,
   gaps: z.array(z.string()),
   dependencies: codeReview.shape.dependencies,
+  untested: codeReview.shape.untested,
+  /** The tests gave different results for the same code. */
+  isUnsteady: z.boolean(),
 });
 type State = z.output<typeof state>;
 
 const isReview = ({ input: { kind } }: State) => kind === 'review';
 const READS = new Set(['search', 'read']);
+
+const UNSTEADY =
+  'The tests of this repository are unsteady: run twice before any change, they passed once and failed once. Whatever they say about this patch may be chance.';
 
 const finish = z.object({ summary: z.string().describe('What was wrong and what you changed') });
 const reviewShape = z.object({ concerns: z.array(z.string()) });
@@ -181,6 +188,7 @@ export function createEngineeringAgent(adapters: Partial<EngineeringAdapters> = 
   const { sandbox, advisories } = { ...missing, ...adapters };
   const tools = repositoryTools(sandbox);
   const check = advisoryTool(advisories);
+  const findUntested = untestedTool(sandbox);
   /** One sentence for each package, also when it could not be looked up. */
   const lookUp = async (
     call: StepContext<State>['call'],
@@ -228,7 +236,7 @@ export function createEngineeringAgent(adapters: Partial<EngineeringAdapters> = 
 
   return defineAgent({
     id: 'software-engineering',
-    version: '7',
+    version: '8',
     name: 'Software Engineering',
     description:
       'Fixes a bug or makes another small change in a public repository, and returns a patch that was tested in a fresh copy. It also reviews a repository or a change. It does not push anything.',
@@ -247,7 +255,7 @@ export function createEngineeringAgent(adapters: Partial<EngineeringAdapters> = 
     input,
     state,
     output: z.union([engineeringReport, codeReview]),
-    tools: [...Object.values(tools), check],
+    tools: [...Object.values(tools), check, findUntested],
     limits: {
       maxSteps: 2 * MAX_TURNS + 20,
       maxToolCalls: 150,
@@ -270,6 +278,7 @@ export function createEngineeringAgent(adapters: Partial<EngineeringAdapters> = 
         summary: '',
         patch: '',
         reproduced: false,
+        isUnsteady: false,
         concerns: [],
         base: null,
         added: null,
@@ -335,11 +344,19 @@ export function createEngineeringAgent(adapters: Partial<EngineeringAdapters> = 
           throw new RunError('NOTHING_CHANGED', `Nothing changed since ${compareWith!}`);
         }
         await call(tools.isolate, { sandboxId });
+        const untested = change
+          ? undefined
+          : await call(findUntested, { sandboxId }).catch((error: unknown) => {
+              if (error instanceof ToolError) return undefined;
+              throw error;
+            });
+        const uncounted = !change && !untested;
         const shown = change?.patch.slice(0, MAX_SHOWN_CHANGE);
         const isCut = change !== null && change.patch.length > MAX_SHOWN_CHANGE;
         const material = {
           request: hideSecrets(state.input.task),
           files,
+          ...(untested && { noTestReaches: untested }),
           ...(change && {
             change: shown,
             changedFiles: Object.keys(change.added),
@@ -354,7 +371,11 @@ export function createEngineeringAgent(adapters: Partial<EngineeringAdapters> = 
             base: change?.base ?? null,
             added: change?.added ?? null,
             messages,
-            gaps: files.length >= 2_000 ? ['Only the first 2,000 files were listed.'] : [],
+            untested,
+            gaps: [
+              ...(files.length >= 2_000 ? ['Only the first 2,000 files were listed.'] : []),
+              ...(uncounted ? ['Which files no test reaches could not be found out.'] : []),
+            ],
           },
         };
       },
@@ -370,13 +391,19 @@ export function createEngineeringAgent(adapters: Partial<EngineeringAdapters> = 
           );
         }
         const before = await call(tools.test, { sandboxId, command: commands.test });
+        // The same code twice. Tests that change their mind prove nothing about a patch.
+        const again = await call(tools.test, { sandboxId, command: commands.test });
+        const isUnsteady = (before.exitCode === 0) !== (again.exitCode === 0);
         const report: Message = {
           role: 'user',
-          content: JSON.stringify({ testsBeforeAnyChange: before }),
+          content: JSON.stringify({
+            testsBeforeAnyChange: before,
+            ...(isUnsteady && { runAgainWithoutAnyChange: again }),
+          }),
         };
         return {
           next: 'think',
-          state: { ...state, before, messages: [...state.messages, report] },
+          state: { ...state, before, isUnsteady, messages: [...state.messages, report] },
         };
       },
 
@@ -498,6 +525,7 @@ export function createEngineeringAgent(adapters: Partial<EngineeringAdapters> = 
             files: state.files.length,
             gaps: [...state.gaps, ...gaps],
             dependencies: state.dependencies,
+            untested: state.untested,
           },
         };
       },
@@ -538,7 +566,7 @@ export function createEngineeringAgent(adapters: Partial<EngineeringAdapters> = 
         const verified = {
           ...state,
           after: result,
-          reproduced: passed && failedBefore,
+          reproduced: passed && failedBefore && !state.isUnsteady,
           attempts: state.attempts + 1,
         };
         if (passed || verified.attempts >= MAX_ATTEMPTS || state.turns >= MAX_TURNS) {
@@ -597,7 +625,7 @@ export function createEngineeringAgent(adapters: Partial<EngineeringAdapters> = 
             before: state.before,
             after,
             reproduced: state.reproduced,
-            warnings: [...patchWarnings(patch), ...looked],
+            warnings: [...(state.isUnsteady ? [UNSTEADY] : []), ...patchWarnings(patch), ...looked],
             concerns: state.concerns,
           },
         };

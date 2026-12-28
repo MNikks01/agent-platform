@@ -307,6 +307,7 @@ test('a code review shows each finding with its code and place', async ({ page }
     opened: ['src/a b/pager.js'],
     files: 12,
     gaps: ['1 of 3 findings quoted code that is not in the file, and were left out.'],
+    untested: { tests: 3, total: 2, files: [{ path: 'src/pay.js', lines: 80, neededBy: 4 }] },
   };
   await showInstead(page, 'software-engineering', report);
   await page.reload();
@@ -317,6 +318,7 @@ test('a code review shows each finding with its code and place', async ({ page }
     'https://github.com/seed/pager/blob/0f3c1d2e0f3c1d2e/src/a%20b/pager.js#L6',
   );
   await expect(page.getByText('The change did not touch these lines')).toHaveCount(1);
+  await expect(page.getByText('src/pay.js: 80 lines, needed by 4 other files')).toBeVisible();
   await inspect(page, 'review');
 });
 

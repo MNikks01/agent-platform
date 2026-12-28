@@ -458,9 +458,9 @@ export function repositoryTools(sandbox: SandboxAdapter) {
   const verify = defineTool({
     ...common,
     name: 'repository.verify',
-    version: '2',
+    version: '3',
     effect: 'prepares',
-    description: 'Applies a patch to a fresh copy of the repository and runs its tests.',
+    description: 'Applies a patch to a fresh copy of the repository and runs its tests twice.',
     input: z.object({
       repository: repositoryUrl,
       commit: z.string(),
@@ -472,10 +472,11 @@ export function repositoryTools(sandbox: SandboxAdapter) {
     output: z.object({
       /** With only the changed tests applied. Absent if no test changed, or nothing else did. */
       testsOnly: commandResult.optional(),
+      /** Of two runs, the one that failed. */
       result: commandResult,
     }),
     repeatable: true,
-    timeoutMs: 20 * 60_000,
+    timeoutMs: 25 * 60_000,
     maxOutputBytes: 200_000,
     maxPerMinute: 10,
     target: ({ repository }) => repository,
@@ -497,7 +498,9 @@ export function repositoryTools(sandbox: SandboxAdapter) {
           await must(id, inRepo(`git apply -R ${includes.join(' ')} ../change.patch`), signal);
         }
         await must(id, inRepo('git apply ../change.patch'), signal);
-        const result = await userCommand(id, input.test, signal);
+        // A patch can bring a test that passes only sometimes.
+        const once = await userCommand(id, input.test, signal);
+        const result = once.exitCode === 0 ? await userCommand(id, input.test, signal) : once;
         return { ...(testsOnly && { testsOnly }), result };
       } finally {
         await sandbox.destroy(id);

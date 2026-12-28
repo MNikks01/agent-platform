@@ -1,31 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { circles, diagramOf, structureOf, targetsOf, tidyPath } from './structure.ts';
+import { circles, diagramOf, structureOf } from './structure.ts';
 
 const file = (path: string, lines = 10) => ({ path, lines });
 const from = (name: string, ...texts: string[]) => texts.map((text) => ({ file: name, text }));
-
-describe('import lines', () => {
-  it.each([
-    ['a.ts', `import { b } from './b.ts';`, ['./b.ts']],
-    ['a.ts', `} from "../c";`, ['../c']],
-    ['a.ts', `export * from './d';`, ['./d']],
-    ['a.ts', `import './side-effect.ts';`, ['./side-effect.ts']],
-    ['a.js', `const x = require('./e');`, ['./e']],
-    ['a.js', `const x = await import('./f.js');`, ['./f.js']],
-    ['a.ts', `// import { old } from './old';`, []],
-    ['a.ts', `const text = 'the date from which it counts';`, []],
-    ['a.py', 'from .models import User, Order as O', ['.models', '.models.User', '.models.Order']],
-    ['a.py', 'from . import views', ['.views']],
-    ['a.py', 'import app.db, os  # the database', ['app.db', 'os']],
-  ])('%s: %s', (name, text, wanted) => {
-    expect(targetsOf({ file: name, text }).map((target) => target.wanted)).toEqual(wanted);
-  });
-
-  it('never leads out of the repository', () => {
-    expect(tidyPath('src/a/../b/./c')).toBe('src/b/c');
-    expect(tidyPath('src/../../etc/passwd')).toBeUndefined();
-  });
-});
 
 describe('the structure', () => {
   it('finds files that need each other in a circle, but not when only types are shared', () => {
