@@ -10,6 +10,7 @@ import {
   loadConnections,
   parseNetworks,
   saveConnection,
+  createReportSource,
 } from '@platform/integrations';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -37,6 +38,7 @@ const agent = () =>
         withContext(r.db, context, (tx) => loadConnections(tx, box, context.workspaceId)),
       isInternal,
     }),
+    createReportSource(r.db).devops,
   );
 const model: LanguageModel = {
   generate(request) {
@@ -82,6 +84,19 @@ it('finds what is broken in a real cluster, and nothing where nothing is', async
   // Things take a while to break: a container has to stop more than once, a probe to fail for long.
   const expected = devopsCases.map(({ name }) => ({ [name]: [] }));
   await expect.poll(examine, { timeout: 100_000, interval: 5_000 }).toEqual(expected);
+
+  // Nothing was repaired in this cluster, so a check must find it all still there.
+  const broken = devopsCases.find(({ name }) => name.includes('readiness'))!;
+  const start = async (input: object) => {
+    const id = await r.start(agent(), input);
+    const { run } = await r.waitFor(id, 'COMPLETED');
+    return { id, report: run.output as DevopsReport };
+  };
+  const first = await start({ namespace: broken.namespace });
+  const { report } = await start({ earlierRun: first.id });
+  expect(report.cluster!.namespace).toBe(broken.namespace);
+  expect(report.since).toMatchObject({ executionId: first.id, gone: [], added: [] });
+  expect(report.since!.still).toHaveLength(first.report.cluster!.problems.length);
   await worker.stop();
 });
 

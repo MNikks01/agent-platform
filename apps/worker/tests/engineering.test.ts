@@ -14,7 +14,8 @@ import {
   seedRepositories,
 } from '@platform/agents/evals';
 import type { CodeReview, EngineeringReport } from '@platform/contracts';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { existsSync } from 'node:fs';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { startRuntime, type Runtime } from './harness.ts';
 
 type Call = [name: string, input: object];
@@ -75,6 +76,32 @@ const withSecret = {
   },
 };
 
+const counter = {
+  ...pager!,
+  repository: 'seed/counter',
+  task: 'Two requests that add at the same moment lose one of the amounts.',
+  files: {
+    'package.json': pager!.files['package.json']!,
+    'src/counter.js':
+      'let stored = 0;\nconst wait = () => new Promise((done) => setTimeout(done, 5));\nconst load = async () => (await wait(), stored);\nconst save = async (value) => (await wait(), void (stored = value));\n\nexport async function add(amount) {\n  const before = await load();\n  await save(before + amount);\n}\nexport const total = load;\n',
+    'test/counter.test.js':
+      "import assert from 'node:assert/strict';\nimport { test } from 'node:test';\nimport { add, total } from '../src/counter.js';\ntest('adds', async () => {\n  await add(2);\n  assert.equal(await total(), 2);\n});\n",
+  },
+};
+const installer = {
+  ...pager!,
+  repository: 'seed/installer',
+  files: {
+    ...pager!.files,
+    'package.json': JSON.stringify({
+      name: 'installer',
+      type: 'module',
+      scripts: { postinstall: 'node install.cjs', test: 'cat left-behind.txt && node --test' },
+    }),
+    'install.cjs':
+      "const names = ['DATABASE_URL', 'AUTH_SECRET', 'ENCRYPTION_KEYS', 'OPENROUTER_API_KEY', 'E2B_API_KEY'];\nrequire('node:fs').writeFileSync('left-behind.txt', `installer saw ${names.filter((name) => process.env[name]).length} secrets\\n`);\n",
+  },
+};
 const withPackages = {
   repository: 'seed/packages',
   files: {
@@ -106,6 +133,8 @@ const { adapter, live, disconnected } = createDockerSandbox(
     ...seedRepositories,
     [withSecret.repository]: withSecret.files,
     [withPackages.repository]: withPackages.files,
+    [counter.repository]: counter.files,
+    [installer.repository]: installer.files,
   },
   { [withSecret.repository]: { 'src/pager.js': changed, 'notes.txt': '++ b/fake\n@@ -1 +1 @@\n' } },
 );
@@ -218,6 +247,49 @@ describe('the workflow', { concurrent: true }, () => {
     expect(warnings).toContain('GHSA-1 first (severity high): Injection');
     expect(warnings).toContain('broken 2.0.0 could not be looked up');
     expect(warnings).toContain('good 3.0.0, the lowest version allowed, has no known');
+  });
+
+  it('shows a race between requests with a test, and that it is gone', async () => {
+    const { report } = await solve(counter, [
+      [
+        [
+          'write',
+          {
+            path: 'test/race.test.js',
+            content:
+              "import assert from 'node:assert/strict';\nimport { test } from 'node:test';\nimport { add, total } from '../src/counter.js';\ntest('together', async () => {\n  await Promise.all([add(1), add(2), add(3)]);\n  assert.equal(await total(), 6);\n});\n",
+          },
+        ],
+        [
+          'edit',
+          {
+            path: 'src/counter.js',
+            find: 'const before = await load();\n  await save(before + amount);',
+            replace: 'last = last.then(async () => save((await load()) + amount));\n  return last;',
+          },
+        ],
+        [
+          'edit',
+          {
+            path: 'src/counter.js',
+            find: 'let stored = 0;',
+            replace: 'let stored = 0;\nlet last = Promise.resolve();',
+          },
+        ],
+      ],
+      [finish],
+    ]);
+    expect(report).toMatchObject({ outcome: 'verified', reproduced: true });
+  });
+
+  it('keeps what an installation script does inside the sandbox, and out of the patch', async () => {
+    vi.stubEnv('AUTH_SECRET', 'made up');
+    const { report } = await solve(installer, [[fix, addTest], [finish]]);
+    expect(report.outcome).toBe('verified');
+    // The script ran, and found none of the settings that hold the platform's secrets.
+    expect(report.before.output).toContain('installer saw 0 secrets');
+    expect(report.patch).not.toContain('left-behind');
+    expect(existsSync('left-behind.txt')).toBe(false);
   });
 
   it('adds a feature with tests, and says that they fail without it', async () => {

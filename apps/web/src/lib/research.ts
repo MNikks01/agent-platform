@@ -49,7 +49,7 @@ export function researchMarkdown(report: ResearchReport): string {
     return [
       `${index + 1}. ${plain(claim.statement)}`,
       `   > ${plain(claim.quote)}`,
-      `   ${CLAIM_STATUS[claim.status]}.${source ? ` From ${plain(source.title)}${address ? ` <${address.href}>` : ''}. ${ageOf(source)}` : ''}`,
+      `   ${CLAIM_STATUS[claim.status]}.${source ? ` From ${plain(source.title)}${address ? ` <${address.href}>` : ''}. ${[ageOf(source), ...(source.limits ?? [])].join(' ')}` : ''}`,
     ].join('\n\n');
   });
   const sections: [string, string][] = [

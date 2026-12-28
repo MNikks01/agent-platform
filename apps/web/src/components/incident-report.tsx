@@ -1,15 +1,13 @@
 'use client';
 import type { IncidentEvidence, IncidentReport as Report } from '@platform/contracts';
-import { useMutation } from '@tanstack/react-query';
 import Link from 'next/link';
-import { useParams, useRouter } from 'next/navigation';
+import { useParams } from 'next/navigation';
 import { useState } from 'react';
-import { api, type Execution } from '../lib/api.ts';
 import { measured, postmortem, sortEvidence } from '../lib/evidence.ts';
 import { timeOf, when } from '../lib/format.ts';
-import { useCan } from '../lib/queries.ts';
 import { saveFile } from '../lib/save-file.ts';
-import { Bullets, Button, Failure, Json } from './ui.tsx';
+import { CheckAgain } from './check-again.tsx';
+import { Bullets, Button, Json } from './ui.tsx';
 
 const OUTCOME: Record<Report['outcome'], string> = {
   likely_cause: 'There is a well supported cause. A person still has to confirm it.',
@@ -107,7 +105,16 @@ function Investigation({ report }: { report: Report }) {
           <Button onClick={() => saveFile('postmortem.md', postmortem(report))}>
             Download postmortem draft
           </Button>
-          <CheckAgain report={report} />
+          {report.evidence.some(
+            ({ kind, state, repeat }) => kind !== 'change' && state !== 'normal' && repeat,
+          ) && (
+            <CheckAgain
+              agentId="incident-response"
+              request={{ description: `Is it over? ${report.description}`.slice(0, 4_000) }}
+            >
+              Check whether it is over
+            </CheckAgain>
+          )}
         </div>
       </div>
 
@@ -182,36 +189,6 @@ function Investigation({ report }: { report: Report }) {
       <Bullets title="Not known" items={unknowns} />
       <Bullets title="Follow-up work" items={followUps} />
     </div>
-  );
-}
-
-/** Starts a run that measures the same things again. */
-function CheckAgain({ report }: { report: Report }) {
-  const { workspaceId, executionId } = useParams<{ workspaceId: string; executionId: string }>();
-  const router = useRouter();
-  const canRun = useCan('execution:run');
-  const start = useMutation({
-    mutationFn: () =>
-      api<{ data: Execution }>('POST', `/workspaces/${workspaceId}/executions`, {
-        agentId: 'incident-response',
-        input: {
-          description: `Is it over? ${report.description}`.slice(0, 4_000),
-          earlierRun: executionId,
-        },
-      }),
-    onSuccess: ({ data }) => router.push(`/w/${workspaceId}/runs/${data.id}`),
-  });
-  const canRepeat = report.evidence.some(
-    ({ kind, state, repeat }) => kind !== 'change' && state !== 'normal' && repeat,
-  );
-  if (!canRun || !canRepeat) return null;
-  return (
-    <>
-      <Button onClick={() => start.mutate()} disabled={start.isPending}>
-        Check whether it is over
-      </Button>
-      <Failure error={start.error} />
-    </>
   );
 }
 

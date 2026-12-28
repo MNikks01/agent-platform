@@ -18,6 +18,7 @@ const agent = createDevopsAgent(
     connections: () => Promise.resolve({ kubernetes: cluster }),
     isInternal: parseNetworks('127.0.0.0/8'),
   }),
+  () => Promise.reject(new Error('unused')),
 );
 
 await main(

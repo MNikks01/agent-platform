@@ -1,5 +1,8 @@
 import type { ClusterProblem, DevopsReport as Report, PlannedChange } from '@platform/contracts';
+import Link from 'next/link';
+import { useParams } from 'next/navigation';
 import { when } from '../lib/format.ts';
+import { CheckAgain } from './check-again.tsx';
 import { Bullets, Steps } from './ui.tsx';
 
 const LEVEL: Record<ClusterProblem['level'], string> = {
@@ -29,7 +32,13 @@ export function DevopsReport({ report }: { report: Report }) {
             {when(cluster.checkedAt)}.
           </p>
         )}
+        {cluster && cluster.problems.length > 0 && (
+          <CheckAgain agentId="devops" request={{}}>
+            Check which are gone
+          </CheckAgain>
+        )}
       </div>
+      {report.since && <Since since={report.since} />}
       {cluster?.problems.map((problem) => (
         <Problem key={problem.id} problem={problem} />
       ))}
@@ -37,6 +46,36 @@ export function DevopsReport({ report }: { report: Report }) {
       <Bullets title="Not known" items={report.unknowns} />
       <Bullets title="Follow-up work" items={report.followUps} />
     </div>
+  );
+}
+
+const PARTS = [
+  ['still', 'Still there'],
+  ['added', 'New'],
+  ['gone', 'No longer found'],
+] as const;
+
+function Since({ since }: { since: NonNullable<Report['since']> }) {
+  const { workspaceId } = useParams<{ workspaceId: string }>();
+  return (
+    <section aria-labelledby="since" className="max-w-prose space-y-4">
+      <h3 id="since">
+        Compared with{' '}
+        <Link href={`/w/${workspaceId}/runs/${since.executionId}`}>{when(since.checkedAt)}</Link>
+      </h3>
+      {!since.isCertain && (
+        <p className="text-wait">
+          Part of the cluster could not be read, so what is no longer found may only be hidden.
+        </p>
+      )}
+      {PARTS.filter(([part]) => since[part].length > 0).map(([part, title]) => (
+        <Bullets
+          key={part}
+          title={title}
+          items={since[part].map(({ title: what, resource }) => `${what}: ${resource}`)}
+        />
+      ))}
+    </section>
   );
 }
 

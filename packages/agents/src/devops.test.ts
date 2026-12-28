@@ -69,7 +69,12 @@ const clusterOf = (
   ...more,
 });
 
-async function review(cluster: Cluster, input: object = {}, answers?: unknown[]) {
+async function review(
+  cluster: Cluster,
+  input: object = {},
+  answers?: unknown[],
+  earlier?: unknown,
+) {
   const requests: ModelRequest[] = [];
   const model: LanguageModel = {
     generate(request) {
@@ -101,7 +106,8 @@ async function review(cluster: Cluster, input: object = {}, answers?: unknown[])
       });
     },
   };
-  const { output } = await drive(createDevopsAgent(cluster), input, model);
+  const agent = createDevopsAgent(cluster, () => Promise.resolve(earlier));
+  const { output } = await drive(agent, input, model);
   const report = output as DevopsReport;
   const found = report.cluster?.problems.map(({ kind, level, resource }) => [
     kind,
@@ -281,6 +287,53 @@ describe('a cluster', () => {
   ])('counts %s', (text, value) => expect(quantity(text)).toBeCloseTo(value));
 });
 
+describe('checking after a fix', () => {
+  const earlierRun = '019b0000-0000-7000-8000-000000000001';
+  const failing = (name: string) => ({
+    metadata: { name, namespace: 'shop' },
+    spec: { replicas: 1, template: { metadata: { labels: { app: name } } } },
+    status: { conditions: [{ type: 'Progressing', status: 'False', reason: 'Stuck' }] },
+  });
+  const names = (items: { resource: string }[]) => items.map(({ resource }) => resource);
+  const recheck = (deployments: object[], earlier: unknown, more: Partial<Cluster> = {}) =>
+    review(clusterOf({ deployments }, more), { earlierRun }, undefined, earlier);
+
+  it('says which problems are gone, still there and new', async () => {
+    const { report: first } = await review(
+      clusterOf({ deployments: [failing('web'), failing('cart')] }),
+      { namespace: 'shop' },
+    );
+    expect(first.cluster!.problems).toHaveLength(2);
+    expect(first.since).toBeUndefined();
+    const { report } = await recheck([failing('cart'), failing('mail')], first);
+    expect(report.cluster!.namespace).toBe('shop');
+    expect(names(report.since!.gone).join()).toContain('web');
+    expect(names(report.since!.still).join()).toContain('cart');
+    expect(names(report.since!.added).join()).toContain('mail');
+    expect(report.since!.isCertain).toBe(true);
+  });
+
+  it('is not certain while part of the cluster is hidden', async () => {
+    const { report: first } = await review(clusterOf({ deployments: [failing('web')] }));
+    const { report } = await recheck([], first, {
+      list: (kind) =>
+        kind === 'deployments'
+          ? Promise.reject(new ToolError('X', 'Not allowed'))
+          : Promise.resolve({ items: [], complete: true }),
+    });
+    expect(report.since).toMatchObject({ gone: [{}], isCertain: false });
+  });
+
+  it('refuses a run without a cluster to compare', async () => {
+    await expect(recheck([], { nonsense: true })).rejects.toThrow('no report that can be compared');
+    const { report: planOnly } = await review(
+      clusterOf({}, { connected: () => Promise.resolve(false) }),
+      { plan: planText([planCases[0]!]) },
+    );
+    await expect(recheck([], planOnly)).rejects.toMatchObject({ code: 'NOTHING_TO_COMPARE' });
+  });
+});
+
 describe('a Terraform plan', () => {
   it.each(planCases.map((test) => [test.name, test] as const))('%s', (_, test) => {
     const [change] = reviewPlan(planText([test])).changes;
@@ -330,7 +383,7 @@ describe('a Terraform plan', () => {
   });
 
   it('is refused when it is something else', () => {
-    const { input } = createDevopsAgent(clusterOf({}));
+    const { input } = createDevopsAgent(clusterOf({}), () => Promise.resolve(undefined));
     for (const plan of [
       'Plan: 1 to add',
       '{}',

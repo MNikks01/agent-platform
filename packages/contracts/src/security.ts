@@ -49,6 +49,10 @@ export const securityIncident = z.object({
   harmlessExplanation: z.string(),
   containment: texts,
   recovery: texts,
+  /** Earlier reviews in which the same identity or address stood out. Found by code. */
+  earlier: z
+    .array(z.object({ executionId: z.uuid(), at: time, title: z.string(), shared: texts }))
+    .optional(),
 });
 export type SecurityIncident = z.output<typeof securityIncident>;
 

@@ -6,7 +6,12 @@ import { scoreSecurity, securityCases, type SecurityCase } from '../evals/securi
 import { assess, busiest, correlate, detect } from './detections.ts';
 import type { Monitoring } from './monitoring.ts';
 import { eventFromAudit, eventFromLine, type SecurityEvent } from './security-events.ts';
-import { createAliases, createSecurityAgent, type SecuritySources } from './security.ts';
+import {
+  createAliases,
+  createSecurityAgent,
+  type PastReview,
+  type SecuritySources,
+} from './security.ts';
 
 /** Answers for every incident it was given, in the numbers it was given. */
 function scripted() {
@@ -42,7 +47,10 @@ function scripted() {
   return { model, requests };
 }
 
-const sourcesOf = (test: Pick<SecurityCase, 'logs' | 'audit'>, more: Partial<Monitoring> = {}) => {
+const sourcesOf = (
+  test: Pick<SecurityCase, 'logs' | 'audit'>,
+  more: Partial<Monitoring> = {},
+): SecuritySources => {
   const unused = () => Promise.reject(new Error('not used here'));
   const monitoring: Monitoring = {
     connected: () => Promise.resolve({ metrics: false, logs: true }),
@@ -64,7 +72,7 @@ const sourcesOf = (test: Pick<SecurityCase, 'logs' | 'audit'>, more: Partial<Mon
       complete: true,
       records: test.audit.filter(({ time }) => time >= from && time < to),
     });
-  return { monitoring, audit };
+  return { monitoring, audit, past: () => Promise.resolve([]) };
 };
 const investigate = async (sources: SecuritySources, input: object = {}) => {
   const { model, requests } = scripted();
@@ -115,6 +123,32 @@ describe('a review', () => {
     );
     expect(report.sources[0]).toMatchObject({ state: 'partly_read' });
     expect(report.unknowns.join()).toContain('may be missing');
+  });
+
+  it('points out who stood out before, but not in the same hours or without a link', async () => {
+    const day = 86_400_000;
+    const seen = (daysAgo: number, address: string): PastReview => ({
+      executionId: '019b0000-0000-7000-8000-000000000001',
+      from: new Date(Date.now() - (daysAgo + 1) * day).toISOString(),
+      to: new Date(Date.now() - daysAgo * day).toISOString(),
+      incidents: [{ title: 'Many refused requests', identities: ['kim'], addresses: [address] }],
+    });
+    const past = [seen(0, '45.155.205.33'), seen(5, '45.155.205.33'), seen(6, '46.1.1.1')];
+    const sources = { ...sourcesOf(guessed!), past: () => Promise.resolve(past) };
+    const { report, requests } = await investigate(sources);
+    expect(report.incidents[0]!.earlier).toEqual([
+      {
+        executionId: past[1]!.executionId,
+        at: past[1]!.from,
+        title: 'Many refused requests',
+        shared: ['45.155.205.33'],
+      },
+    ]);
+    expect(JSON.stringify(requests.map(({ messages }) => messages))).not.toContain('45.155');
+    sources.past = () => Promise.reject(new ToolError('X', 'It is down'));
+    const without = await investigate(sources);
+    expect(without.report.incidents).toHaveLength(report.incidents.length);
+    expect(without.report.unknowns.join()).toContain('Earlier reviews could not be compared');
   });
 
   it('searches only the logs that were named', async () => {

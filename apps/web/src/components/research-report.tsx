@@ -39,9 +39,13 @@ export function ResearchReport({ report }: { report: Report }) {
             <>
               {'. From '}
               <PageLink url={source.url} title={source.title} />. {ageOf(source)}
+              {source.isEarlier && ' Read for an earlier answer, not again.'}
             </>
           )}
         </p>
+        {source?.limits && source.limits.length > 0 && (
+          <p className="text-sm text-soft">Be careful with it: {source.limits.join(' ')}</p>
+        )}
       </>
     );
   };

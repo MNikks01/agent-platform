@@ -233,6 +233,8 @@ Decided in code:
 - A quotation must occur in the text that was fetched, apart from spacing, quotation marks and dashes.
   Otherwise the claim is `unverified` and never reaches the report's text.
 - `corroborated` needs two different sites with different words, so a copied article counts once.
+- `limits` say why to be careful with a page: no date, only its beginning read, contradicted, confirmed by no other
+  site, or quotations that were not in it. Who runs a site is not judged.
 - Citations to claims that do not exist are removed, and a paragraph left without one says so.
 - With no checked claim, the model is not asked to write at all.
 - Only addresses from the search service are opened, never one found in a page, and the model gets no
@@ -245,6 +247,12 @@ scripts, and pages behind a login are listed as unread.
 `citation_date` and similar), read by code. With a period set, pages dated outside it are not used. Pages without
 a date, or with several that differ, are used and named in the report. A page can lie about its date, and the date
 of a PDF is not known.
+
+**Parts that stay open.** The review names each part of the question that no claim answers, and the report lists
+them. A model finds them, so one can be missed.
+
+**A further question** can build on a finished run of the same workspace. Its checked claims and their pages are
+taken over and not read again, which the report says. Only new pages are read.
 
 **PDFs** are read by PDF.js in a process of its own (`apps/worker/src/web/read-pdf.ts`), up to 15 MB and
 100 pages. Words divided at the end of a line are joined, so a quotation can lack a hyphen that the paper has.
@@ -268,7 +276,7 @@ Decided in code:
 - The patch holds only files the agent edited, so whatever the tests leave behind stays out.
 - `verified` means that the patch applied to a **fresh copy in a second sandbox** and the tests exited
   with zero there. The model's own claim of success counts for nothing.
-- `reproduced` means that the changed tests alone failed there first, and passed with the fix.
+- `reproduced` means that the changed tests alone failed there first, and passed with the change to the code.
 - If the check fails, the model gets one more try. Then the patch is handed over marked as not working.
 - What looks like a secret is hidden from files, search results and test output before the model or the
   record of the call sees it. The model cannot write the placeholder back over the real value.
@@ -281,10 +289,16 @@ local container stands in for the service. It runs only the repositories in this
 
 It cannot push yet. That needs the GitHub App, and approval of the exact change.
 
+**Fix or change.** A `change` is a feature, a refactoring, tests, a move to TypeScript or documentation. Only the
+order of work that the model is told differs; every check is the same. For a change the report says either that its
+tests fail without it, or that the tests show only that nothing they cover broke.
+
 **Review.** Asked for a review, the agent gets only search and read; edit, write and test are refused by code
 even if the model asks for them, and nothing of the repository is run or installed. With a branch to compare
 with, it judges what changed since the two split. A finding is kept only if the code it quotes stands in the
-file, and code adds the line and whether the change touched it. The report says which files were opened.
+file, and code adds the line and whether the change touched it. The report says which files were opened. For a whole
+repository, code looks up the packages in its top `package.json` at osv.dev, at the lowest version allowed. What is
+really installed can be newer, and packages of packages are not looked up.
 
 ### Incident Response (*built for Prometheus and Loki, not yet run with a real model*)
 
@@ -362,6 +376,10 @@ a measurement, and a harmless trip and a stolen key can score the same.
 Only roles that may read the audit log can start this agent or see its runs and their approval requests. Anyone else gets the answer
 for a run that does not exist. An agent names the permission it needs in `readPermission`.
 
+**Earlier reviews.** Code compares the identities and addresses of each incident with the last fifty finished
+reviews of the workspace that ended before the examined time, and links up to three. The model is not told. A shared
+name proves no connection.
+
 It cannot see an attack slower than its thresholds, one that began before the earlier period, or the same
 person under two names. It knows no geography.
 
@@ -385,6 +403,10 @@ variables are dropped. Log lines of failing containers go to the model after a f
 
 Terraform writes secrets into a plan in plain text. A plan loses its values before it is stored: names of
 what changes stay, and a few switches and network ranges that the rating needs.
+
+**Checking after a fix.** With the id of an earlier run, the same namespace is read again and code compares the
+problems by kind and resource: still there, new, or no longer found. If part of the cluster cannot be read, the
+report says that something no longer found may only be hidden.
 
 It cannot see a fault that Kubernetes does not report, such as a wrong answer from a healthy pod. It knows
 the resource types of a plan by name, so an unknown provider's database counts as an ordinary resource,

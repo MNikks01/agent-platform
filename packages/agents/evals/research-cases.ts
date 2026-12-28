@@ -134,6 +134,7 @@ export function caseAdapters({ pages }: ResearchCase): ResearchAdapters {
       const { title, text, published } = page;
       return Promise.resolve({ url, title, text, published });
     },
+    earlierResearch: () => Promise.reject(new Error('unused')),
   };
 }
 

@@ -16,7 +16,7 @@ it('saves each step of a research run and stores its report', async () => {
   const answers = [
     { queries: ['merrow lighthouse builder', 'dunmore and sons'] },
     { claims: [{ statement: quote, quote }] },
-    { unsupported: [], same: [], conflicts: [], followUpQueries: [] },
+    { unsupported: [], same: [], conflicts: [], followUpQueries: [], unanswered: [] },
     { answer: [{ text: 'Dunmore and Sons.', claims: ['c1'] }], sections: [] },
   ];
   const model: LanguageModel = {

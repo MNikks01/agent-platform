@@ -3,6 +3,8 @@ import type {
   SecurityIncident,
   SecurityReport as Report,
 } from '@platform/contracts';
+import Link from 'next/link';
+import { useParams } from 'next/navigation';
 import { timeOf, when } from '../lib/format.ts';
 import { Bullets, Steps } from './ui.tsx';
 
@@ -72,7 +74,8 @@ function Incident({
   incident: SecurityIncident;
   findings: SecurityFinding[];
 }) {
-  const { id, title, severity, score, factors, evidence } = incident;
+  const { workspaceId } = useParams<{ workspaceId: string }>();
+  const { id, title, severity, score, factors, evidence, earlier = [] } = incident;
   return (
     <section aria-labelledby={id} className="space-y-5 border-t border-line pt-6">
       <div className="max-w-prose space-y-1">
@@ -109,6 +112,20 @@ function Incident({
               <span className="font-semibold">It could be harmless: </span>
               {incident.harmlessExplanation}
             </p>
+          )}
+          {earlier.length > 0 && (
+            <div>
+              <h4 className="font-semibold">Stood out before</h4>
+              <ul className="space-y-1">
+                {earlier.map(({ executionId, at, title: what, shared }, index) => (
+                  <li key={index} className="break-words">
+                    <Link href={`/w/${workspaceId}/runs/${executionId}`}>{when(at)}</Link>: {what} (
+                    {shared.join(', ')})
+                  </li>
+                ))}
+              </ul>
+              <p className="text-sm text-soft">The same name does not prove a connection.</p>
+            </div>
           )}
           <Steps title="Consider now" items={incident.containment} />
           <Steps title="Afterwards" items={incident.recovery} />
