@@ -5,7 +5,7 @@ import swagger from '@fastify/swagger';
 import swaggerUi from '@fastify/swagger-ui';
 import type { AgentRegistry } from '@platform/agent-runtime';
 import type { Database } from '@platform/database';
-import { createNotifier, createQueues } from '@platform/messaging';
+import { createNotifier, createQueues, createRoster } from '@platform/messaging';
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from 'fastify';
 import {
   jsonSchemaTransform,
@@ -108,7 +108,7 @@ export async function buildApp({
         await v1.register(agentSettingsRoutes(db, agents));
         await v1.register(executionRoutes(runtime));
         await v1.register(approvalRoutes(runtime));
-        await v1.register(performanceRoutes(db, agents));
+        await v1.register(performanceRoutes(db, agents, createRoster(redis)));
         await v1.register(exportRoutes(db, config));
         await v1.register(streamRoutes(db, redis, agents));
       },

@@ -2,6 +2,7 @@ import { context, propagation } from '@opentelemetry/api';
 import type { Execution, ExecutionRef, Notifier } from '@platform/agent-runtime';
 import { Queue } from 'bullmq';
 import type { Redis } from 'ioredis';
+import { randomUUID } from 'node:crypto';
 
 /** Each agent has a queue of its own, so a busy one holds up no other and each can have its own workers. */
 export const queueOf = (agentId: string) => `executions-${agentId}`;
@@ -48,3 +49,33 @@ export function createNotifier(queues: Queues, redis: Redis): Notifier {
     },
   };
 }
+
+const ROSTER = 'workers';
+/** A worker that has not called for so long counts as gone. */
+const ROSTER_MS = 30_000;
+
+/** Which workers are there. Kept in Redis only: it says what is true now, and nothing depends on it. */
+export function createRoster(redis: Redis) {
+  return {
+    /** To be repeated well within the time after which a worker counts as gone. */
+    join(agents: readonly string[], places: number) {
+      const entry = JSON.stringify({ id: randomUUID(), agents, places });
+      return {
+        async here() {
+          const now = Date.now();
+          await redis
+            .multi()
+            .zadd(ROSTER, now, entry)
+            .zremrangebyscore(ROSTER, '-inf', now - ROSTER_MS)
+            .exec();
+        },
+        leave: () => redis.zrem(ROSTER, entry),
+      };
+    },
+    async present(): Promise<{ agents: string[]; places: number }[]> {
+      const entries = await redis.zrangebyscore(ROSTER, Date.now() - ROSTER_MS, '+inf');
+      return entries.map((entry) => JSON.parse(entry) as { agents: string[]; places: number });
+    },
+  };
+}
+export type Roster = ReturnType<typeof createRoster>;

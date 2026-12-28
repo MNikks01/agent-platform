@@ -128,6 +128,8 @@ erDiagram
     int input_tokens
     int output_tokens
     bigint cost_micro_usd "null when unknown"
+    int duration_ms
+    text error "null when answered"
   }
 ```
 

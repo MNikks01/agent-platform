@@ -6,7 +6,13 @@ import {
   type LanguageModel,
 } from '@platform/agent-runtime';
 import type { Database } from '@platform/database';
-import { createNotifier, createQueues, queueOf, type ExecutionJob } from '@platform/messaging';
+import {
+  createNotifier,
+  createQueues,
+  createRoster,
+  queueOf,
+  type ExecutionJob,
+} from '@platform/messaging';
 import type { Logger } from '@platform/observability';
 import { Worker } from 'bullmq';
 import { Redis } from 'ioredis';
@@ -85,7 +91,9 @@ export function startWorker(options: WorkerOptions) {
       await delay(ms, undefined, { signal: shutdown.signal }).catch(() => undefined);
     }
   };
+  const roster = createRoster(redis).join(runs, options.concurrency);
   const loops = [
+    every('roster', 10_000, () => roster.here()),
     every('recover', heartbeatMs * 2.5, () => recoverExecutions(runtime, leaseMs)),
     every('mail', 2_000, () => sendDueEmails(db, mailer, log, shutdown.signal)),
     every('seal', 10_000, async () => {
@@ -104,6 +112,8 @@ export function startWorker(options: WorkerOptions) {
     async stop() {
       shutdown.abort();
       await Promise.all([...workers.map((worker) => worker.close()), ...loops]);
+      // Best effort: without it the worker counts as gone a little later.
+      await roster.leave().catch(() => undefined);
       await queues.close();
       redis.disconnect();
     },
