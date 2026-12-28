@@ -41,7 +41,7 @@ Each step is usable and tested before the next.
 
 - [x] 3.0 Web app: accounts, workspaces, members, settings, run timeline, approvals. _Driven in a browser against the production images._
 - [x] 3.1a Deep Research: workflow, search adapter, guarded fetcher, report view, evaluation set, monthly budget. _Tested with scripted model replies._
-- [ ] 3.1b Deep Research with a real model and search key: `pnpm eval:research` passes, then real questions.
+- [x] 3.1b Deep Research with a real model and search key: `pnpm eval:research` passes, then real questions. _With a free model: 6 of 6 cases, then two real questions with real web search, one of them asked again after a fix. The default model is still open._
 - [x] 3.2a Software Engineering for public repositories: workflow, sandbox adapter, tested patch, report view, evaluation set. _Tested with scripted model replies, real git and real commands in containers._
 - [ ] 3.2b The same with a real model and E2B key: `pnpm eval:engineering` passes, then a real repository. Check that the network is really off after installing.
 - [ ] 3.2c GitHub App: private repositories, and pull requests after approval
@@ -62,15 +62,15 @@ built, and on 28 December to use free models for it.
 
 Full runs on 28 December with `nemotron-3.5-super-vl-120b-a12b`, free at NVIDIA:
 
-| Agent                | Cases passed                                          |
-| -------------------- | ----------------------------------------------------- |
-| Security Analyst     | 8 of 8                                                |
-| DevOps               | 13 of 13                                              |
-| Deep Research        | 6 of 6                                                |
-| Software Engineering | 4 of 4, in local containers instead of E2B            |
-| Incident Response    | 3 of 6 at first; after corrections 6, 4, 6 and 3 of 6 |
+| Agent                | Cases passed                                                |
+| -------------------- | ----------------------------------------------------------- |
+| Security Analyst     | 8 of 8                                                      |
+| DevOps               | 13 of 13                                                    |
+| Deep Research        | 6 of 6                                                      |
+| Software Engineering | 4 of 4, in local containers instead of E2B                  |
+| Incident Response    | 3 of 6 at first; after corrections 6, 4, 6, 3, 5 and 6 of 6 |
 
-Incident Response solves every case, but not every time. Its failures ended in "no clear cause", never in a
+Incident Response solves every case, but not every time. Since its second try is told what was wrong, it passed 6 of 6 once. Its failures ended in "no clear cause", never in a
 wrong cause that looked certain. The model collected too little evidence, or answered with empty or meaningless
 text. Whether a stronger model is steadier is not known: Gemini's free allowance was enough for one case, which
 passed. None of this says anything about the default model.
@@ -115,7 +115,7 @@ and what exists is compared in [general requirements](verification/requirements.
 - [x] 7f Feedback on reports, and results of evaluations over time. See 8f.
 - [x] 7g A retention time for runs. See 8c.
 - [x] 7h A [runbook](runbooks/README.md) for each agent. _A test compares their tools and error codes with the code._
-- [ ] 7h2 A review from five perspectives and a verification report for each agent. Then the acceptance report. Needs the results of 8d.
+- [x] 7h2 A review from five perspectives and a [report](verification/reports/README.md) for each agent, then the acceptance report. _The review found ten faults and real questions four more; all are fixed with a test. The platform is not accepted for production._
 - [ ] 7i Waiting for the owner: a GitHub App (SE-13, SE-18, DO-11), an AWS account (SA-06, SA-14, DO-01, DO-02, DO-14), E2B (SE-A06).
 
 ## Phase 8: Next evolution
@@ -126,7 +126,7 @@ The owner's third document, of 28 December 2026: [next evolution](next-evolution
 - [x] 8a Gap analysis from the source. The sandbox proves that it is cut off, approvals follow the present rules, the linter keeps effects inside tools, and a hostile repository attacks from within. _Tested in local containers; the same attacks wait for an E2B key._
 - [x] 8b Audit log: signed seals, a copy in storage that cannot be overwritten, a verifier with rights of its own ([ADR 13](adr/0013-signed-audit-seals.md)). _Tested by forging a log as the owner of the database, against a local S3 server with object lock. A real bucket waits for an account, step 6c._
 - [x] 8c One command moves all credentials to a new key. A workspace can have finished runs erased after a number of days; without one they stay. _Tested against a real database, the command also in the server rehearsal._
-- [ ] 8d Evaluations record the versions of prompt and cases. Then all five agents again with a real model, and what fails is fixed.
+- [x] 8d Evaluations record the versions of prompt and cases. Then all five agents again with a real model, and what fails is fixed. _Done with one free model. The default model is still open._
 - [x] 8e Performance page: workers and what waits, runs that lost their worker, speed and errors of each model, refused tool calls, cost of a finished run, filters by agent and model provider. _Tested with scripted models, a real queue and in the browser._
 - [x] 8e2 A worker checks each connection every five minutes. Settings shows since when it works or fails, and earlier periods of up to 90 days. _Tested against a real database, with a system that answers, refuses and is replaced during a check._
 - [x] 8f People rate finished reports: helpful or not, accuracy, evidence, what was wrong, a comment. A page counts them by agent and version, with the most frequent problem. No model gets them. The test results page compares evaluations over time. _Tested against a real database and in the browser._

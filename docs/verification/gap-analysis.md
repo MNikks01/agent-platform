@@ -5,7 +5,7 @@ was made by reading the source and running the tests, not from the other documen
 code or its tests support, they were corrected.
 
 **In short:** the shared runtime, tenant isolation, approvals and the tool executor do what the documents say,
-and nothing found justifies another architecture. The weakest points are the agents' quality with real models,
+and nothing found justifies another architecture. The weakest points are the agents' quality, known only with one free model,
 the sandbox service that has never been used, and a server whose operator could still forge the audit log until
 copies go to a real bucket.
 **The platform is not ready for production.**
@@ -41,15 +41,15 @@ copies go to a real bucket.
 Tests with scripted models, tests against real systems (Prometheus, Loki, Kubernetes, a sandbox container) and
 evaluations with a real model are separate, and only the last say something about quality.
 
-| Agent                | Real model, free | Version tested | Version now | Verdict        |
-| -------------------- | ---------------- | -------------- | ----------- | -------------- |
-| Deep Research        | 6 of 6           | 1              | 4           | To be repeated |
-| Software Engineering | 3 of 4           | 6              | 6           | One failure    |
-| Incident Response    | 4 of 6           | 5              | 5           | Two failures   |
-| Security Analyst     | 8 of 8           | 1              | 2           | To be repeated |
-| DevOps               | 12 of 13         | 1              | 3           | To be repeated |
+| Agent                | Real model, free | Version tested | Version now | Verdict                     |
+| -------------------- | ---------------- | -------------- | ----------- | --------------------------- |
+| Deep Research        | 6 of 6           | 7              | 7           | Passed                      |
+| Software Engineering | 4 of 4           | 7              | 7           | Passed, in local containers |
+| Incident Response    | 6 of 6           | 9              | 9           | Passed, not every time      |
+| Security Analyst     | 8 of 8           | 3              | 3           | Passed                      |
+| DevOps               | 13 of 13         | 4              | 4           | Passed                      |
 
-Blocked: a good model needs credit. The free one allows about 50 requests a day.
+Details and limits: [reports](reports/README.md). Blocked: a stronger model and the default model need credit.
 
 ## Priorities 2 to 6
 

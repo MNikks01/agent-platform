@@ -44,7 +44,7 @@ Nothing outside the platform changes, so starting again is always safe. It costs
 
 ## Known limitations
 
-Whether a quotation supports its claim is the model's judgement. Scanned PDFs, tables in PDFs, pages behind a login
+Whether a quotation supports its claim is the model's judgement. It was tried with a few real questions only. Scanned PDFs, tables in PDFs, pages behind a login
 and pages that need scripts are not read. A page can lie about its date. Nobody judges who runs a site.
 
 ## Monitoring
