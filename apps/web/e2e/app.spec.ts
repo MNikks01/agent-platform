@@ -658,7 +658,7 @@ test('a DevOps report shows problems with their evidence, and a dangerous plan',
   await expect(page.getByText('An image cannot be fetched: Pod shop/a')).toBeVisible();
   await expect(page.getByText('may only be hidden')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Check which are gone' })).toBeVisible();
-  await expect(page.getByText('A container keeps stopping')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'A container keeps stopping' })).toBeVisible();
   await expect(page.getByText('1 of 3 planned changes is critical.')).toBeVisible();
   await page.getByText('Last log lines').click();
   await expect(page.getByRole('region', { name: /Log of api/ })).toContainText(hostile);

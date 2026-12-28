@@ -220,7 +220,7 @@ Every agent starts read-only. "First integration" is the one to build and valida
 | **Main danger** | instructions hidden in pages; internal addresses | running hostile repository code | confident but wrong cause | instructions planted in log lines | over-broad credentials |
 | **Evaluation set** | questions with known answers, contradictions, dead links | repositories with seeded bugs and hidden tests | recorded incidents with known causes, and quiet periods | attack sequences and benign look-alikes | broken deployments and plans with known faults |
 
-### Deep Research (*built, not yet run with a real model*)
+### Deep Research (*built; an earlier version ran with a free real model*)
 
 `scope` searches for the question itself, first, so a missing search service stops the run before it
 costs anything. `plan` asks the model for queries. `search` and `read` pick and open pages. `extract`
@@ -261,7 +261,7 @@ Tables lose their columns.
 The first adapter is Tavily, because one key covers it and it has a free allowance. Another service is
 one function with the same shape as `apps/worker/src/web/search.ts`.
 
-### Software Engineering (*built for public repositories, not yet run with a real model or sandbox*)
+### Software Engineering (*built for public repositories; ran with a free real model, not yet in the real sandbox*)
 
 `open` copies the repository into a sandbox. `prepare` installs dependencies, cuts the network and runs
 the tests once unchanged. `think` and `act` alternate: the model asks for searches, reads, edits and test
@@ -300,7 +300,7 @@ file, and code adds the line and whether the change touched it. The report says 
 repository, code looks up the packages in its top `package.json` at osv.dev, at the lowest version allowed. What is
 really installed can be newer, and packages of packages are not looked up.
 
-### Incident Response (*built for Prometheus and Loki, not yet run with a real model*)
+### Incident Response (*built for Prometheus and Loki; ran with a free real model*)
 
 `overview` lists the metrics and log labels that exist, for the time examined and the same length of time
 before it. `plan` has the model choose what to look at. `gather` runs the queries. `dig` lets the model
@@ -340,7 +340,7 @@ the last 15 minutes or more, and compares them with the time before the incident
 “unclear”. It cannot tell whether the cause is gone. Traffic that differs by time of day can look like a
 change. Reports from before version 2 of the agent cannot be checked.
 
-### Security Analyst (*built for Loki and the workspace's audit log, not yet run with a real model*)
+### Security Analyst (*built for Loki and the workspace's audit log; an earlier version ran with a free real model*)
 
 `scan` reads sign-in and access lines from Loki and the audit log of the workspace, for the time examined
 and at least a day before it. `explain` has the model describe the result. There is no other step, and
@@ -383,7 +383,7 @@ name proves no connection.
 It cannot see an attack slower than its thresholds, one that began before the earlier period, or the same
 person under two names. It knows no geography.
 
-### DevOps (*built for Kubernetes and Terraform plans, not yet run with a real model*)
+### DevOps (*built for Kubernetes and Terraform plans; an earlier version ran with a free real model*)
 
 `inspect` reads the cluster and `explain` has the model describe what was found. A Terraform plan is rated
 before the first step. Without a problem or a planned change the model is not asked.
