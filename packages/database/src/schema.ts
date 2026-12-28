@@ -2,6 +2,7 @@ import {
   APPROVAL_STATUSES,
   EVENT_TYPES,
   EXECUTION_STATUSES,
+  FEEDBACK_PROBLEMS,
   INTEGRATION_KINDS,
   MODES,
   RISK_LEVELS,
@@ -499,6 +500,43 @@ export const usageRecord = pgTable(
 );
 
 /** One row for each change, never updated, so a run can always say what applied to it. */
+export const feedbackProblem = pgEnum('feedback_problem', FEEDBACK_PROBLEMS);
+
+/** What a person thinks of a report, once for each person and run. It goes when the run goes. */
+export const feedback = pgTable(
+  'feedback',
+  {
+    workspaceId: workspaceId(),
+    executionId: uuid('execution_id')
+      .notNull()
+      .references(() => agentExecution.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => user.id),
+    agentId: text('agent_id').notNull(),
+    agentVersion: text('agent_version').notNull(),
+    helpful: boolean('helpful').notNull(),
+    /** From 1 to 5. */
+    accuracy: integer('accuracy'),
+    evidence: integer('evidence'),
+    problems: feedbackProblem('problems').array().notNull(),
+    comment: text('comment').notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => {
+    const isOwn = sql`workspace_id = ${currentWorkspace} and user_id = ${currentUser}`;
+    return [
+      primaryKey({ columns: [t.executionId, t.userId] }),
+      index('feedback_workspace_idx').on(t.workspaceId, t.updatedAt),
+      check('feedback_ratings', sql`accuracy between 1 and 5 and evidence between 1 and 5`),
+      policy('feedback_select', 'select', inWorkspace(sql`workspace_id`)),
+      policy('feedback_insert', 'insert', isOwn),
+      policy('feedback_update', 'update', isOwn),
+    ];
+  },
+);
+
 export const agentSettings = pgTable(
   'agent_settings',
   {

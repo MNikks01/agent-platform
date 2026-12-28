@@ -4,6 +4,8 @@ import type {
   AgentEvaluations,
   AgentSettings,
   ExecutionEvent,
+  Feedback,
+  FeedbackSummary,
   PerformanceSummary,
 } from '@platform/contracts';
 import { createDatabase, schema, withContext } from '@platform/database';
@@ -397,6 +399,130 @@ it('sums up how runs, tools and approvals went, without agents the reader may no
   expect(seen.hidden).toBe(true);
   const guest = await t.addMember(user, id, 'VIEWER');
   expect((await summary(guest, '&agentId=security-analyst')).failures).toEqual([]);
+});
+
+it('keeps one rating for each person and report, and sums them up by version', async () => {
+  const user = await t.createUser('rater');
+  const id = await t.createWorkspace(user);
+  const own = `/workspaces/${id}`;
+  const viewer = await t.addMember(user, id, 'VIEWER');
+  const run = async (scenario: string) => {
+    const response = await user.call('POST', `${own}/executions`, {
+      agentId: 'diagnostic',
+      input: { scenario },
+    });
+    return response.json<{ data: Run }>().data.id;
+  };
+  const [good, bad] = [await run('ok'), await run('fail')];
+  for (const [run, status] of [
+    [good, 'COMPLETED'],
+    [bad, 'FAILED'],
+  ] as const) {
+    await vi.waitFor(async () => {
+      const response = await user.call('GET', `${own}/executions/${run}`);
+      expect(response.json<{ data: Run }>().data.status).toBe(status);
+    }, 15_000);
+  }
+  const rate = async (from: TestUser, run: string, more: object = {}) =>
+    (
+      await from.call('PUT', `${own}/executions/${run}/feedback`, {
+        helpful: true,
+        accuracy: null,
+        evidence: null,
+        problems: [],
+        comment: '',
+        ...more,
+      })
+    ).statusCode;
+  const summary = async (reader = user, query = '') =>
+    (await reader.call('GET', `${own}/feedback${query}`)).json<{ data: FeedbackSummary }>().data;
+  expect(await summary()).toMatchObject({
+    versions: [{ agentId: 'diagnostic', reports: 1, ratings: 0, averageAccuracy: null }],
+    newest: [],
+  });
+
+  // A failed run has no report. Neither a made-up run nor a made-up problem counts.
+  expect(await rate(user, bad)).toBe(409);
+  expect(await rate(user, randomUUID())).toBe(404);
+  for (const wrong of [{ accuracy: 6 }, { problems: ['OTHER'] }, { agentId: 'devops' }]) {
+    expect(await rate(user, good, wrong)).toBe(400);
+  }
+  const problems = ['WRONG_FINDING', 'WRONG_FINDING', 'UNCLEAR'];
+  expect(await rate(user, good, { accuracy: 5 })).toBe(204);
+  // Rating again replaces the own rating only.
+  expect(await rate(user, good, { helpful: false, accuracy: 2, problems })).toBe(204);
+  expect(await rate(viewer, good, { accuracy: 5, evidence: 4, problems: ['UNCLEAR'] })).toBe(204);
+  const given = await viewer.call('GET', `${own}/executions/${good}/feedback`);
+  expect(given.json<{ data: Feedback[] }>().data).toMatchObject([
+    { mine: true, helpful: true },
+    { mine: false, helpful: false, problems: ['WRONG_FINDING', 'UNCLEAR'] },
+  ]);
+  const all = await summary();
+  expect(all.versions).toEqual([
+    {
+      agentId: 'diagnostic',
+      agentVersion: diagnosticAgent.version,
+      reports: 1,
+      ratings: 2,
+      helpful: 1,
+      averageAccuracy: 3.5,
+      averageEvidence: 4,
+      problems: [
+        { problem: 'UNCLEAR', ratings: 2 },
+        { problem: 'WRONG_FINDING', ratings: 1 },
+      ],
+    },
+  ]);
+  expect(all.newest).toHaveLength(2);
+  expect((await summary(user, '?agentId=devops')).versions).toEqual([]);
+
+  // Ratings of an agent that a role may not see stay hidden from it, here with a run made for this.
+  await withContext(database.db, { userId: user.id, workspaceId: id }, async (tx) => {
+    const [row] = await tx
+      .insert(schema.agentExecution)
+      .values({
+        workspaceId: id,
+        initiatedBy: user.id,
+        agentId: 'security-analyst',
+        agentVersion: '1',
+        input: {},
+        currentStep: 'done',
+        state: {},
+        requestHash: 'x',
+        status: 'COMPLETED',
+        finishedAt: new Date(),
+      })
+      .returning();
+    await tx.insert(schema.feedback).values({
+      workspaceId: id,
+      executionId: row!.id,
+      userId: user.id,
+      agentId: 'security-analyst',
+      agentVersion: '1',
+      helpful: true,
+      problems: [],
+      comment: 'secret finding',
+    });
+    // Nobody writes in the name of another, whatever the code does.
+    await expect(
+      tx.transaction((inner) =>
+        inner.insert(schema.feedback).values({
+          workspaceId: id,
+          executionId: row!.id,
+          userId: viewer.id,
+          agentId: 'security-analyst',
+          agentVersion: '1',
+          helpful: true,
+          problems: [],
+          comment: '',
+        }),
+      ),
+    ).rejects.toThrow();
+  });
+  expect(JSON.stringify(await summary())).toContain('secret finding');
+  expect(JSON.stringify(await summary(viewer))).not.toContain('security-analyst');
+  const exported = await user.call('GET', `${own}/export`);
+  expect(exported.body).toContain('secret finding');
 });
 
 it('exports everything a workspace holds, whole and without secrets', async () => {

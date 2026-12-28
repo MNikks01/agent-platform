@@ -131,6 +131,9 @@ duration, and with the reason if no answer came. A call that a person or a shutd
 Each worker writes itself into a list in Redis every ten seconds, with its agents and places, and counts as gone
 after thirty. The performance page reads the list. Nothing depends on it: a run is safe without it.
 
+People can rate a finished report. A rating belongs to the run and to the version of the agent that wrote it, and goes
+when the run goes. It is data for people: no agent reads it, and nothing changes because of it by itself.
+
 **Modes.** Every tool declares its risk and its effect: it `reads`, it `prepares` something in a throw-away
 copy such as a sandbox, or it `changes` something else. One function, `decide` in
 `packages/contracts/src/policy.ts`, turns the mode of the agent, the effect and the risk into a verdict. The

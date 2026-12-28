@@ -35,6 +35,8 @@ describe('cross-tenant access over HTTP', () => {
       ['GET', `/workspaces/${workspaceId}/audit-logs`],
       ['GET', `/workspaces/${workspaceId}/audit-logs/check`],
       ['GET', `/workspaces/${workspaceId}/performance`],
+      ['GET', `/workspaces/${workspaceId}/feedback`],
+      ['GET', `/workspaces/${workspaceId}/executions/${randomUUID()}/feedback`],
       ['GET', `/workspaces/${workspaceId}/export`],
       ['GET', `/workspaces/${workspaceId}/integrations`],
       [

@@ -80,6 +80,7 @@ const PARTS: Part[] = [
   part('tool_call', schema.toolExecution, ['id']),
   part('approval', schema.approval, ['id']),
   part('model_usage', schema.usageRecord, ['id']),
+  part('feedback', schema.feedback, ['executionId', 'userId']),
   part('audit_seal', schema.auditSeal, ['number']),
   part('audit_entry', schema.auditLog, ['id']),
 ];

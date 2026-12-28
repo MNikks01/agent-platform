@@ -102,7 +102,7 @@ and what exists is compared in [general requirements](verification/requirements.
 - [x] 7m Audit entries are sealed in a chain, so a change in the database is noticed ([ADR 12](adr/0012-sealed-audit-log.md)). _Tested by changing, adding and deleting entries as the owner of the database._
 - [x] 7n A page with run times, reasons for failures, tools and approvals.
 - [x] 7o An owner exports a workspace as one file, without credentials.
-- [ ] 7f Feedback on reports. Trends of evaluations. See 8f.
+- [x] 7f Feedback on reports, and results of evaluations over time. See 8f.
 - [x] 7g A retention time for runs. See 8c.
 - [ ] 7h A runbook, a review from five perspectives and a verification report for each agent. Then the acceptance report.
 - [ ] 7i Waiting for the owner: a GitHub App (SE-13, SE-18, DO-11), an AWS account (SA-06, SA-14, DO-01, DO-02, DO-14), E2B (SE-A06).
@@ -118,7 +118,7 @@ The owner's third document, of 28 December 2026: [next evolution](next-evolution
 - [ ] 8d Evaluations record the versions of prompt and cases. Then all five agents again with a real model, and what fails is fixed.
 - [x] 8e Performance page: workers and what waits, runs that lost their worker, speed and errors of each model, refused tool calls, cost of a finished run, filters by agent and model provider. _Tested with scripted models, a real queue and in the browser._
 - [ ] 8e2 The state of a workspace's connections over time. Today a person checks each one by hand under Settings.
-- [ ] 8f Feedback on reports, and results compared between versions.
+- [x] 8f People rate finished reports: helpful or not, accuracy, evidence, what was wrong, a comment. A page counts them by agent and version, with the most frequent problem. No model gets them. The test results page compares evaluations over time. _Tested against a real database and in the browser._
 - [ ] 8g Integrations: GitHub Actions and deployments, then CloudTrail and AWS costs. Waits for the owner's accounts.
 - [ ] 8h Architecture review as an agent; more test engineering in Software Engineering; costs in DevOps. Not before 8d.
 - [ ] 8i A supervisor on top of handoffs, one step at a time first.
