@@ -50,6 +50,8 @@ export const workspacePatch = z
     name,
     allowSelfApproval: z.boolean(),
     monthlyBudgetUsd: z.number().int().min(0).max(100_000),
+    /** At least a month, because the costs of this month count towards the budget. Null: never. */
+    runRetentionDays: z.number().int().min(31).max(3_650).nullable(),
   })
   .partial()
   .refine((patch) => Object.keys(patch).length > 0, 'Nothing to change');
@@ -60,6 +62,8 @@ export const workspace = z.object({
   /** Whether people may approve operations their own runs asked for. */
   allowSelfApproval: z.boolean(),
   monthlyBudgetUsd: z.number(),
+  /** Days after which finished runs are erased. Null: never. */
+  runRetentionDays: z.number().nullable(),
   createdAt: z.iso.datetime(),
 });
 

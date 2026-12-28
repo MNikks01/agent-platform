@@ -11,6 +11,7 @@ platform.sh deploy VERSION                          backs up, migrates, starts; 
 platform.sh rollback                                starts the version before this one
 platform.sh backup                                  writes an encrypted copy of the database
 platform.sh restore FILE KEY_FILE                   replaces the database with a backup
+platform.sh reseal                                  encrypts connections with the first of ENCRYPTION_KEYS
 platform.sh check                                   looks for trouble; reports to ALERT_URL if that is set
 TEXT
   exit 2
@@ -123,6 +124,13 @@ rollback() {
   say "version $previous is running. The database keeps its newer shape, which it understands"
 }
 
+reseal() {
+  [ -n "$(current)" ] || fail 'deploy a version first'
+  compose run --rm migrate node packages/integrations/src/reseal.ts ||
+    fail 'keep the old key: some connections still need it'
+  say 'the older keys are not needed any more, except for old backups'
+}
+
 restore() {
   [ $# -eq 2 ] || usage
   [ -n "$(current)" ] || fail 'deploy a version first'
@@ -177,7 +185,7 @@ command=${1:-}
 [ $# -eq 0 ] || shift
 case $command in
   init) init "$@" ;;
-  deploy | rollback | backup | restore | check)
+  deploy | rollback | backup | restore | reseal | check)
     [ -f .env ] || fail 'run init first'
     "$command" "$@"
     ;;

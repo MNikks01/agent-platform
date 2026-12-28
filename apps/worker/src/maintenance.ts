@@ -50,6 +50,29 @@ export async function sendDueEmails(
   }
 }
 
+/** Runs erased in one transaction. */
+const MAX_EXPIRED = 200;
+
+/**
+ * Erases runs that are older than their workspace wants to keep them, with everything they recorded.
+ * The audit log stays. It holds who set the time and who started each run.
+ */
+export async function purgeExpiredRuns(
+  db: Database,
+  log: Pick<Logger, 'info'>,
+  signal: AbortSignal,
+): Promise<void> {
+  while (!signal.aborted) {
+    const { rows } = await db.execute<{ workspace: string; runs: number }>(
+      sql`select * from purge_expired_runs(${MAX_EXPIRED})`,
+    );
+    for (const { workspace, runs } of rows) {
+      log.info({ workspaceId: workspace, runs }, 'expired runs erased');
+    }
+    if (rows.length === 0) return;
+  }
+}
+
 /** Removes sessions and one-time tokens that no longer work, and old undeliverable mail. */
 export async function purgeExpired(db: Database): Promise<void> {
   const now = new Date();

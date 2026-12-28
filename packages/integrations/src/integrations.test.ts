@@ -32,6 +32,8 @@ describe('stored secrets', () => {
     const both = createSecretBox(`${key('b')}, ${key('a')}`);
     expect(both.open(old, 'x')).toBe('hunter2');
     expect(createSecretBox(key('b')).open(both.seal('new', 'x'), 'x')).toBe('new');
+    expect(both.isCurrent(old)).toBe(false);
+    expect(both.isCurrent(both.seal('new', 'x'))).toBe(true);
   });
 
   it.each(['', 'aGVsbG8=', `${key('a')},`])('refuse the key %j', (keys) =>

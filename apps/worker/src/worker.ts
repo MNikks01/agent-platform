@@ -13,7 +13,7 @@ import { Redis } from 'ioredis';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Mailer } from './mailer.ts';
 import { completeAuditSeals, sealAuditLogs, type AuditProtection } from './audit.ts';
-import { purgeExpired, sendDueEmails } from './maintenance.ts';
+import { purgeExpired, purgeExpiredRuns, sendDueEmails } from './maintenance.ts';
 
 export interface WorkerOptions {
   db: Database;
@@ -92,7 +92,10 @@ export function startWorker(options: WorkerOptions) {
       await sealAuditLogs(db, log);
       if (options.audit) await completeAuditSeals(db, options.audit, log);
     }),
-    every('purge', 60 * 60_000, () => purgeExpired(db)),
+    every('purge', 60 * 60_000, async () => {
+      await purgeExpired(db);
+      await purgeExpiredRuns(db, log, shutdown.signal);
+    }),
   ];
 
   return {

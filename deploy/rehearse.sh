@@ -167,6 +167,11 @@ finished || bad 'the run is not in the restored data'
 platform check
 ok 'the database was lost and restored from the encrypted backup'
 
+old=$(sed -n 's/^ENCRYPTION_KEYS=//p' "$work/.env")
+sed -i.bak "s|^ENCRYPTION_KEYS=.*|ENCRYPTION_KEYS=$(openssl rand -base64 32),$old|" "$work/.env"
+platform reseal
+ok 'a new encryption key took over'
+
 # As an auditor would: with the public key and a role that can only read.
 docker exec "$(docker ps --quiet --filter "name=$PROJECT-postgres")" \
   psql -qU postgres platform -c "alter role platform_auditor login password 'rehearsal'"

@@ -117,6 +117,8 @@ services:
     environment:
       DATABASE_ADMIN_URL: postgres://postgres:${POSTGRES_PASSWORD:?}@postgres:5432/platform
       DATABASE_URL: *database
+      # For `platform.sh reseal`.
+      ENCRYPTION_KEYS: *keys
     networks: [data]
 
   postgres:

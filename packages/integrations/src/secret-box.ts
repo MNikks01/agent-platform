@@ -7,6 +7,8 @@ const TAG_BYTES = 16;
 export interface SecretBox {
   seal: (secret: string, context: string) => string;
   open: (sealed: string, context: string) => string;
+  /** Whether the newest key sealed it, so that the others are not needed for it. */
+  isCurrent: (sealed: string) => boolean;
 }
 
 /**
@@ -23,6 +25,7 @@ export function createSecretBox(keys: string): SecretBox {
     return { id: createHash('sha256').update(key).digest('hex').slice(0, 8), key };
   });
   return {
+    isCurrent: (sealed) => sealed.startsWith(`${ring[0]!.id}.`),
     seal(secret, context) {
       const { id, key } = ring[0]!;
       const iv = randomBytes(IV_BYTES);

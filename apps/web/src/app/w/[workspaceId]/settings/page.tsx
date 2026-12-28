@@ -105,6 +105,7 @@ function General() {
           name: form.get('name'),
           allowSelfApproval: form.get('allowSelfApproval') === 'on',
           monthlyBudgetUsd: Number(form.get('monthlyBudgetUsd')),
+          runRetentionDays: Number(form.get('runRetentionDays')) || null,
         });
       }}
     >
@@ -150,6 +151,23 @@ function General() {
               step={1}
               required
               defaultValue={data.monthlyBudgetUsd}
+              className={controlClass}
+            />
+          )}
+        </Field>
+        <Field
+          label="Erase finished runs after, days"
+          hint="Their reports, steps and costs go too, within an hour, and nobody can bring them back. At least 31. Empty keeps them. The audit log stays."
+        >
+          {(ids) => (
+            <input
+              {...ids}
+              name="runRetentionDays"
+              type="number"
+              min={31}
+              max={3650}
+              step={1}
+              defaultValue={data.runRetentionDays ?? ''}
               className={controlClass}
             />
           )}

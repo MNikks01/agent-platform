@@ -14,6 +14,7 @@ import { sql, type SQL } from 'drizzle-orm';
 import {
   bigint,
   boolean,
+  check,
   doublePrecision,
   foreignKey,
   index,
@@ -162,6 +163,8 @@ export const workspace = pgTable(
     allowSelfApproval: boolean('allow_self_approval').notNull().default(true),
     /** Whole US dollars of estimated model cost per calendar month, UTC. */
     monthlyBudgetUsd: integer('monthly_budget_usd').notNull().default(50),
+    /** Finished runs are erased this many days after their end. Null: never. */
+    runRetentionDays: integer('run_retention_days'),
     /** The month (UTC) whose budget owners were warned about, such as 2026-12. */
     budgetWarnedFor: text('budget_warned_for'),
     createdAt: createdAt(),
@@ -170,6 +173,7 @@ export const workspace = pgTable(
   () => {
     const isCurrent = inWorkspace(sql`id`);
     return [
+      check('workspace_retention_covers_a_month', sql`run_retention_days >= 31`),
       policy(
         'workspace_select',
         'select',
