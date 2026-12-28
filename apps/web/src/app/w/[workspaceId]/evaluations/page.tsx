@@ -77,10 +77,28 @@ function Results({
         <Fact name="Code">
           <span className="font-mono">{newest.commit}</span>
         </Fact>
+        <Fact name="Agent version">{newest.agentVersion}</Fact>
+        <Fact name="Prompts">
+          <Versions of={newest.prompts} />
+        </Fact>
+        <Fact name="Test cases">
+          <Versions of={newest.dataset === null ? null : [newest.dataset]} />
+        </Fact>
       </dl>
       {failed.map(({ name: title, problems }) => (
         <Bullets key={title} title={`Failed: ${title}`} items={problems} />
       ))}
+      {changed && (
+        <p className="max-w-prose text-soft">
+          Compared with the last test with this model:{' '}
+          {changed.sameCases
+            ? 'the test cases are the same'
+            : 'the test cases are not known to be the same, so compare with care'}
+          {changed.newPrompts !== null &&
+            (changed.newPrompts ? ', and the prompts changed' : ', and so are the prompts')}
+          .
+        </p>
+      )}
       <Bullets title="Worse than the last test with this model" items={changed?.broken ?? []} />
       <Bullets title="Better than the last test with this model" items={changed?.fixed ?? []} />
       <div
@@ -126,6 +144,12 @@ function Results({
       )}
     </div>
   );
+}
+
+/** Short fingerprints: another one means that something changed. */
+function Versions({ of }: { of: string[] | null }) {
+  if (!of) return <span className="text-soft">Not recorded</span>;
+  return <span className="font-mono">{of.join(' ')}</span>;
 }
 
 function Mark({ ok }: { ok: boolean | undefined }) {

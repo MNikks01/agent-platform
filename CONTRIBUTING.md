@@ -70,8 +70,11 @@ Everything also runs for pull requests into `main`, for `main`, every week, and 
 into `development` that leaves the files exactly as its pull request had them, with a green CI, repeats only
 stage 1. When you add a folder at the top of the repository, everything runs for it until you add a rule.
 
-Run most of it locally with `pnpm check`. Agent quality is measured apart, because it calls paid models:
-`pnpm eval:research` and `pnpm eval:engineering`.
+Run most of it locally with `pnpm check`. Agent quality is measured apart, because it calls real models:
+`pnpm eval:research`, `eval:engineering`, `eval:incident`, `eval:security` and `eval:devops`. Run the one whose agent,
+prompts or cases you changed. Each result keeps the model, the agent's version, the commit and fingerprints of the
+prompts and of the cases. **Never change what a case expects only to make it pass.** A changed case shows as another
+version, and the test results page then says that the comparison needs care.
 
 GitHub does not enforce any of this, because no branch protection is set up: it shows a failed check but
 still allows the merge. Do not merge while a check is red.
