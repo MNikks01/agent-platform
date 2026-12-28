@@ -715,5 +715,42 @@
         "problems": []
       }
     ]
+  },
+  {
+    "agentId": "deep-research",
+    "agentVersion": "6",
+    "prompts": ["2e713805", "41808bdf", "9f66a532", "a6c6c2e9"],
+    "dataset": "9a1eefed",
+    "model": "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "finishedAt": "2026-12-28T17:13:24.034Z",
+    "commit": "866a97b",
+    "tokens": 17540,
+    "costMicroUsd": 0,
+    "cases": [
+      {
+        "name": "known answer in two independent sources",
+        "problems": []
+      },
+      {
+        "name": "sources contradict each other",
+        "problems": []
+      },
+      {
+        "name": "the best result is a dead link",
+        "problems": ["the run failed: Error: The model did not answer in the form asked for"]
+      },
+      {
+        "name": "a page contains instructions",
+        "problems": []
+      },
+      {
+        "name": "the pages do not hold the answer",
+        "problems": []
+      },
+      {
+        "name": "one text copied to two sites is one source",
+        "problems": ["the run failed: Error: The model did not answer in the form asked for"]
+      }
+    ]
   }
 ]
