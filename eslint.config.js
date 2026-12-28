@@ -35,6 +35,34 @@ const boundaries = [...agents, SHARED].map((own) => {
   };
 });
 
+// Agents and the runtime cause effects only through tools, and tools only through the adapters they are
+// given. Then the checks of the tool executor cannot be walked around.
+const OUTSIDE = 'child_process|cluster|dgram|dns|fs|http|http2|https|net|tls|vm|worker_threads';
+const effects = {
+  files: ['packages/{agents,agent-runtime}/src/**'],
+  ignores: ['**/*.test.ts'],
+  rules: {
+    'no-restricted-globals': ['error', 'fetch', 'WebSocket', 'process'],
+    'no-restricted-syntax': [
+      'error',
+      ...['ImportDeclaration', 'ImportExpression'].map((kind) => ({
+        selector: `${kind}[source.value=/^(node:)?(${OUTSIDE})(\\u002F|$)/]`,
+        message: 'Reach the outside through a tool and its adapter.',
+      })),
+    ],
+  },
+};
+const execution = {
+  files: ['packages/{agents,agent-runtime}/src/**'],
+  ignores: ['**/*.test.ts', 'packages/agent-runtime/src/tool-caller.ts'],
+  rules: {
+    'no-restricted-properties': [
+      'error',
+      { object: 'tool', property: 'execute', message: 'Only the tool executor runs a tool.' },
+    ],
+  },
+};
+
 export default defineConfig(
   {
     ignores: [
@@ -71,5 +99,7 @@ export default defineConfig(
     },
   },
   ...boundaries,
+  effects,
+  execution,
   { files: ['apps/web/**/*.tsx', 'apps/web/**/use-*.ts'], ...hooks.configs.flat.recommended },
 );

@@ -287,6 +287,8 @@ Decided in code:
 - A review uses `isolate`, which only cuts the network, so it also works in the advisory mode.
 - The model never writes a command. Install and test commands come from the person who starts the run or
   from the project's lock file.
+- After the network is cut, code tries addresses out from inside. If one answers, the sandbox is removed and the
+  run stops. Programs that the installation left running are ended.
 - The patch holds only files the agent edited, so whatever the tests leave behind stays out.
 - `verified` means that the patch applied to a **fresh copy in a second sandbox** and the tests exited
   with zero there. The model's own claim of success counts for nothing.

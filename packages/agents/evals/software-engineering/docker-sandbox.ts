@@ -20,6 +20,8 @@ export function createDockerSandbox(
   repositories: SeedRepositories,
   /** For a repository, files that differ on its branch `change`. */
   changes: SeedRepositories = {},
+  /** A Docker network to be on until it is cut off. Without one there is never any. */
+  network = 'none',
 ) {
   const live = new Set<string>();
   const disconnected = new Set<string>();
@@ -38,7 +40,7 @@ export function createDockerSandbox(
   const adapter: SandboxAdapter = {
     async create() {
       const { stdout } = await run('docker', [
-        ...['run', '--detach', '--rm', '--init', '--network', 'none', '--cap-drop', 'ALL'],
+        ...['run', '--detach', '--rm', '--init', '--network', network, '--cap-drop', 'ALL'],
         ...['--memory', '1g', '--pids-limit', '512', '--user', 'node', '--workdir', '/home/node'],
         ...[IMAGE, 'sleep', '3600'],
       ]);
@@ -79,9 +81,11 @@ export function createDockerSandbox(
       }
       return id;
     },
-    disconnect: (id) => {
+    async disconnect(id) {
+      if (network !== 'none' && !disconnected.has(id)) {
+        await run('docker', ['network', 'disconnect', network, id]);
+      }
       disconnected.add(id);
-      return Promise.resolve();
     },
     exec: async (id, script, { timeoutMs }) => {
       try {

@@ -39,6 +39,27 @@ const QUICK_MS = 60_000;
 
 export const quote = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`;
 
+/** Asked after a sandbox was cut off. The first ones are open while it installs. */
+const PROBES = ['github.com', 'registry.npmjs.org', 'pypi.org', '1.1.1.1', '2606:4700:4700::1111'];
+/** Prints every probe that answers. Bash opens the connection itself, so no program is needed. */
+const PROBE = `for host in ${PROBES.join(' ')}; do
+  (timeout 3 bash -c "exec 3<>/dev/tcp/$host/443" 2>/dev/null && echo "$host") &
+done; wait`;
+const PROCESSES = `cd /proc && echo [0-9]*`;
+/** Ends what was not running before. Spared are this script, its helpers and what started them. */
+const endOthers = (
+  before: string,
+) => `parent() { sed -n 's/^PPid:[[:space:]]*//p' /proc/$1/status 2>/dev/null; }
+own=$(parent $PPID)
+for round in 1 2 3; do
+  for id in $(${PROCESSES}); do
+    case " ${before.replace(/[^\d ]/g, ' ')} " in *" $id "*) continue;; esac
+    up=$id
+    while [ -n "$up" ] && [ "$up" -gt 1 ] && [ "$up" != "$own" ]; do up=$(parent $up); done
+    [ "$up" = "$own" ] || kill -9 $id 2>/dev/null || sudo -n kill -9 $id 2>/dev/null
+  done
+done; true`;
+
 const sandboxId = z.string();
 export const path = z
   .string()
@@ -81,6 +102,26 @@ export function repositoryTools(sandbox: SandboxAdapter) {
     const { exitCode, output } = await run(id, script, signal, COMMAND_MS);
     const note = exitCode === 124 ? `\nStopped after ${COMMAND_MS / 60_000} minutes.` : '';
     return { exitCode, output: hideSecrets(output).slice(-MAX_OUTPUT) + note };
+  }
+  /**
+   * Installs, then cuts the sandbox off. A package can leave a program behind that waits for its
+   * moment, so those are ended. That the network is gone is tried out and not taken on trust. The
+   * wall itself is the provider's, outside the sandbox: a hostile package could fake this answer.
+   */
+  async function installAndCutOff(id: string, line: string, signal: AbortSignal) {
+    const before = await must(id, PROCESSES, signal);
+    const result = line ? await userCommand(id, line, signal) : { exitCode: 0, output: '' };
+    await sandbox.disconnect(id, { signal });
+    if (line) await must(id, endOthers(before), signal);
+    const open = (await must(id, PROBE, signal)).trim();
+    if (open) {
+      await sandbox.destroy(id);
+      throw new ToolError(
+        'NETWORK_STILL_OPEN',
+        `The sandbox could still reach ${open.replaceAll('\n', ', ')}, so it was removed`,
+      );
+    }
+    return result;
   }
   const checkout = (id: string, repository: string, ref: string, signal: AbortSignal) =>
     must(
@@ -207,6 +248,7 @@ export function repositoryTools(sandbox: SandboxAdapter) {
   const install = defineTool({
     ...common,
     name: 'repository.install',
+    version: '2',
     effect: 'prepares',
     description: 'Installs dependencies, then cuts the sandbox off from the network.',
     input: z.object({ sandboxId, command }),
@@ -216,18 +258,13 @@ export function repositoryTools(sandbox: SandboxAdapter) {
     maxOutputBytes: 100_000,
     maxPerMinute: 10,
     target: (input) => input.command || 'nothing to install',
-    async execute(input, { signal }) {
-      const result = input.command
-        ? await userCommand(input.sandboxId, input.command, signal)
-        : { exitCode: 0, output: '' };
-      await sandbox.disconnect(input.sandboxId, { signal });
-      return result;
-    },
+    execute: (input, { signal }) => installAndCutOff(input.sandboxId, input.command, signal),
   });
 
   const isolate = defineTool({
     ...common,
     name: 'repository.isolate',
+    version: '2',
     effect: 'reads',
     description: 'Cuts the sandbox off from the network, without running anything in it.',
     input: z.object({ sandboxId }),
@@ -238,7 +275,7 @@ export function repositoryTools(sandbox: SandboxAdapter) {
     maxPerMinute: 10,
     target: () => 'the sandbox',
     async execute(input, { signal }) {
-      await sandbox.disconnect(input.sandboxId, { signal });
+      await installAndCutOff(input.sandboxId, '', signal);
       return { isolated: true };
     },
   });
@@ -400,6 +437,7 @@ export function repositoryTools(sandbox: SandboxAdapter) {
   const verify = defineTool({
     ...common,
     name: 'repository.verify',
+    version: '2',
     effect: 'prepares',
     description: 'Applies a patch to a fresh copy of the repository and runs its tests.',
     input: z.object({
@@ -424,13 +462,10 @@ export function repositoryTools(sandbox: SandboxAdapter) {
       const id = await sandbox.create({ signal });
       try {
         await checkout(id, input.repository, input.commit, signal);
-        if (input.install) {
-          const installed = await userCommand(id, input.install, signal);
-          if (installed.exitCode !== 0) {
-            throw new ToolError('INSTALL_FAILED', 'Dependencies did not install in a fresh copy');
-          }
+        const installed = await installAndCutOff(id, input.install, signal);
+        if (installed.exitCode !== 0) {
+          throw new ToolError('INSTALL_FAILED', 'Dependencies did not install in a fresh copy');
         }
-        await sandbox.disconnect(id, { signal });
         await sandbox.write(id, 'change.patch', input.patch, { signal });
         const includes = input.testFiles.map((file) => `--include=${quote(escapeGlob(file))}`);
         let testsOnly;
