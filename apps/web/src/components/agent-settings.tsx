@@ -1,7 +1,8 @@
 'use client';
-import type { AgentSettings as Settings } from '@platform/contracts';
+import { MODES, type AgentSettings as Settings } from '@platform/contracts';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, type Agent } from '../lib/api.ts';
+import { MODE_LABEL } from '../lib/describe.ts';
 import { useAgentSettings, useCan, useWorkspaceId } from '../lib/queries.ts';
 import { Button, controlClass, Failure, Field } from './ui.tsx';
 
@@ -12,8 +13,8 @@ export function AgentSettings({ agent }: { agent: Agent }) {
     <section aria-labelledby="settings">
       <h2 id="settings">Settings in this workspace</h2>
       <p className="mt-3 mb-6 max-w-prose text-soft">
-        They apply to new runs. A run in progress keeps the settings it started with. Limits can
-        only be lower than the agent’s own.
+        They apply to new runs. A run in progress keeps the settings it started with, but a stricter
+        mode applies to it at once. Limits can only be lower than the agent’s own.
       </p>
       <Failure error={error} />
       {/* A new version brings a new form, so it never shows values that were replaced. */}
@@ -48,6 +49,7 @@ function SettingsForm({ agent, settings }: { agent: Agent; settings: Settings })
         save.mutate({
           version: settings.version,
           enabled: form.get('enabled') === 'on',
+          mode: text('mode'),
           model: text('model') || null,
           maxTokens: number('maxTokens'),
           maxMinutes: number('maxMinutes'),
@@ -65,6 +67,20 @@ function SettingsForm({ agent, settings }: { agent: Agent; settings: Settings })
               defaultChecked={settings.enabled}
               className="block size-5"
             />
+          )}
+        </Field>
+        <Field
+          label="What it may do"
+          hint="The list of what it can do, above, shows the effect. A change outside its sandbox always needs approval."
+        >
+          {(ids) => (
+            <select {...ids} name="mode" defaultValue={settings.mode} className={controlClass}>
+              {MODES.map((mode) => (
+                <option key={mode} value={mode}>
+                  {MODE_LABEL[mode]}
+                </option>
+              ))}
+            </select>
           )}
         </Field>
         <Field

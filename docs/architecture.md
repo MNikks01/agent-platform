@@ -17,6 +17,7 @@ flowchart TB
   redis -->|execution id| worker["Worker"]
   worker --> pg
   worker --> gateway["Tool executor"]
+  gateway --> policy["Policy: tool list, role, mode, risk, approval"]
   gateway --> ext["Web search and pages"]
   gateway --> sandbox["Sandbox for repository code"]
   worker --> llm["Model providers"]
@@ -99,8 +100,30 @@ allowed tool to call. It never chooses the workflow.
 
 **Tool calls** pass through one executor. It checks, in this order: the tool is on the agent's list, the
 input matches its schema, the run still belongs to this worker and is not cancelled, budget and rate
-allow it, the person who started the run may do this *now*, and a person approved it if the risk is high.
-Then it runs with a timeout, and its output is validated and measured.
+allow it, the person who started the run may do this *now*, the mode of the agent allows it, and a person
+approved it if the mode or the risk asks for that. Then it runs with a timeout, and its output is validated
+and measured.
+
+A refused call leaves a `tool.denied` event in the run. If the agent reached for a tool it does not have, or
+that the role or the mode forbids, the audit log gets a `tool.refused` entry too. Neither holds the
+parameters. Every call that starts has a span `execute_tool <name>` and is counted in `agent.tool.duration`;
+refusals are counted in `agent.tool.refused`.
+
+**Modes.** Every tool declares its risk and its effect: it `reads`, it `prepares` something in a throw-away
+copy such as a sandbox, or it `changes` something else. One function, `decide` in
+`packages/contracts/src/policy.ts`, turns the mode of the agent, the effect and the risk into a verdict. The
+executor enforces it and the web app shows it. No model takes part.
+
+| Mode | Reads | Prepares | Changes |
+| --- | --- | --- | --- |
+| Restricted | low risk yes, medium with approval, otherwise no | no | no |
+| Advisory | yes, with approval from high risk | no | no |
+| Assisted (the default) | yes, with approval from high risk | yes, with approval from high risk | no: a person carries it out |
+| Controlled | yes, with approval from high risk | yes, with approval from high risk | only with approval |
+
+Owners and admins choose the mode per agent and workspace. A run is held to the stricter of the mode it
+started with and the mode now, so tightening works at once and loosening only for new runs. None of the five
+agents has a tool that `changes` anything yet; only the diagnostic agent does, to prove the path.
 
 `STARTED` is saved before the call. If a run resumes and finds a `STARTED` call that is not safe to
 repeat, the call becomes `UNKNOWN` and the run fails with `TOOL_OUTCOME_UNKNOWN` for a person to check.
@@ -122,7 +145,7 @@ last prompt. Each workspace also has a monthly budget in US dollars, checked bef
 the recorded cost estimates. Models without a known price do not count towards it.
 
 Owners and admins can set each agent for their workspace: on or off, one model for every run, and lower
-limits for tokens, minutes and dollars. Settings never widen what an agent may do. Each change is a new row
+limits for tokens, minutes and dollars, and its mode. Apart from the mode, settings never widen what an agent may do. Each change is a new row
 in `agent_settings`, which the application can neither update nor delete, and an entry in the audit log. A
 run stores the version it started with and keeps it. Its start event names the release that ran it. Owners
 get one mail a month when 80% of the budget is used.
@@ -208,6 +231,7 @@ read the patch again without the conversation that produced it.
 
 Decided in code:
 
+- A review uses `isolate`, which only cuts the network, so it also works in the advisory mode.
 - The model never writes a command. Install and test commands come from the person who starts the run or
   from the project's lock file.
 - The patch holds only files the agent edited, so whatever the tests leave behind stays out.
@@ -301,7 +325,7 @@ from 60 high, from 85 critical.
 How good the evidence is stands apart: `strong` needs two kinds of finding. The points are a judgement, not
 a measurement, and a harmless trip and a stolen key can score the same.
 
-Only roles that may read the audit log can start this agent or see its runs. Anyone else gets the answer
+Only roles that may read the audit log can start this agent or see its runs and their approval requests. Anyone else gets the answer
 for a run that does not exist. An agent names the permission it needs in `readPermission`.
 
 It cannot see an attack slower than its thresholds, one that began before the earlier period, or the same

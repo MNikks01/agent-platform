@@ -1,4 +1,4 @@
-import { roleHasPermission, type Permission, type Role } from '@platform/contracts';
+import { roleHasPermission, type Mode, type Permission, type Role } from '@platform/contracts';
 import type { z } from 'zod';
 import type { ModelRequest, ModelResponse } from './model.ts';
 import type { ToolDefinition } from './tool.ts';
@@ -72,6 +72,8 @@ export interface AgentDefinition<I extends JsonObject, S extends JsonObject, O e
   tools: ToolDefinition[];
   /** What a role needs to start this agent and to see its runs. */
   readPermission?: Permission;
+  /** What it may do where a workspace has set nothing. `ASSISTED` if not given. */
+  defaultMode?: Mode;
   limits?: Partial<Limits>;
   start(input: z.output<I>): { next: string; state: z.input<S> };
   steps: Record<string, Step<z.output<S>>>;
@@ -88,6 +90,7 @@ export interface Agent {
   input: z.ZodType;
   tools: ToolDefinition[];
   readPermission: Permission;
+  defaultMode: Mode;
   limits: Limits;
   start(input: unknown): { next: string; state: unknown };
   run(step: string, context: StepContext<unknown>): Promise<StepResult<unknown>>;
@@ -107,6 +110,7 @@ export function defineAgent<I extends JsonObject, S extends JsonObject, O extend
     input,
     tools,
     readPermission: definition.readPermission ?? 'execution:read',
+    defaultMode: definition.defaultMode ?? 'ASSISTED',
     limits: { ...DEFAULT_LIMITS, ...definition.limits },
     start: (raw) => definition.start(raw as z.output<I>),
     async run(stepName, context) {

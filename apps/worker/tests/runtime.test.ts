@@ -12,7 +12,7 @@ import {
   type LanguageModel,
 } from '@platform/agent-runtime';
 import { diagnosticAgent } from '@platform/agents';
-import { EXECUTION_STATUSES } from '@platform/contracts';
+import { EXECUTION_STATUSES, type Mode } from '@platform/contracts';
 import { schema, withContext } from '@platform/database';
 import { and, eq, sql } from 'drizzle-orm';
 import { spawn } from 'node:child_process';
@@ -40,6 +40,7 @@ const testTool = (overrides: Partial<ToolDefinition>, run: ToolDefinition['execu
     output: z.unknown(),
     permission: 'execution:run',
     risk: 'low',
+    effect: 'reads',
     repeatable: false,
     timeoutMs: 5_000,
     maxOutputBytes: 1_000,
@@ -49,14 +50,39 @@ const testTool = (overrides: Partial<ToolDefinition>, run: ToolDefinition['execu
     ...overrides,
   });
 
+const refusalsOf = async (executionId: string) => {
+  const rows = await withContext(r.db, r.owner, (tx) =>
+    tx
+      .select()
+      .from(auditLog)
+      .where(and(eq(auditLog.targetId, executionId), eq(auditLog.action, 'tool.refused'))),
+  );
+  return rows.map(({ metadata }) => metadata);
+};
+
+/** Settings of the workspace, as a new version. */
+const set = (agent: Agent, version: number, settings: object = {}) =>
+  withContext(r.db, r.owner, (tx) =>
+    tx.insert(schema.agentSettings).values({
+      workspaceId: r.owner.workspaceId,
+      agentId: agent.id,
+      version,
+      enabled: true,
+      changedBy: r.owner.userId,
+      ...settings,
+    }),
+  );
+
 let agents = 0;
 const testAgent = (
   tools: ToolDefinition[],
   steps: Record<string, Step<Record<string, unknown>>>,
   limits: Partial<Limits> = {},
+  defaultMode: Mode = 'CONTROLLED',
 ) =>
   defineAgent({
     id: `test-${agents++}`,
+    defaultMode,
     version: '1',
     name: 'Test',
     description: 'test',
@@ -294,17 +320,6 @@ describe('settings of a workspace', () => {
         return { next: 'first', state };
       },
     });
-  const set = (agent: Agent, version: number, settings: object = {}) =>
-    withContext(r.db, r.owner, (tx) =>
-      tx.insert(schema.agentSettings).values({
-        workspaceId: r.owner.workspaceId,
-        agentId: agent.id,
-        version,
-        enabled: true,
-        changedBy: r.owner.userId,
-        ...settings,
-      }),
-    );
   const costing = (costMicroUsd: number | null, asked: string[] = []): LanguageModel => ({
     generate: ({ model }) => {
       asked.push(model);
@@ -374,9 +389,15 @@ describe('tools', () => {
       },
     });
     work([agent]);
-    const { run: result } = await r.waitFor(await r.start(agent, {}), 'COMPLETED');
+    const id = await r.start(agent, {});
+    const { run: result, events } = await r.waitFor(id, 'COMPLETED');
     expect(result.output).toEqual(['TOOL_NOT_ALLOWED', 'INVALID_INPUT']);
     expect(run).not.toHaveBeenCalled();
+    // Both are on the record of the run. Reaching for a foreign tool is in the audit log as well.
+    expect(events.filter((type) => type === 'tool.denied')).toHaveLength(2);
+    expect(await refusalsOf(id)).toEqual([
+      { agent: agent.id, tool: other.name, code: 'TOOL_NOT_ALLOWED' },
+    ]);
   });
 
   it('checks the starter’s role again before each call', async () => {
@@ -403,6 +424,7 @@ describe('tools', () => {
     work([agent]);
     expect((await r.waitFor(id, 'FAILED')).run.error?.code).toBe('PERMISSION_DENIED');
     expect(run).not.toHaveBeenCalled();
+    expect(await refusalsOf(id)).toMatchObject([{ code: 'PERMISSION_DENIED' }]);
   });
 
   it('limits calls per minute and output size', async () => {
@@ -684,6 +706,103 @@ describe('approval', () => {
     await r.cancel(id);
     expect((await r.read(id)).approvals[0]?.status).toBe('CANCELLED');
     await expect(r.decide(request.id, 'approve')).rejects.toThrow('already cancelled');
+  });
+});
+
+describe('execution modes', () => {
+  /** An agent with one tool of each effect, which reports how each call went. */
+  const versatile = (defaultMode?: Mode) => {
+    const effects: string[] = [];
+    const tools = (['reads', 'prepares', 'changes'] as const).map((effect) =>
+      testTool({ name: effect, effect }, async () => {
+        effects.push(effect);
+        return effect;
+      }),
+    );
+    const agent = testAgent(
+      tools,
+      {
+        async first({ callByName }) {
+          const outcomes: unknown[] = [];
+          for (const { name } of tools) {
+            const outcome = callByName(name, { target: 'x' });
+            outcomes.push(
+              await outcome.catch((error: unknown) => {
+                if (error instanceof ToolError) return error.code;
+                throw error;
+              }),
+            );
+          }
+          return { done: outcomes };
+        },
+      },
+      {},
+      defaultMode,
+    );
+    return { agent, effects };
+  };
+
+  it.each([
+    ['RESTRICTED', ['reads', 'MODE_FORBIDS', 'MODE_FORBIDS']],
+    ['ADVISORY', ['reads', 'MODE_FORBIDS', 'MODE_FORBIDS']],
+    ['ASSISTED', ['reads', 'prepares', 'MODE_FORBIDS']],
+  ] as const)('%s lets only the right tools run, and records the rest', async (mode, expected) => {
+    const { agent, effects } = versatile();
+    await set(agent, 1, { mode });
+    work([agent]);
+    const id = await r.start(agent, {});
+    const { run, events, approvals } = await r.waitFor(id, 'COMPLETED');
+    expect(run.output).toEqual(expected);
+    expect(effects).toEqual(expected.filter((outcome) => outcome !== 'MODE_FORBIDS'));
+    expect(approvals).toEqual([]);
+    const refused = expected.length - effects.length;
+    expect(events.filter((type) => type === 'tool.denied')).toHaveLength(refused);
+    expect(await refusalsOf(id)).toHaveLength(refused);
+  });
+
+  it('CONTROLLED carries out a change only after a person approved it, however small', async () => {
+    const { agent, effects } = versatile('CONTROLLED');
+    work([agent]);
+    const id = await r.start(agent, {});
+    const { approvals } = await r.waitFor(id, 'WAITING_FOR_APPROVAL');
+    expect(effects).toEqual(['reads', 'prepares']);
+    expect(approvals).toMatchObject([{ tool: 'changes', risk: 'low' }]);
+    await r.decide(approvals[0]!.id, 'approve');
+    const { run } = await r.waitFor(id, 'COMPLETED');
+    expect(run.output).toEqual(['reads', 'prepares', 'changes']);
+    expect(effects).toEqual(['reads', 'prepares', 'changes']);
+  });
+
+  it('a stricter mode stops a change that was approved already, a wider one frees no run', async () => {
+    const { agent, effects } = versatile('CONTROLLED');
+    const first = work([agent]);
+    const id = await r.start(agent, {});
+    const { approvals } = await r.waitFor(id, 'WAITING_FOR_APPROVAL');
+    await first.stop();
+    await r.decide(approvals[0]!.id, 'approve');
+    await set(agent, 1, { mode: 'ASSISTED' });
+    const second = work([agent]);
+    expect((await r.waitFor(id, 'COMPLETED')).run.output).toEqual([
+      'reads',
+      'prepares',
+      'MODE_FORBIDS',
+    ]);
+    expect(effects).not.toContain('changes');
+    await second.stop();
+
+    const narrow = await r.start(agent, {});
+    await set(agent, 2, { mode: 'CONTROLLED' });
+    work([agent]);
+    expect((await r.waitFor(narrow, 'COMPLETED')).run.output).toContain('MODE_FORBIDS');
+    expect(effects).not.toContain('changes');
+  });
+
+  it('keeps what settings meant before there were modes', async () => {
+    const { agent } = versatile('ASSISTED');
+    await set(agent, 1, { mode: null });
+    work([agent]);
+    const { run } = await r.waitFor(await r.start(agent, {}), 'COMPLETED');
+    expect(run.output).toEqual(['reads', 'prepares', 'MODE_FORBIDS']);
   });
 });
 

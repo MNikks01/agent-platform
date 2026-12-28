@@ -1,4 +1,4 @@
-import type { Permission, RiskLevel } from '@platform/contracts';
+import type { Effect, Permission, RiskLevel } from '@platform/contracts';
 import type { z } from 'zod';
 
 export interface ToolContext {
@@ -20,8 +20,10 @@ export interface ToolDefinition<I extends z.ZodType = z.ZodType, O extends z.Zod
   output: O;
   /** Checked against the current role of the person who started the run, before every call. */
   permission: Permission;
-  /** High and critical calls wait for a person. */
+  /** With `effect` and the mode of the agent, decides whether a call runs, waits or is refused. */
   risk: RiskLevel;
+  /** Say `reads` only if nothing outside this process can differ afterwards. */
+  effect: Effect;
   /** True only if doing it twice is the same as doing it once. Decides what a crash means. */
   repeatable: boolean;
   timeoutMs: number;
@@ -36,9 +38,6 @@ export interface ToolDefinition<I extends z.ZodType = z.ZodType, O extends z.Zod
    */
   execute(input: z.output<I>, context: ToolContext): Promise<z.input<O>>;
 }
-
-export const needsApproval = (tool: Pick<ToolDefinition, 'risk'>) =>
-  tool.risk === 'high' || tool.risk === 'critical';
 
 export function defineTool<I extends z.ZodType, O extends z.ZodType>(
   tool: ToolDefinition<I, O>,

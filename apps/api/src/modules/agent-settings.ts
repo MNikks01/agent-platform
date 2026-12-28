@@ -1,4 +1,9 @@
-import { findSettings, type AgentRegistry, type Settings } from '@platform/agent-runtime';
+import {
+  findSettings,
+  type Agent,
+  type AgentRegistry,
+  type Settings,
+} from '@platform/agent-runtime';
 import {
   agentSettings as settingsSchema,
   agentSettingsChange,
@@ -17,10 +22,14 @@ import { recordAudit } from './audit.ts';
 
 const { agentSettings } = schema;
 
-const present = (agentId: string, row: Settings | undefined): AgentSettings => ({
+const present = (
+  { id: agentId, defaultMode }: Agent,
+  row: Settings | undefined,
+): AgentSettings => ({
   agentId,
   version: row?.version ?? 0,
   enabled: row?.enabled ?? true,
+  mode: row?.mode ?? defaultMode,
   model: row?.model ?? null,
   maxTokens: row?.maxTokens ?? null,
   maxMinutes: row?.maxMinutes ?? null,
@@ -50,7 +59,7 @@ export const agentSettingsRoutes =
             .orderBy(agentSettings.agentId, desc(agentSettings.version)),
         );
         const byAgent = new Map(rows.map((row) => [row.agentId, row]));
-        return { data: [...agents.keys()].map((id) => present(id, byAgent.get(id))) };
+        return { data: [...agents.values()].map((agent) => present(agent, byAgent.get(agent.id))) };
       },
     );
 
@@ -61,7 +70,7 @@ export const agentSettingsRoutes =
         schema: {
           tags: ['Agents'],
           description:
-            'Sets an agent for this workspace, as a new version. Runs in progress keep the version they started with.',
+            'Sets an agent for this workspace, as a new version. Runs in progress keep the version they started with, except that a stricter mode applies to them at once.',
           params: agentSettingsParams,
           body: agentSettingsChange,
           response: { 200: dataOf(settingsSchema) },
@@ -71,7 +80,8 @@ export const agentSettingsRoutes =
         const { userId, workspaceId } = tenantOf(request);
         const { agentId } = request.params;
         const { version: seen, ...settings } = request.body;
-        if (!agents.has(agentId)) throw new AppError('NOT_FOUND', 'Agent not found');
+        const agent = agents.get(agentId);
+        if (!agent) throw new AppError('NOT_FOUND', 'Agent not found');
         const row = await withContext(db, tenantOf(request), async (tx) => {
           const current = await findSettings(tx, workspaceId, agentId);
           const [saved] =
@@ -99,7 +109,7 @@ export const agentSettingsRoutes =
           });
           return saved;
         });
-        return { data: present(agentId, row) };
+        return { data: present(agent, row) };
       },
     );
   };

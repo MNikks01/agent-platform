@@ -1,3 +1,4 @@
+import { stricter, type Mode } from '@platform/contracts';
 import { schema, type Transaction } from '@platform/database';
 import { and, desc, eq } from 'drizzle-orm';
 import type { Limits } from './agent.ts';
@@ -25,6 +26,23 @@ export async function findSettings(
     .orderBy(desc(agentSettings.version))
     .limit(1);
   return found;
+}
+
+/**
+ * What a run may do now: what applied when it started, or less if the workspace has become stricter
+ * since. A wider mode never reaches a run that began under a narrower one.
+ */
+export async function currentMode(
+  tx: Transaction,
+  workspaceId: string,
+  agent: { id: string; defaultMode: Mode },
+  startedWith: number,
+): Promise<Mode> {
+  const [then, now] = [
+    startedWith ? await findSettings(tx, workspaceId, agent.id, startedWith) : undefined,
+    await findSettings(tx, workspaceId, agent.id),
+  ];
+  return stricter(then?.mode ?? agent.defaultMode, now?.mode ?? agent.defaultMode);
 }
 
 /** Settings make limits tighter. They never go past what the agent was built and tested for. */

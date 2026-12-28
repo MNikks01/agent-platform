@@ -48,6 +48,7 @@ const common = {
   version: '1',
   permission: 'execution:run',
   risk: 'low',
+  effect: 'reads',
   repeatable: true,
   maxPerMinute: 120,
   timeoutMs: 60_000,

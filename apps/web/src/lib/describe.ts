@@ -1,4 +1,4 @@
-import type { EventType } from '@platform/contracts';
+import type { EventType, Mode, Verdict } from '@platform/contracts';
 
 const AUDIT_LABEL: Record<string, string> = {
   'workspace.created': 'Created the workspace',
@@ -13,6 +13,7 @@ const AUDIT_LABEL: Record<string, string> = {
   'approval.approved': 'Approved an operation',
   'approval.rejected': 'Rejected an operation',
   'tool.executed': 'An approved operation ran',
+  'tool.refused': 'An agent was stopped from using a tool',
   'integration.connected': 'Connected a system',
   'integration.removed': 'Removed a system',
   'agent.settings_changed': 'Changed an agent’s settings',
@@ -33,6 +34,18 @@ export function describeInput(input: unknown): string {
   return isText(text) ? text : 'Run';
 }
 const isText = (value: unknown): value is string => typeof value === 'string' && value !== '';
+
+export const MODE_LABEL: Record<Mode, string> = {
+  RESTRICTED: 'Restricted: only reads, and only what carries little risk',
+  ADVISORY: 'Advisory: reads and recommends',
+  ASSISTED: 'Assisted: also prepares changes, which a person carries out',
+  CONTROLLED: 'Controlled: also carries out changes that a person approved',
+};
+export const VERDICT_LABEL: Record<Verdict, string> = {
+  allow: 'Runs without asking',
+  approve: 'Asks for approval every time',
+  deny: 'Turned off by the mode of this agent',
+};
 
 /** What happened, for a reader who has never seen the code. */
 export const EVENT_LABEL: Record<EventType, string> = {

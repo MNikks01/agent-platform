@@ -93,6 +93,7 @@ export function repositoryTools(sandbox: SandboxAdapter) {
   const open = defineTool({
     ...common,
     name: 'repository.open',
+    effect: 'reads',
     description: 'Copies a public repository into a new sandbox.',
     input: z.object({ repository: repositoryUrl, ref: z.string() }),
     output: z.object({
@@ -133,6 +134,7 @@ export function repositoryTools(sandbox: SandboxAdapter) {
   const compare = defineTool({
     ...common,
     name: 'repository.compare',
+    effect: 'reads',
     description: 'Shows what changed since another branch, tag or commit split off.',
     input: z.object({ sandboxId, commit: z.string(), base: z.string() }),
     output: z.object({
@@ -175,6 +177,7 @@ export function repositoryTools(sandbox: SandboxAdapter) {
   const locate = defineTool({
     ...common,
     name: 'repository.locate',
+    effect: 'reads',
     description: 'Finds the lines on which quoted code stands.',
     input: z.object({
       sandboxId,
@@ -204,6 +207,7 @@ export function repositoryTools(sandbox: SandboxAdapter) {
   const install = defineTool({
     ...common,
     name: 'repository.install',
+    effect: 'prepares',
     description: 'Installs dependencies, then cuts the sandbox off from the network.',
     input: z.object({ sandboxId, command }),
     output: commandResult,
@@ -221,9 +225,28 @@ export function repositoryTools(sandbox: SandboxAdapter) {
     },
   });
 
+  const isolate = defineTool({
+    ...common,
+    name: 'repository.isolate',
+    effect: 'reads',
+    description: 'Cuts the sandbox off from the network, without running anything in it.',
+    input: z.object({ sandboxId }),
+    output: z.object({ isolated: z.boolean() }),
+    repeatable: true,
+    timeoutMs: 60_000,
+    maxOutputBytes: 1_000,
+    maxPerMinute: 10,
+    target: () => 'the sandbox',
+    async execute(input, { signal }) {
+      await sandbox.disconnect(input.sandboxId, { signal });
+      return { isolated: true };
+    },
+  });
+
   const test = defineTool({
     ...common,
     name: 'repository.test',
+    effect: 'prepares',
     description: 'Runs the tests of the repository.',
     input: z.object({ sandboxId, command }),
     output: commandResult,
@@ -238,6 +261,7 @@ export function repositoryTools(sandbox: SandboxAdapter) {
   const search = defineTool({
     ...common,
     name: 'repository.search',
+    effect: 'reads',
     description:
       'Finds lines that match an extended regular expression in the files of the repository.',
     input: z.object({ sandboxId, pattern: z.string().min(1).max(300) }),
@@ -267,6 +291,7 @@ export function repositoryTools(sandbox: SandboxAdapter) {
   const read = defineTool({
     ...common,
     name: 'repository.read',
+    effect: 'reads',
     description: 'Reads up to 400 lines of a file.',
     input: z.object({
       sandboxId,
@@ -289,6 +314,7 @@ export function repositoryTools(sandbox: SandboxAdapter) {
   const edit = defineTool({
     ...common,
     name: 'repository.edit',
+    effect: 'prepares',
     description:
       'Replaces one passage of a file. "find" must be copied exactly and occur once in the file.',
     input: z.object({
@@ -327,6 +353,7 @@ export function repositoryTools(sandbox: SandboxAdapter) {
   const write = defineTool({
     ...common,
     name: 'repository.write',
+    effect: 'prepares',
     description: 'Creates a file, or replaces all of it. To change part of a file, use edit.',
     input: z.object({ sandboxId, path, content: z.string().max(MAX_FILE) }),
     output: z.object({ written: z.boolean() }),
@@ -345,6 +372,7 @@ export function repositoryTools(sandbox: SandboxAdapter) {
   const diff = defineTool({
     ...common,
     name: 'repository.diff',
+    effect: 'reads',
     description: 'Shows how the given files differ from the original.',
     input: z.object({ sandboxId, paths: z.array(path).max(200) }),
     output: z.object({ patch: z.string() }),
@@ -372,6 +400,7 @@ export function repositoryTools(sandbox: SandboxAdapter) {
   const verify = defineTool({
     ...common,
     name: 'repository.verify',
+    effect: 'prepares',
     description: 'Applies a patch to a fresh copy of the repository and runs its tests.',
     input: z.object({
       repository: repositoryUrl,
@@ -423,6 +452,7 @@ export function repositoryTools(sandbox: SandboxAdapter) {
   const close = defineTool({
     ...common,
     name: 'repository.close',
+    effect: 'reads',
     description: 'Removes the sandbox.',
     input: z.object({ sandboxId }),
     output: z.object({ closed: z.boolean() }),
@@ -437,7 +467,21 @@ export function repositoryTools(sandbox: SandboxAdapter) {
     },
   });
 
-  return { open, compare, locate, install, test, search, read, edit, write, diff, verify, close };
+  return {
+    open,
+    compare,
+    locate,
+    install,
+    isolate,
+    test,
+    search,
+    read,
+    edit,
+    write,
+    diff,
+    verify,
+    close,
+  };
 }
 
 /** The real value would be lost if the placeholder were written back. */
