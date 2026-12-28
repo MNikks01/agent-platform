@@ -14,4 +14,5 @@ export * from './agents/incident-response.ts';
 export * from './agents/security-analyst.ts';
 export * from './agents/devops.ts';
 export * from './evaluations.ts';
+export * from './feedback.ts';
 export * from './agent-settings.ts';

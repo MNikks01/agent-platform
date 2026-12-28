@@ -17,6 +17,7 @@ erDiagram
   user ||--o{ audit_log : acts
   workspace ||--o{ audit_seal : seals
   audit_seal ||--o{ audit_log : covers
+  agent_execution ||--o{ feedback : "rated by"
   workspace ||--o{ agent_execution : runs
   user ||--o{ agent_execution : starts
   agent_execution ||--o{ agent_execution : "asks for"
@@ -70,6 +71,18 @@ erDiagram
     jsonb metadata
     text request_id
     int seal FK
+  }
+  feedback {
+    uuid execution_id PK
+    uuid user_id PK
+    uuid workspace_id FK
+    text agent_id
+    text agent_version
+    bool helpful
+    int accuracy
+    int evidence
+    enum problems "list"
+    text comment
   }
   audit_seal {
     uuid workspace_id PK
@@ -199,13 +212,13 @@ A test inspects the database catalogue and fails if any table with a `workspace_
 
 ## Retention
 
-| Data                                                     | Kept                                                                                           |
-| -------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| Audit log and its seals                                  | Indefinitely, until a customer requirement says otherwise                                      |
-| Expired sessions and one-time tokens                     | Removed within the hour                                                                        |
-| Expired invitations                                      | Kept, as the record of who was invited                                                         |
-| Mail                                                     | Deleted once sent. Undeliverable mail loses its text at once and its row after 30 days         |
-| Runs with their events, tool output, approvals and costs | Until the workspace's time is over, counted from the end of the run. Without one, indefinitely |
+| Data                                                               | Kept                                                                                           |
+| ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| Audit log and its seals                                            | Indefinitely, until a customer requirement says otherwise                                      |
+| Expired sessions and one-time tokens                               | Removed within the hour                                                                        |
+| Expired invitations                                                | Kept, as the record of who was invited                                                         |
+| Mail                                                               | Deleted once sent. Undeliverable mail loses its text at once and its row after 30 days         |
+| Runs with their events, tool output, approvals, costs and feedback | Until the workspace's time is over, counted from the end of the run. Without one, indefinitely |
 
 ## Migrations
 

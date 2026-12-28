@@ -27,6 +27,7 @@ import { evaluationRoutes } from './modules/evaluations.ts';
 import { agentSettingsRoutes } from './modules/agent-settings.ts';
 import { executionRoutes } from './modules/executions.ts';
 import { registerHealthRoutes } from './modules/health.ts';
+import { feedbackRoutes } from './modules/feedback.ts';
 import { integrationRoutes } from './modules/integrations.ts';
 import { invitationRoutes } from './modules/invitations.ts';
 import { memberRoutes } from './modules/members.ts';
@@ -109,6 +110,7 @@ export async function buildApp({
         await v1.register(executionRoutes(runtime));
         await v1.register(approvalRoutes(runtime));
         await v1.register(performanceRoutes(db, agents, createRoster(redis)));
+        await v1.register(feedbackRoutes(db, agents));
         await v1.register(exportRoutes(db, config));
         await v1.register(streamRoutes(db, redis, agents));
       },

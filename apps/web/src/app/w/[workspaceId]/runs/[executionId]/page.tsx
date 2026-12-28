@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useMemo, useState, type ReactNode } from 'react';
 import { ApprovalCard } from '../../../../../components/approval-card.tsx';
+import { ReportFeedback } from '../../../../../components/feedback.tsx';
 import { Output } from '../../../../../agents/index.tsx';
 import {
   Button,
@@ -75,6 +76,9 @@ export default function Run() {
           </h2>
           <Output agentId={data.agentId} value={data.output} />
         </section>
+      )}
+      {data.status === 'COMPLETED' && (
+        <ReportFeedback workspaceId={workspaceId} executionId={executionId} />
       )}
       <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <section aria-labelledby="timeline">

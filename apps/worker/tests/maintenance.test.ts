@@ -151,6 +151,11 @@ it('erases old runs with all they recorded, only where a workspace wants that', 
     await purge();
     expect((await left()).toSorted()).toEqual(ids.toSorted());
 
+    await admin.query(
+      `insert into feedback (workspace_id, execution_id, user_id, agent_id, agent_version, helpful, problems, comment)
+       select workspace_id, id, initiated_by, agent_id, agent_version, true, '{}', '' from agent_execution where id = any ($1)`,
+      [[old, fresh]],
+    );
     await admin.query('update workspace set run_retention_days = 40');
     await purge();
     expect((await left()).toSorted()).toEqual(
@@ -160,7 +165,13 @@ it('erases old runs with all they recorded, only where a workspace wants that', 
       { workspaceId: r.owner.workspaceId, runs: 2 },
       'expired runs erased',
     );
-    for (const table of ['execution_event', 'tool_execution', 'usage_record', 'approval']) {
+    for (const table of [
+      'feedback',
+      'execution_event',
+      'tool_execution',
+      'usage_record',
+      'approval',
+    ]) {
       const { rowCount } = await admin.query(
         `select 1 from ${table} where execution_id = any ($1)`,
         [[old, child]],

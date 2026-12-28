@@ -711,6 +711,24 @@ test('the overview, usage, agent and audit screens show what really happened', a
   await newWorkspace(page);
   await startRun(page, 'ok');
   await expect(page.getByText('Finished').first()).toBeVisible();
+  await page.getByRole('radio', { name: 'Not helpful' }).check();
+  await page.getByLabel('Accuracy').selectOption('2');
+  await page.getByLabel('Something is missing').check();
+  await page.getByLabel('Comment').fill('The second note is not there.');
+  await page.getByRole('button', { name: 'Send feedback' }).click();
+  await expect(page.getByText('Feedback saved.')).toBeVisible();
+  await inspect(page, 'report-feedback');
+  await page.reload();
+  await expect(page.getByRole('radio', { name: 'Not helpful' })).toBeChecked();
+  await expect(page.getByLabel('Accuracy')).toHaveValue('2');
+  await page.getByRole('link', { name: 'Feedback', exact: true }).click();
+  await expect(
+    page.getByRole('row', {
+      name: /^Diagnostic 1 1 1 0 of 1 2 of 5 Not rated Something is missing/,
+    }),
+  ).toBeVisible();
+  await expect(page.getByText('The second note is not there.')).toBeVisible();
+  await inspect(page, 'feedback');
   await startRun(page, 'loop');
   await expect(page.getByText('Reached the limit of 12 steps').first()).toBeVisible();
   await startRun(page, 'approval');
@@ -807,6 +825,7 @@ test('every section can be reached with the keyboard alone', async ({ page }) =>
     'Approvals',
     'Usage',
     'Performance',
+    'Feedback',
     'Test results',
     'Audit log',
     'Members',
