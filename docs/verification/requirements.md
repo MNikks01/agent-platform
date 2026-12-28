@@ -68,14 +68,14 @@ specification are not connected, for the reasons in [use cases](use-cases.md).
 
 No gate has passed as a whole. The platform is not ready for production.
 
-| Gate                         | What is missing                                                                                   |
-| ---------------------------- | ------------------------------------------------------------------------------------------------- |
-| 1 Functional correctness     | The scenarios that are not `TESTED_PASS`                                                          |
-| 2 Authorization and security | The audit log                                                                                     |
-| 3 Reliability                | Nothing known on one machine. Not tried on a real server                                          |
-| 4 Agent quality              | Incident Response and Software Engineering with a real model, and all five with the default model |
-| 6 Performance                | Measured on one Mac: [load tests](../load-tests.md). Not on a real server                         |
-| 7 Observability              | Step 7f                                                                                           |
-| 8 User experience            | A screen reader, and people other than the authors                                                |
-| 9 Operational readiness      | Step 6b and 6c, and a runbook for each agent                                                      |
-| 10 Documentation             | Step 7h                                                                                           |
+| Gate                         | What is missing                                                                                                        |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| 1 Functional correctness     | The scenarios that are not `TESTED_PASS`                                                                               |
+| 2 Authorization and security | The audit log                                                                                                          |
+| 3 Reliability                | Nothing known on one machine. Not tried on a real server                                                               |
+| 4 Agent quality              | A good real model for all five. With a free one, Incident Response passed 4 of 6 cases and Software Engineering 3 of 4 |
+| 6 Performance                | Measured on one Mac: [load tests](../load-tests.md). Not on a real server                                              |
+| 7 Observability              | Step 7f                                                                                                                |
+| 8 User experience            | A screen reader, and people other than the authors                                                                     |
+| 9 Operational readiness      | Step 6b and 6c, and a runbook for each agent                                                                           |
+| 10 Documentation             | Step 7h                                                                                                                |
