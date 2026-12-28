@@ -92,6 +92,13 @@
       "when": 1798423599188,
       "tag": "0012_fair_recovery",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1798426157394,
+      "tag": "0013_audit_seal",
+      "breakpoints": true
     }
   ]
 }

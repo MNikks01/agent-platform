@@ -1,7 +1,7 @@
-import { queueEmail, schema } from '@platform/database';
-import { eq, sql } from 'drizzle-orm';
+import { queueEmail, schema, withContext, writeAudit } from '@platform/database';
+import { desc, eq, isNull, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
-import { purgeExpired, sendDueEmails } from '../src/maintenance.ts';
+import { purgeExpired, sealAuditLogs, sendDueEmails } from '../src/maintenance.ts';
 import { startRuntime, type Runtime } from './harness.ts';
 
 const { emailOutbox, session, verification } = schema;
@@ -69,4 +69,32 @@ it('removes expired sessions, tokens and old failed mail, and nothing else', asy
   expect((await r.db.select().from(verification)).map((v) => v.identifier)).toEqual(['new']);
   expect(await row('ancient@example.com')).toBeUndefined();
   expect(await row('later@example.com')).toBeDefined();
+});
+
+it('seals new audit entries and logs the fingerprint, which nobody can change there', async () => {
+  const { workspaceId, userId } = r.owner;
+  await withContext(r.db, { workspaceId, userId }, (tx) =>
+    writeAudit(tx, {
+      workspaceId,
+      actorUserId: userId,
+      action: 'workspace.updated',
+      target: ['workspace', workspaceId],
+      requestId: 'test',
+    }),
+  );
+  const log = { info: vi.fn() };
+  await vi.waitFor(async () => {
+    await sealAuditLogs(r.db, log);
+    const [open] = await withContext(r.db, { workspaceId, userId }, (tx) =>
+      tx.select().from(schema.auditLog).where(isNull(schema.auditLog.seal)).limit(1),
+    );
+    expect(open).toBeUndefined();
+  });
+  const [seal] = await withContext(r.db, { workspaceId, userId }, (tx) =>
+    tx.select().from(schema.auditSeal).orderBy(desc(schema.auditSeal.number)).limit(1),
+  );
+  expect(seal!.entries).toBeGreaterThan(0);
+  log.info.mockClear();
+  await sealAuditLogs(r.db, log);
+  expect(log.info).not.toHaveBeenCalled();
 });

@@ -12,7 +12,7 @@ import { Worker } from 'bullmq';
 import { Redis } from 'ioredis';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Mailer } from './mailer.ts';
-import { purgeExpired, sendDueEmails } from './maintenance.ts';
+import { purgeExpired, sealAuditLogs, sendDueEmails } from './maintenance.ts';
 
 export interface WorkerOptions {
   db: Database;
@@ -32,7 +32,7 @@ export interface WorkerOptions {
 
 /**
  * Runs queued executions of the chosen agents. Every worker also recovers lost runs of all agents,
- * sends mail and removes expired rows.
+ * sends mail, seals audit logs and removes expired rows.
  */
 export function startWorker(options: WorkerOptions) {
   const { db, agents, runs, model, mailer, log, leaseMs, release } = options;
@@ -85,6 +85,7 @@ export function startWorker(options: WorkerOptions) {
   const loops = [
     every('recover', heartbeatMs * 2.5, () => recoverExecutions(runtime, leaseMs)),
     every('mail', 2_000, () => sendDueEmails(db, mailer, log, shutdown.signal)),
+    every('seal', 10_000, () => sealAuditLogs(db, log)),
     every('purge', 60 * 60_000, () => purgeExpired(db)),
   ];
 

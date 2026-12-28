@@ -1,6 +1,7 @@
 'use client';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import Link from 'next/link';
+import { AuditCheckForm } from '../../../../components/audit-check.tsx';
 import { Button, Failure, Loading, Table } from '../../../../components/ui.tsx';
 import { api, type AuditEntry, type Page } from '../../../../lib/api.ts';
 import { describeAudit } from '../../../../lib/describe.ts';
@@ -29,9 +30,12 @@ export default function Audit() {
       {!canRead ? (
         <p className="text-soft">Only owners, admins and security analysts can read it.</p>
       ) : (
-        <p className="mb-6 max-w-prose text-soft">
-          Who did what in this workspace. Entries cannot be changed or deleted here.
-        </p>
+        <>
+          <p className="mb-10 max-w-prose text-soft">
+            Who did what in this workspace. Entries cannot be changed or deleted here.
+          </p>
+          <AuditCheckForm />
+        </>
       )}
       <Failure error={log.error} />
       {canRead && log.isPending && <Loading />}

@@ -12,8 +12,8 @@ which classes or folders exist. Requirement by requirement, [general requirement
 **In short:** the foundation was sound and stays as it is. One modular monolith, one path to every effect, and
 tenant isolation in the database were in place and tested. Missing were the four modes, a record of refused
 tool calls, traces of tool calls, and any way for agents to work together. Those are built. **The platform is
-not ready for production:** two agents have never run with a real model, the audit log can be changed by the
-owner of the database, and nothing has run on a real server.
+not ready for production:** no agent has been evaluated with a good real model in its present version, and
+nothing has run on a real server.
 
 ## What was expected and what was found
 
@@ -157,7 +157,7 @@ targets are met now. Measure again on a quiet machine, and on the real server.
 | -------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
 | Refused tool calls left no trace                                                                         | Fixed                                                                                                                |
 | Approval requests of hidden runs were listed. No agent was affected yet                                  | Fixed                                                                                                                |
-| The owner of the database can change the audit log                                                       | Open, step 6c                                                                                                        |
+| The owner of the database can change the audit log                                                       | Changes now break a seal. Write-once storage is open, step 6c                                                        |
 | The encryption key is an environment variable                                                            | Open, step 6c                                                                                                        |
 | The newest Caddy image has known holes                                                                   | Open, waits for a new image                                                                                          |
 | With a real model, DevOps once repeated a command planted in a log. It cannot run it, but a person might | Fixed; the whole set was not repeated. Incident Response and Software Engineering were never tried with a real model |
@@ -175,8 +175,8 @@ The [threat model](../threat-model.md) lists the accepted ones.
 - Checks on GitHub: the billing of the account.
 - Numbers from a real server: a server.
 
-**Not built:** feedback on reports and a dashboard of durations, tool failures and approvals (7f), export and
-retention (7g), a runbook and a report for each agent (7h), an audit log that nobody can change (6c), traces and
+**Not built:** feedback on reports (7f), a retention time for runs (7g), a runbook and a report for each agent (7h),
+audit entries in write-once storage (6c), traces and
 deployment history for Incident Response, cloud costs.
 
 **Technical debt:** `incident.ts` has almost 1,000 lines and `runner.ts` over 700; both hold one subject, but the

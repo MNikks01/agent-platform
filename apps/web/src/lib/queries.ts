@@ -7,6 +7,7 @@ import {
   type Approval,
   type Integration,
   type Page,
+  type PerformanceSummary,
   type UsageSummary,
   type Workspace,
 } from './api.ts';
@@ -69,6 +70,18 @@ export function useUsage(days: number) {
   return useQuery({
     queryKey: ['usage', id, days],
     queryFn: () => api<{ data: UsageSummary }>('GET', `/workspaces/${id}/usage?days=${days}`),
+    select: ({ data }) => data,
+    staleTime: 0,
+    refetchInterval: 30_000,
+  });
+}
+
+export function usePerformance(days: number) {
+  const id = useWorkspaceId();
+  return useQuery({
+    queryKey: ['performance', id, days],
+    queryFn: () =>
+      api<{ data: PerformanceSummary }>('GET', `/workspaces/${id}/performance?days=${days}`),
     select: ({ data }) => data,
     staleTime: 0,
     refetchInterval: 30_000,

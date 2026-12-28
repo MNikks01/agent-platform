@@ -1,6 +1,11 @@
 import { createAgents, evaluationResults } from '@platform/agents';
 import { diagnosticAgent } from '@platform/agents/diagnostic';
-import type { AgentEvaluations, AgentSettings, ExecutionEvent } from '@platform/contracts';
+import type {
+  AgentEvaluations,
+  AgentSettings,
+  ExecutionEvent,
+  PerformanceSummary,
+} from '@platform/contracts';
 import { createDatabase, schema, withContext } from '@platform/database';
 import { createLogger } from '@platform/observability';
 import { randomUUID } from 'node:crypto';
@@ -294,6 +299,131 @@ describe('approvals', () => {
     expect((await waitFor(id, 'COMPLETED')).output).toEqual({ notes: ['careful', 'careful'] });
     expect((await owner.call('POST', decision, { decision: 'reject' })).statusCode).toBe(409);
   });
+});
+
+it('sums up how runs, tools and approvals went, without agents the reader may not see', async () => {
+  const user = await t.createUser('measured');
+  const id = await t.createWorkspace(user);
+  const own = `/workspaces/${id}`;
+  const summary = async (reader = user) => {
+    const response = await reader.call('GET', `${own}/performance?days=1`);
+    expect(response.statusCode, response.body).toBe(200);
+    return response.json<{ data: PerformanceSummary }>().data;
+  };
+  expect(await summary()).toMatchObject({
+    agents: [],
+    failures: [],
+    tools: [],
+    approvals: { approved: 0, medianDecisionMs: null },
+  });
+  const run = async (input: object, agentId = 'diagnostic') => {
+    const response = await user.call('POST', `${own}/executions`, { agentId, input });
+    expect(response.statusCode, response.body).toBe(201);
+    return response.json<{ data: Run }>().data.id;
+  };
+  const until = (run: string, statuses: string[]) =>
+    vi.waitFor(async () => {
+      const response = await user.call('GET', `${own}/executions/${run}`);
+      expect(statuses).toContain(response.json<{ data: Run }>().data.status);
+    }, 15_000);
+  await until(await run({ scenario: 'ok', delayMs: 200 }), ['COMPLETED']);
+  await until(await run({ scenario: 'loop' }), ['FAILED']);
+  const latest = await run({ scenario: 'loop' });
+  await until(latest, ['FAILED']);
+  // Without connections it fails at once.
+  await until(await run({}, 'security-analyst'), ['FAILED']);
+  const asking = await run({ scenario: 'approval' });
+  await until(asking, ['WAITING_FOR_APPROVAL']);
+  const pending = await user.call('GET', `${own}/approvals?status=PENDING`);
+  const [request] = pending.json<{ data: { id: string }[] }>().data;
+  await user.call('POST', `${own}/approvals/${request!.id}/decision`, { decision: 'reject' });
+  await until(asking, ['COMPLETED', 'FAILED']);
+
+  const all = await summary();
+  const diagnostic = all.agents.find(({ agentId }) => agentId === 'diagnostic')!;
+  expect(diagnostic.cancelled).toBe(0);
+  expect(diagnostic.completed + diagnostic.failed).toBe(4);
+  expect(diagnostic.medianMs).toBeGreaterThan(0);
+  expect(diagnostic.averageMs).toBeGreaterThan(0);
+  expect(diagnostic.p95Ms).toBeGreaterThanOrEqual(diagnostic.medianMs!);
+  expect(diagnostic.p99Ms).toBeGreaterThanOrEqual(diagnostic.p95Ms!);
+  expect(diagnostic.medianQueueMs).toBeGreaterThanOrEqual(0);
+  const loop = all.failures.find(({ code }) => code === 'STEP_LIMIT');
+  expect(loop).toMatchObject({ agentId: 'diagnostic', runs: 2, executionId: latest });
+  expect(all.failures.some(({ agentId }) => agentId === 'security-analyst')).toBe(true);
+  expect(all.tools.length).toBeGreaterThan(0);
+  expect(all.approvals).toMatchObject({ approved: 0, rejected: 1, pending: 0 });
+  expect(all.approvals.medianDecisionMs).toBeGreaterThan(0);
+  expect(all.hidden).toBe(false);
+
+  const seen = await summary(await t.addMember(user, id, 'VIEWER'));
+  expect(JSON.stringify(seen)).not.toContain('security-analyst');
+  expect(seen.hidden).toBe(true);
+});
+
+it('exports everything a workspace holds, whole and without secrets', async () => {
+  const user = await t.createUser('leaving');
+  const id = await t.createWorkspace(user, 'Leaving');
+  const other = await t.createWorkspace(user, 'Staying');
+  await user.call('PUT', `/workspaces/${id}/integrations/loki`, {
+    url: 'https://logs.example.com',
+    credential: { type: 'bearer', token: 'a-token-nobody-may-see' },
+  });
+  const invited: [string, string][] = [
+    [id, 'x@example.com'],
+    [other, 'elsewhere@example.com'],
+  ];
+  for (const [workspace, email] of invited) {
+    await user.call('POST', `/workspaces/${workspace}/invitations`, { email, role: 'VIEWER' });
+  }
+  const started = await user.call('POST', `/workspaces/${id}/executions`, {
+    agentId: 'diagnostic',
+    input: { scenario: 'ok' },
+  });
+  const run = started.json<{ data: Run }>().data.id;
+  await vi.waitFor(async () => {
+    const response = await user.call('GET', `/workspaces/${id}/executions/${run}`);
+    expect(response.json<{ data: Run }>().data.status).toBe('COMPLETED');
+  }, 15_000);
+  // More than two batches, written at the same moment.
+  await withContext(database.db, { userId: user.id, workspaceId: id }, (tx) =>
+    tx.insert(schema.auditLog).values(
+      Array.from({ length: 250 }, (_, i) => ({
+        workspaceId: id,
+        actorUserId: user.id,
+        action: 'test',
+        targetType: 'test',
+        targetId: String(i),
+        requestId: 'test',
+      })),
+    ),
+  );
+
+  const response = await user.call('GET', `/workspaces/${id}/export`);
+  expect(response.statusCode).toBe(200);
+  expect(response.headers['content-disposition']).toMatch(/^attachment; filename="workspace-/);
+  const lines = response.body
+    .trimEnd()
+    .split('\n')
+    .map((line) => JSON.parse(line) as { type: string; data: Record<string, unknown> });
+  const of = (type: string) => lines.filter((line) => line.type === type).map(({ data }) => data);
+  expect(of('workspace')).toMatchObject([{ id, name: 'Leaving' }]);
+  expect(of('member')).toMatchObject([{ email: user.email, role: 'OWNER' }]);
+  expect(of('integration')).toMatchObject([{ kind: 'loki', url: 'https://logs.example.com' }]);
+  expect(of('run')).toMatchObject([{ id: run, status: 'COMPLETED' }]);
+  const events = of('run_event').map(({ sequence }) => sequence);
+  expect(events.length).toBeGreaterThan(3);
+  expect(events).toEqual(events.map((_, i) => i + 1));
+  const tests = of('audit_entry').filter(({ action }) => action === 'test');
+  expect(tests).toHaveLength(250);
+  expect(new Set(tests.map(({ targetId }) => targetId)).size).toBe(250);
+  expect(of('audit_entry').some(({ action }) => action === 'workspace.exported')).toBe(true);
+  expect(lines.at(-1)!.type).toBe('end');
+  const { rows } = lines.at(-1)!.data as { rows: Record<string, number> };
+  for (const [type, total] of Object.entries(rows)) expect(of(type), type).toHaveLength(total);
+  for (const secret of ['a-token-nobody-may-see', 'sealedCredential', 'tokenHash', 'elsewhere@']) {
+    expect(response.body.includes(secret), secret).toBe(false);
+  }
 });
 
 it('keeps runs, events and approvals inside their workspace and roles', async () => {

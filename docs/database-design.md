@@ -15,6 +15,8 @@ erDiagram
   user ||--o{ workspace_invitation : sends
   workspace ||--o{ audit_log : records
   user ||--o{ audit_log : acts
+  workspace ||--o{ audit_seal : seals
+  audit_seal ||--o{ audit_log : covers
   workspace ||--o{ agent_execution : runs
   user ||--o{ agent_execution : starts
   agent_execution ||--o{ agent_execution : "asks for"
@@ -66,6 +68,14 @@ erDiagram
     text action
     jsonb metadata
     text request_id
+    int seal FK
+  }
+  audit_seal {
+    uuid workspace_id PK
+    int number PK
+    int entries
+    text hash
+    timestamptz sealed_at
   }
   agent_execution {
     uuid id PK
@@ -161,7 +171,9 @@ to, without a workspace context. That is how the workspace list and the access c
 
 Recovery is the third opening: stuck runs must be found in every workspace. The function
 `due_executions` runs with its owner's rights and returns three identifiers per run, nothing else. The
-worker then handles each run inside that run's own context. `delete_workspace` also runs with its owner's rights.
+worker then handles each run inside that run's own context. `delete_workspace` and `seal_audit_log` also run with
+their owner's rights. The second is the only way the application can write a seal; it returns the workspace,
+number and hash of each new one.
 
 `user`, `session`, `account`, `verification` and `two_factor` have no policies, because a person exists outside any
 workspace. Only the auth module and the member list read them.
@@ -184,7 +196,7 @@ A test inspects the database catalogue and fails if any table with a `workspace_
 
 | Data                                 | Kept                                                                                   |
 | ------------------------------------ | -------------------------------------------------------------------------------------- |
-| Audit log                            | Indefinitely, until a customer requirement says otherwise                              |
+| Audit log and its seals              | Indefinitely, until a customer requirement says otherwise                              |
 | Expired sessions and one-time tokens | Removed within the hour                                                                |
 | Expired invitations                  | Kept, as the record of who was invited                                                 |
 | Mail                                 | Deleted once sent. Undeliverable mail loses its text at once and its row after 30 days |

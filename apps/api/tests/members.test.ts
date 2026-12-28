@@ -21,6 +21,9 @@ describe('role enforcement', () => {
       ['member:read', 'GET', `${base}/members`],
       ['member:manage', 'GET', `${base}/invitations`],
       ['audit:read', 'GET', `${base}/audit-logs`],
+      ['audit:read', 'GET', `${base}/audit-logs/check`],
+      ['execution:read', 'GET', `${base}/performance`],
+      ['workspace:export', 'GET', `${base}/export`],
     ];
     for (const role of ROLES) {
       const user = role === 'OWNER' ? owner : await t.addMember(owner, id, role);
