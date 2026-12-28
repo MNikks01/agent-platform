@@ -25,6 +25,7 @@ import {
   summarise,
   type Reports,
 } from './recheck.ts';
+import { ask } from '../shared/ask.ts';
 import { notConfigured } from '../shared/not-configured.ts';
 import { answerOf, askDevops, clusterQuestion } from './consult.ts';
 import {
@@ -610,22 +611,19 @@ function admit(state: State, wanted: z.output<typeof request>): State {
   return { ...state, metricQueries, logQueries, asked: [...asked] };
 }
 
-async function ask<T extends z.ZodType>(
+async function askFor<T extends z.ZodType>(
   { state, generate }: StepContext<State>,
   task: string,
   schema: T,
   material: object,
 ): Promise<z.output<T>> {
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const answer = await generate({
-      model: state.input.model,
-      system: system(task),
-      messages: [{ role: 'user', content: JSON.stringify(material) }],
-      schema,
-    });
-    const parsed = schema.safeParse(answer.object);
-    if (parsed.success) return parsed.data;
-  }
+  const answer = await ask(generate, {
+    model: state.input.model,
+    system: system(task),
+    messages: [{ role: 'user', content: JSON.stringify(material) }],
+    schema,
+  });
+  if (answer !== undefined) return answer;
   throw new RunError('MODEL_OUTPUT_INVALID', 'The model did not answer in the form asked for');
 }
 
@@ -667,7 +665,7 @@ export function createIncidentAgent(adapters: Partial<IncidentAdapters> = {}) {
 
   return defineAgent({
     id: 'incident-response',
-    version: '8',
+    version: '9',
     name: 'Incident Response',
     description:
       'Investigates an incident from your metrics and logs: what changed, when, and the likely cause. It only reads, and recommends what to do.',
@@ -805,7 +803,7 @@ export function createIncidentAgent(adapters: Partial<IncidentAdapters> = {}) {
 
       async plan(context) {
         const { state } = context;
-        const wanted = await ask(
+        const wanted = await askFor(
           context,
           `Choose what to look at first: up to ${MAX_METRICS} metrics and ${MAX_LOGS} log queries. \
 Cover the symptom itself (errors, latency, traffic) and the usual causes (load, saturation of CPU, \
@@ -894,7 +892,7 @@ memory, connections and queues, failing dependencies). ${QUERY_HELP}`,
 
       async dig(context) {
         const { state } = context;
-        const wanted = await ask(
+        const wanted = await askFor(
           context,
           `Decide what else to look at, given the evidence so far: up to ${MAX_METRICS} metrics and \
 ${MAX_LOGS} log queries that would tell possible causes apart, or that split a change by label to \
@@ -975,7 +973,7 @@ ${QUERY_HELP}`,
             return [];
           },
         );
-        const answer = await ask(
+        const answer = await askFor(
           context,
           `Explain the incident from the evidence, and refer to evidence by id.
 - "summary": two to four sentences: what happened, and the likely cause if there is one.
