@@ -8,6 +8,7 @@ import type {
   SecurityReport,
 } from '@platform/contracts';
 import { expect } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
 import { codeFor } from '../../api/tests/totp.ts';
 import {
   showInstead,
@@ -735,6 +736,12 @@ test('the overview, usage, agent and audit screens show what really happened', a
   await expect(page.getByText('No model was asked in this period.')).toBeVisible();
   await inspect(page, 'usage');
 
+  await page.getByRole('link', { name: 'Performance' }).click();
+  await expect(page.getByRole('row', { name: /^Diagnostic 1 1 0 / })).toBeVisible();
+  await expect(page.getByRole('row', { name: /^STEP_LIMIT Diagnostic 1 / })).toBeVisible();
+  await expect(page.getByRole('row', { name: /^diagnostic\./ }).first()).toBeVisible();
+  await inspect(page, 'performance');
+
   await page.getByRole('link', { name: 'Test results' }).click();
   await expect(page.getByRole('heading', { name: 'Deep Research' })).toBeVisible();
   await expect(page.getByRole('row', { name: /^sources contradict each other/i })).toBeVisible();
@@ -743,7 +750,32 @@ test('the overview, usage, agent and audit screens show what really happened', a
   await page.getByRole('link', { name: 'Audit log' }).click();
   await expect(page.getByRole('row', { name: /Uma Started a run/ })).toHaveCount(3);
   await expect(page.getByRole('row', { name: /Uma Created the workspace/ })).toBeVisible();
+  const check = page.getByRole('button', { name: 'Check the log' });
+  const printed = page.getByText(/^\d+-[0-9a-f]{64}$/);
+  await expect(async () => {
+    await check.click();
+    await expect(printed).toBeVisible({ timeout: 1_000 });
+  }).toPass();
+  await expect(page.getByText(/^All seals fit/)).toBeVisible();
+  const noted = page.getByLabel('Fingerprint you noted earlier (optional)');
+  await noted.fill((await printed.textContent())!);
+  await check.click();
+  await expect(page.getByText('The fingerprint you noted still fits.')).toBeVisible();
+  await noted.fill(`1-${'0'.repeat(64)}`);
+  await check.click();
+  await expect(page.getByText(/^The fingerprint you noted does not belong/)).toBeVisible();
   await inspect(page, 'audit');
+
+  await page.getByRole('link', { name: 'Settings' }).click();
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Download everything' }).click(),
+  ]);
+  expect(download.suggestedFilename()).toMatch(/^workspace-.+\.jsonl$/);
+  const lines = (await readFile(await download.path(), 'utf8')).trimEnd().split('\n');
+  expect(lines[0]).toContain('"type":"workspace"');
+  expect(lines.at(-1)).toContain('"type":"end"');
+  await inspect(page, 'settings with export');
 
   await page.getByRole('link', { name: 'Agents', exact: true }).click();
   await inspect(page, 'agents');
@@ -769,6 +801,7 @@ test('every section can be reached with the keyboard alone', async ({ page }) =>
     'Runs',
     'Approvals',
     'Usage',
+    'Performance',
     'Test results',
     'Audit log',
     'Members',

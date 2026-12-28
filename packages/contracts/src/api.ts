@@ -82,6 +82,23 @@ export const invitation = z.object({
   createdAt: z.iso.datetime(),
 });
 
+/** The number and hash of a seal, as people write it down: `12-9f86d0…`. */
+const fingerprint = z.string().regex(/^[1-9]\d{0,9}-[0-9a-f]{64}$/, 'Not a fingerprint');
+export const auditCheckQuery = z.object({ fingerprint: fingerprint.optional() });
+export const auditCheck = z.object({
+  /** Newest seal. Null before the first one. */
+  fingerprint: z.string().nullable(),
+  sealedAt: z.iso.datetime().nullable(),
+  sealed: z.number(),
+  /** Too new to be sealed. */
+  unsealed: z.number(),
+  /** The first seal that no longer fits, with the time it was made. Something in it or before it changed. */
+  broken: z.object({ number: z.number(), sealedAt: z.iso.datetime() }).nullable(),
+  /** Whether the seal of the given fingerprint is still the same. Null if none was given. */
+  matches: z.boolean().nullable(),
+});
+export type AuditCheck = z.output<typeof auditCheck>;
+
 export const auditEntry = z.object({
   id: z.uuid(),
   actorUserId: z.uuid(),

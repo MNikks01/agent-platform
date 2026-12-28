@@ -1,7 +1,7 @@
 # General requirements
 
 What the [specification](../agent-specification.md) asks of all agents and of the platform, and where it
-stands on 27 December 2026. The scenarios of each agent are in [use cases](use-cases.md). The statuses mean
+stands on 28 December 2026. The scenarios of each agent are in [use cases](use-cases.md). The statuses mean
 the same here. A row with several parts has the status of its weakest part.
 
 ## Governance (section 1)
@@ -36,7 +36,7 @@ specification are not connected, for the reasons in [use cases](use-cases.md).
 | 8.4 Limits enforced by the runtime                    | `TESTED_PASS`            | Steps, calls, parallel calls, time, tokens, sizes, dollars for a run and for a month: `runtime.test.ts`                                                                                                                                        |
 | 8.5 Cancelling                                        | `TESTED_PASS`            | `runtime.test.ts` and in the browser. A call that cannot be stopped is recorded with its result                                                                                                                                                |
 | 8.6 Idempotency                                       | `TESTED_PASS`            | Starting, approving and tool calls, with competing workers: `executions.test.ts`, `runtime.test.ts`                                                                                                                                            |
-| 8.7 Audit                                             | `NOT_IMPLEMENTED`        | Append-only for the application, tested. The owner of the database can still change it. Step 6c                                                                                                                                                |
+| 8.7 Audit                                             | `TESTED_PASS`            | Append-only for the application: `tenancy.test.ts`. Changes made in the database itself break a seal: `audit.test.ts`. Someone who computes all seals again is found only with a fingerprint kept elsewhere                                    |
 
 ## Verification (section 9)
 
@@ -52,17 +52,17 @@ specification are not connected, for the reasons in [use cases](use-cases.md).
 
 ## Across the platform (section 10)
 
-| Requirement                                         | Status            | Where, or what is missing                                                                                                                                                                    |
-| --------------------------------------------------- | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 10.1 Settings for each agent, versioned and audited | `NOT_IMPLEMENTED` | On or off, mode, model, time, tokens and dollars can be set, versioned and audited, with tests. Choosing tools and writing own instructions are missing on purpose: see [scope](../scope.md) |
-| 10.2 Versions recorded with each run                | `TESTED_PASS`     | Agent, settings, model, and the release, which fixes prompts, tools and workflows: `runtime.test.ts`. Outside a deployment the release only says `development`                               |
-| 10.3 Costs                                          | `NOT_IMPLEMENTED` | By agent, model, run and day, with limits for a month and a run, and a mail at 80%. Cost per successful task and of failed runs are missing. Step 7f                                         |
-| 10.4 Data                                           | `NOT_IMPLEMENTED` | Isolation, deletion, redaction and encrypted backups are tested. Export and a retention time for runs are missing. Step 7g                                                                   |
-| 10.5 Feedback from people                           | `NOT_IMPLEMENTED` | Step 7f                                                                                                                                                                                      |
-| 10.6 Dashboard                                      | `NOT_IMPLEMENTED` | Runs, failures, tokens and cost are shown. Duration, percentiles, tool failures and approvals are missing. Step 7f                                                                           |
-| 10.7 Recovery after a disaster                      | `TESTED_PASS`     | A lost database was restored in the rehearsal, which CI repeats: [deployment](../deployment.md). Up to a day of work can be lost. Not tried on a real server                                 |
-| 10.8 Accessibility                                  | `NOT_IMPLEMENTED` | Automatic checks on every screen and use by keyboard are tested. Nobody has tried it with a screen reader                                                                                    |
-| 10.9 A runbook for each agent                       | `NOT_IMPLEMENTED` | There is one for the platform. Step 7h                                                                                                                                                       |
+| Requirement                                         | Status            | Where, or what is missing                                                                                                                                                                                                                                 |
+| --------------------------------------------------- | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 10.1 Settings for each agent, versioned and audited | `NOT_IMPLEMENTED` | On or off, mode, model, time, tokens and dollars can be set, versioned and audited, with tests. Choosing tools and writing own instructions are missing on purpose: see [scope](../scope.md)                                                              |
+| 10.2 Versions recorded with each run                | `TESTED_PASS`     | Agent, settings, model, and the release, which fixes prompts, tools and workflows: `runtime.test.ts`. Outside a deployment the release only says `development`                                                                                            |
+| 10.3 Costs                                          | `NOT_IMPLEMENTED` | By agent, model, run and day, with limits for a month and a run, and a mail at 80%. Cost per successful task and of failed runs are missing. Step 7f                                                                                                      |
+| 10.4 Data                                           | `NOT_IMPLEMENTED` | Isolation, deletion, export, redaction and encrypted backups are tested. A retention time for runs is missing. Step 7g                                                                                                                                    |
+| 10.5 Feedback from people                           | `NOT_IMPLEMENTED` | Step 7f                                                                                                                                                                                                                                                   |
+| 10.6 Dashboard                                      | `NOT_IMPLEMENTED` | Runs, failures, cancellations, average, p50, p95 and p99, tools, approvals, tokens and cost, for each agent and period: `executions.test.ts`. Failures of model providers show only as reasons of failed runs. Trends of evaluations are missing. Step 7f |
+| 10.7 Recovery after a disaster                      | `TESTED_PASS`     | A lost database was restored in the rehearsal, which CI repeats: [deployment](../deployment.md). Up to a day of work can be lost. Not tried on a real server                                                                                              |
+| 10.8 Accessibility                                  | `NOT_IMPLEMENTED` | Automatic checks on every screen and use by keyboard are tested. Nobody has tried it with a screen reader                                                                                                                                                 |
+| 10.9 A runbook for each agent                       | `NOT_IMPLEMENTED` | There is one for the platform. Step 7h                                                                                                                                                                                                                    |
 
 ## Acceptance gates (section 11)
 
@@ -71,7 +71,7 @@ No gate has passed as a whole. The platform is not ready for production.
 | Gate                         | What is missing                                                                                                        |
 | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | 1 Functional correctness     | The scenarios that are not `TESTED_PASS`                                                                               |
-| 2 Authorization and security | The audit log                                                                                                          |
+| 2 Authorization and security | Orders in hostile content, tried with a good real model (8.3)                                                          |
 | 3 Reliability                | Nothing known on one machine. Not tried on a real server                                                               |
 | 4 Agent quality              | A good real model for all five. With a free one, Incident Response passed 4 of 6 cases and Software Engineering 3 of 4 |
 | 6 Performance                | Measured on one Mac: [load tests](../load-tests.md). Not on a real server                                              |

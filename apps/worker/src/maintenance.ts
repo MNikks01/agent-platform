@@ -50,6 +50,23 @@ export async function sendDueEmails(
   }
 }
 
+/** Entries of one workspace in one seal. The rest follows in the next round. */
+const MAX_SEALED = 5_000;
+
+/**
+ * Seals new entries of the audit logs. The log lines are part of the protection: whoever changes the
+ * database and computes every hash again does not change what was logged elsewhere.
+ */
+export async function sealAuditLogs(db: Database, log: Pick<Logger, 'info'>): Promise<void> {
+  const { rows } = await db.execute<{ workspace: string; seal_number: number; seal_hash: string }>(
+    sql`select * from seal_audit_log(${MAX_SEALED})`,
+  );
+  for (const { workspace, seal_number, seal_hash } of rows) {
+    const fingerprint = `${seal_number}-${seal_hash}`;
+    log.info({ workspaceId: workspace, fingerprint }, 'audit log sealed');
+  }
+}
+
 /** Removes sessions and one-time tokens that no longer work, and old undeliverable mail. */
 export async function purgeExpired(db: Database): Promise<void> {
   const now = new Date();

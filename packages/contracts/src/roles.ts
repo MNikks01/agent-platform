@@ -5,6 +5,7 @@ export const PERMISSIONS = [
   'workspace:read',
   'workspace:update',
   'workspace:delete',
+  'workspace:export',
   'member:read',
   'member:manage',
   'audit:read',
@@ -17,9 +18,12 @@ export const PERMISSIONS = [
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
+/** Everything at once, or gone for good. */
+const OWNER_ONLY: readonly Permission[] = ['workspace:delete', 'workspace:export'];
+
 const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   OWNER: PERMISSIONS,
-  ADMIN: PERMISSIONS.filter((permission) => permission !== 'workspace:delete'),
+  ADMIN: PERMISSIONS.filter((permission) => !OWNER_ONLY.includes(permission)),
   ENGINEER: [
     'workspace:read',
     'member:read',

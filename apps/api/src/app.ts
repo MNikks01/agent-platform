@@ -21,6 +21,8 @@ import { accountRoutes } from './modules/account.ts';
 import { approvalRoutes } from './modules/approvals.ts';
 import { auditRoutes } from './modules/audit.ts';
 import { createAuth, registerAuthRoutes } from './modules/auth.ts';
+import { exportRoutes } from './modules/export.ts';
+import { performanceRoutes } from './modules/performance.ts';
 import { evaluationRoutes } from './modules/evaluations.ts';
 import { agentSettingsRoutes } from './modules/agent-settings.ts';
 import { executionRoutes } from './modules/executions.ts';
@@ -100,12 +102,14 @@ export async function buildApp({
         await v1.register(workspaceRoutes(db));
         await v1.register(memberRoutes(db));
         await v1.register(invitationRoutes(db, config));
-        await v1.register(auditRoutes(db));
+        await v1.register(auditRoutes(db, config));
         await v1.register(integrationRoutes(db, config));
         await v1.register(evaluationRoutes(agents));
         await v1.register(agentSettingsRoutes(db, agents));
         await v1.register(executionRoutes(runtime));
         await v1.register(approvalRoutes(runtime));
+        await v1.register(performanceRoutes(db, agents));
+        await v1.register(exportRoutes(db, config));
         await v1.register(streamRoutes(db, redis, agents));
       },
       { prefix: '/api/v1' },

@@ -15,6 +15,7 @@ import {
   bigint,
   boolean,
   doublePrecision,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -232,6 +233,28 @@ export const workspaceInvitation = pgTable(
   ],
 );
 
+/**
+ * Every few seconds a worker seals the new entries of a workspace. The hash covers them and the seal
+ * before, so a change to anything sealed no longer fits (docs/adr/0012). The application only reads this.
+ */
+export const auditSeal = pgTable(
+  'audit_seal',
+  {
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspace.id, { onDelete: 'cascade' }),
+    /** 1, 2, 3 and so on for each workspace. */
+    number: integer('number').notNull(),
+    entries: integer('entries').notNull(),
+    hash: text('hash').notNull(),
+    sealedAt: time('sealed_at').notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.workspaceId, t.number] }),
+    policy('audit_seal_select', 'select', inWorkspace(sql`workspace_id`)),
+  ],
+);
+
 export const auditLog = pgTable(
   'audit_log',
   {
@@ -246,8 +269,17 @@ export const auditLog = pgTable(
     metadata: jsonb('metadata').$type<Record<string, unknown>>().notNull().default({}),
     requestId: text('request_id').notNull(),
     createdAt: createdAt(),
+    /** The seal that covers it. Null for the first seconds. */
+    seal: integer('seal'),
   },
   (t) => [
+    foreignKey({
+      columns: [t.workspaceId, t.seal],
+      foreignColumns: [auditSeal.workspaceId, auditSeal.number],
+    }),
+    index('audit_log_unsealed_idx')
+      .on(t.workspaceId, t.id)
+      .where(sql`seal is null`),
     index('audit_log_workspace_id_idx').on(t.workspaceId, t.id),
     policy('audit_select', 'select', inWorkspace(sql`workspace_id`)),
     policy('audit_insert', 'insert', inWorkspace(sql`workspace_id`)),

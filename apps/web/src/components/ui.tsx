@@ -139,6 +139,17 @@ export const Table = ({
   </div>
 );
 
+/** The first cell names the row. */
+export const Row = ({ cells }: { cells: ReactNode[] }) => (
+  <tr className="border-b border-line">
+    {cells.map((cell, index) => (
+      <td key={index} className={`py-3 pr-4 ${index ? 'whitespace-nowrap' : 'font-semibold'}`}>
+        {typeof cell === 'number' ? cell.toLocaleString() : cell}
+      </td>
+    ))}
+  </tr>
+);
+
 export const Fact = ({ name, children }: { name: string; children: ReactNode }) => (
   <div>
     <dt className="text-sm text-soft">{name}</dt>

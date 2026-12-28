@@ -4,6 +4,7 @@ export * from './app-error.ts';
 export * from './cluster-problem.ts';
 export * from './env.ts';
 export * from './executions.ts';
+export * from './performance.ts';
 export * from './policy.ts';
 export * from './roles.ts';
 export * from './agents/deep-research.ts';

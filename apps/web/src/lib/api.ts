@@ -2,6 +2,7 @@ import type {
   accountDetail,
   agentSummary,
   approval,
+  AuditCheck,
   auditEntry,
   execution,
   executionDetail,
@@ -9,6 +10,7 @@ import type {
   integrationCheck,
   invitation,
   member,
+  PerformanceSummary,
   usageSummary,
   workspace,
 } from '@platform/contracts';
@@ -17,6 +19,7 @@ import type { z } from 'zod';
 export type Account = z.infer<typeof accountDetail>;
 export type Agent = z.infer<typeof agentSummary>;
 export type Approval = z.infer<typeof approval>;
+export type { AuditCheck, PerformanceSummary };
 export type AuditEntry = z.infer<typeof auditEntry>;
 export type UsageSummary = z.infer<typeof usageSummary>;
 export type Execution = z.infer<typeof execution>;

@@ -33,6 +33,9 @@ describe('cross-tenant access over HTTP', () => {
       ['DELETE', `/workspaces/${workspaceId}/invitations/${randomUUID()}`],
       ['POST', `/workspaces/${workspaceId}/invitations/accept`, { token: 'guess' }],
       ['GET', `/workspaces/${workspaceId}/audit-logs`],
+      ['GET', `/workspaces/${workspaceId}/audit-logs/check`],
+      ['GET', `/workspaces/${workspaceId}/performance`],
+      ['GET', `/workspaces/${workspaceId}/export`],
       ['GET', `/workspaces/${workspaceId}/integrations`],
       [
         'PUT',
