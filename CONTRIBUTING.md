@@ -73,5 +73,5 @@ stage 1. When you add a folder at the top of the repository, everything runs for
 Run most of it locally with `pnpm check`. Agent quality is measured apart, because it calls paid models:
 `pnpm eval:research` and `pnpm eval:engineering`.
 
-GitHub does not enforce any of this on a private repository on the free plan: it shows a failed check but
+GitHub does not enforce any of this, because no branch protection is set up: it shows a failed check but
 still allows the merge. Do not merge while a check is red.
