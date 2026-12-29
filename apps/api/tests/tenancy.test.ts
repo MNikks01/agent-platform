@@ -46,6 +46,9 @@ describe('cross-tenant access over HTTP', () => {
       ],
       ['POST', `/workspaces/${workspaceId}/integrations/loki/check`],
       ['DELETE', `/workspaces/${workspaceId}/integrations/loki`],
+      ['GET', `/workspaces/${workspaceId}/alerts`],
+      ['POST', `/workspaces/${workspaceId}/alerts/key`],
+      ['DELETE', `/workspaces/${workspaceId}/alerts/key`],
     ] as const;
 
   it('answers a stranger exactly as if the workspace did not exist', async () => {

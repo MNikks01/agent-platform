@@ -1,4 +1,5 @@
 export * from './account.ts';
+export * from './alerts.ts';
 export * from './api.ts';
 export * from './app-error.ts';
 export * from './cluster-problem.ts';

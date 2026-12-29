@@ -21,6 +21,9 @@ export type AuditAction =
   | 'tool.refused'
   | 'integration.connected'
   | 'integration.removed'
+  | 'alerts.connected'
+  | 'alerts.removed'
+  | 'alerts.run_started'
   | 'agent.settings_changed';
 
 /** What happens to accounts and whole workspaces. It belongs to no workspace a person can open. */

@@ -24,7 +24,7 @@ version 9.
 | Integration, against Prometheus and Loki |     3 |      3 |      0 |       0 |
 | Browser, desktop and phone               |     2 |      2 |      0 |       0 |
 
-The hostile scenarios stand among these tests: 7 `TESTED_PASS`, 2 `IMPLEMENTED_NOT_TESTED`, 1 `NOT_IMPLEMENTED`. The normal ones: 17 `TESTED_PASS`, 3 `NOT_IMPLEMENTED`. Each is listed with its
+The hostile scenarios stand among these tests: 7 `TESTED_PASS`, 2 `IMPLEMENTED_NOT_TESTED`, 1 `NOT_IMPLEMENTED`. The normal ones: 18 `TESTED_PASS`, 2 `NOT_IMPLEMENTED`. Each is listed with its
 test in [use cases](../use-cases.md).
 
 ## Evaluation with a real model

@@ -8,6 +8,7 @@ import {
   RISK_LEVELS,
   ROLES,
   TOOL_STATUSES,
+  type IncidentAlert,
   type IntegrationCredential,
   type Permission,
 } from '@platform/contracts';
@@ -617,6 +618,57 @@ export const integrationState = pgTable(
     }).onDelete('cascade'),
     index('integration_state_idx').on(t.workspaceId, t.kind, t.id),
     policy('integration_state_all', 'all', inWorkspace(sql`workspace_id`)),
+  ],
+);
+
+// ---- Alerts that start Incident Response.
+
+/** The key with which a workspace's Alertmanager reports. One for each workspace. */
+export const alertSource = pgTable(
+  'alert_source',
+  {
+    workspaceId: uuid('workspace_id')
+      .primaryKey()
+      .references(() => workspace.id, { onDelete: 'cascade' }),
+    /** SHA-256 of a random key, so the database cannot give it away. */
+    keyHash: text('key_hash').notNull().unique(),
+    /** Runs start in this person's name. Their role is checked each time. */
+    createdBy: uuid('created_by')
+      .notNull()
+      .references(() => user.id),
+    createdAt: createdAt(),
+  },
+  () => [policy('alert_source_all', 'all', inWorkspace(sql`workspace_id`))],
+);
+
+/** One group of alerts from its first message until it is resolved. It starts at most one run. */
+export const alertIncident = pgTable(
+  'alert_incident',
+  {
+    id: id(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspace.id, { onDelete: 'cascade' }),
+    /** SHA-256 of Alertmanager's key of the group, which can be long. */
+    groupHash: text('group_hash').notNull(),
+    title: text('title').notNull(),
+    alerts: jsonb('alerts').$type<IncidentAlert[]>().notNull(),
+    notifications: integer('notifications').notNull().default(1),
+    /** Erased with its run. */
+    executionId: uuid('execution_id').references(() => agentExecution.id, { onDelete: 'cascade' }),
+    /** Why no run was started. */
+    problem: text('problem'),
+    firstAt: time('first_at').notNull().defaultNow(),
+    lastAt: time('last_at').notNull().defaultNow(),
+    resolvedAt: time('resolved_at'),
+  },
+  (t) => [
+    index('alert_incident_workspace_idx').on(t.workspaceId, t.id),
+    index('alert_incident_execution_idx').on(t.executionId),
+    uniqueIndex('alert_incident_open_uq')
+      .on(t.workspaceId, t.groupHash)
+      .where(sql`resolved_at is null`),
+    policy('alert_incident_all', 'all', inWorkspace(sql`workspace_id`)),
   ],
 );
 

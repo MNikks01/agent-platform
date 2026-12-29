@@ -47,7 +47,8 @@ Each step is usable and tested before the next.
 - [ ] 3.2c GitHub App: private repositories, and pull requests after approval
 - [x] 3.3a Incident Response from metrics and logs: encrypted connections, Prometheus and Loki adapters, workflow, report view, evaluation set. _Tested with scripted model replies and real Prometheus and Loki in containers._
 - [ ] 3.3b The same with a real model: `pnpm eval:incident` passes, then a real incident.
-- [ ] 3.3c Incidents that start from an alert, deployments from GitHub, traces
+- [ ] 3.3c Deployments from GitHub, traces
+- [x] 3.3d Incidents that start from an alert: a key for Alertmanager, one run for each incident however often it is reported, limits, settings page. _Tested with a real Alertmanager in a container. What the agent finds out was not judged again, because it gets the same input as from a person._
 - [x] 3.4a Security Analyst from sign-in logs in Loki and the workspace's audit log: event reader, detections, scoring, report view, evaluation set, restricted visibility. _Tested with scripted model replies, a real Loki and a real audit log._
 - [x] 3.4b The same with a real model: `pnpm eval:security` passes. _With a free model, one full run._
 - [ ] 3.4c CloudTrail and GitHub security alerts. Needs an AWS account to be validated.
