@@ -6,3 +6,4 @@ packages/database/migrations
 next-env.d.ts
 docs/brief.md
 docs/agent-specification.md
+docs/next-evolution.md

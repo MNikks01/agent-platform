@@ -83,12 +83,19 @@ services:
       OTEL_EXPORTER_OTLP_HEADERS: *otel-headers
       SMTP_URL: ${SMTP_URL:?}
       MAIL_FROM: ${MAIL_FROM:?}
-      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-5}
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-2}
+      WORKER_AGENTS: ${WORKER_AGENTS:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
       TAVILY_API_KEY: ${TAVILY_API_KEY:-}
       E2B_API_KEY: ${E2B_API_KEY:-}
+      AUDIT_SIGNING_KEY: ${AUDIT_SIGNING_KEY:-}
+      AUDIT_ARCHIVE_URL: ${AUDIT_ARCHIVE_URL:-}
+      AUDIT_ARCHIVE_REGION: ${AUDIT_ARCHIVE_REGION:-us-east-1}
+      AUDIT_ARCHIVE_ACCESS_KEY_ID: ${AUDIT_ARCHIVE_ACCESS_KEY_ID:-}
+      AUDIT_ARCHIVE_SECRET_ACCESS_KEY: ${AUDIT_ARCHIVE_SECRET_ACCESS_KEY:-}
+      AUDIT_ARCHIVE_DAYS: ${AUDIT_ARCHIVE_DAYS:-365}
     healthcheck:
       test:
         - CMD
@@ -110,6 +117,8 @@ services:
     environment:
       DATABASE_ADMIN_URL: postgres://postgres:${POSTGRES_PASSWORD:?}@postgres:5432/platform
       DATABASE_URL: *database
+      # For `platform.sh reseal`.
+      ENCRYPTION_KEYS: *keys
     networks: [data]
 
   postgres:

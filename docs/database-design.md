@@ -15,6 +15,10 @@ erDiagram
   user ||--o{ workspace_invitation : sends
   workspace ||--o{ audit_log : records
   user ||--o{ audit_log : acts
+  workspace ||--o{ audit_seal : seals
+  audit_seal ||--o{ audit_log : covers
+  agent_execution ||--o{ feedback : "rated by"
+  integration ||--o{ integration_state : "was in"
   workspace ||--o{ agent_execution : runs
   user ||--o{ agent_execution : starts
   agent_execution ||--o{ agent_execution : "asks for"
@@ -45,6 +49,7 @@ erDiagram
     text name
     boolean allow_self_approval
     int monthly_budget_usd
+    int run_retention_days
   }
   workspace_member {
     uuid workspace_id PK
@@ -66,6 +71,37 @@ erDiagram
     text action
     jsonb metadata
     text request_id
+    int seal FK
+  }
+  integration_state {
+    uuid id PK
+    uuid workspace_id FK
+    enum kind FK
+    bool ok
+    text problem
+    timestamptz since
+    timestamptz checked_at
+  }
+  feedback {
+    uuid execution_id PK
+    uuid user_id PK
+    uuid workspace_id FK
+    text agent_id
+    text agent_version
+    bool helpful
+    int accuracy
+    int evidence
+    enum problems "list"
+    text comment
+  }
+  audit_seal {
+    uuid workspace_id PK
+    int number PK
+    int entries
+    text hash
+    timestamptz sealed_at
+    text signature
+    timestamptz archived_at
   }
   agent_execution {
     uuid id PK
@@ -115,6 +151,8 @@ erDiagram
     int input_tokens
     int output_tokens
     bigint cost_micro_usd "null when unknown"
+    int duration_ms
+    text error "null when answered"
   }
 ```
 
@@ -128,6 +166,11 @@ because runs and calls would then refer to each other in a circle.
 `integration` holds a workspace's connection to one of its own systems: at most one of each kind, with its
 address and encrypted sign-in details. The credential is a column, not a table of its own, because it
 never exists without its connection.
+
+`integration_state` holds the periods in which a connection worked or failed. A check that finds what the last
+one found moves `checked_at` of the newest row, so the table grows with changes and not with checks. When a new
+period begins, those that ended more than 90 days ago go. An answer is dropped if the connection was saved
+again during the check.
 
 ## Planned
 
@@ -161,7 +204,9 @@ to, without a workspace context. That is how the workspace list and the access c
 
 Recovery is the third opening: stuck runs must be found in every workspace. The function
 `due_executions` runs with its owner's rights and returns three identifiers per run, nothing else. The
-worker then handles each run inside that run's own context. `delete_workspace` also runs with its owner's rights.
+worker then handles each run inside that run's own context. `delete_workspace` and `seal_audit_log` also run with
+their owner's rights. The second is the only way the application can write a seal; it returns the workspace,
+number and hash of each new one.
 
 `user`, `session`, `account`, `verification` and `two_factor` have no policies, because a person exists outside any
 workspace. Only the auth module and the member list read them.
@@ -182,13 +227,13 @@ A test inspects the database catalogue and fails if any table with a `workspace_
 
 ## Retention
 
-| Data                                 | Kept                                                                                   |
-| ------------------------------------ | -------------------------------------------------------------------------------------- |
-| Audit log                            | Indefinitely, until a customer requirement says otherwise                              |
-| Expired sessions and one-time tokens | Removed within the hour                                                                |
-| Expired invitations                  | Kept, as the record of who was invited                                                 |
-| Mail                                 | Deleted once sent. Undeliverable mail loses its text at once and its row after 30 days |
-| Runs, events and tool output         | Indefinitely for now; an archive job belongs to Phase 5                                |
+| Data                                                               | Kept                                                                                           |
+| ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| Audit log and its seals                                            | Indefinitely, until a customer requirement says otherwise                                      |
+| Expired sessions and one-time tokens                               | Removed within the hour                                                                        |
+| Expired invitations                                                | Kept, as the record of who was invited                                                         |
+| Mail                                                               | Deleted once sent. Undeliverable mail loses its text at once and its row after 30 days         |
+| Runs with their events, tool output, approvals, costs and feedback | Until the workspace's time is over, counted from the end of the run. Without one, indefinitely |
 
 ## Migrations
 

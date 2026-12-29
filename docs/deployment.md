@@ -36,7 +36,7 @@ docker login ghcr.io
 keep a copy of the file in a password manager. Then:
 
 ```bash
-/opt/platform/platform.sh deploy v0.2.0
+/opt/platform/platform.sh deploy v0.3.0
 cp /opt/platform/cron /etc/cron.d/platform
 ```
 
@@ -72,6 +72,53 @@ At most a day of work is lost. To restore, bring the key file to the server, and
 It decrypts first, asks, backs up what is there, and then replaces the database. On a new server: `init`,
 put the old `.env` in place, `deploy` the same version, `restore`. Try this every few months.
 
+If the audit log is copied to a bucket, restoring needs two more steps, because new entries would take numbers that
+already have copies. Add a new folder to the end of `AUDIT_ARCHIVE_URL`, such as `/after-2027-01-31`, and
+`deploy` the same version. Then have everything copied again:
+
+```bash
+docker exec --interactive "$(docker ps --quiet --filter name=postgres)" psql -U postgres platform -c 'update audit_seal set archived_at = null'
+```
+
+## Audit log
+
+`init` creates `AUDIT_SIGNING_KEY`. On a server that was set up earlier, add one to `.env`:
+
+```bash
+openssl genpkey -algorithm ed25519 -outform DER | openssl base64 -A
+```
+
+Keep the public half on another machine. This prints it:
+
+```bash
+sed -n 's/^AUDIT_SIGNING_KEY=//p' .env | openssl base64 -d -A | openssl pkey -inform DER -pubout
+```
+
+For copies that nobody can change, create a bucket with object lock at a provider that supports the S3
+protocol, best in an account that the people who run the server cannot use. Give the platform a key that may only
+`s3:PutObject`, `s3:PutObjectRetention` and `s3:GetObject`. Then set the `AUDIT_ARCHIVE_` settings and `deploy`.
+**Copies cannot be deleted for `AUDIT_ARCHIVE_DAYS`, not even by you, and you pay for them until then.** They
+hold names, addresses and actions of people, also of deleted workspaces.
+
+To verify, download the copies, for example with `aws s3 sync`, and give the reading role a password as the owner
+of the database: `alter role platform_auditor login password '...'`. Then, on a machine with this repository:
+
+```bash
+AUDITOR_DATABASE_URL=postgres://platform_auditor:...@.../platform node packages/database/src/verify-audit.ts --key public.pem --database copies/
+```
+
+It names every seal that is wrong and fails if there is one. Without `--database` it checks the copies alone.
+After replacing the signing key, give `--key` once for each public key. Take the password away again with
+`alter role platform_auditor nologin password null`.
+
+## More workers for one agent
+
+A worker takes the runs of every agent, up to `WORKER_CONCURRENCY` of each at once. To give one agent workers of
+its own, start another worker from the same image with the same settings and, for example,
+`WORKER_AGENTS=deep-research`. Several names are separated by commas. A wrong name stops the start. Every agent
+needs at least one worker: without one its runs wait, and nothing else tells you. The setup for one server
+starts one worker for all agents.
+
 ## When something is wrong
 
 Start with `platform.sh check`. It names what is broken. Logs:
@@ -80,18 +127,19 @@ Start with `platform.sh check`. It names what is broken. Logs:
 cd /opt/platform && docker compose --project-name platform logs --tail 100 api worker
 ```
 
-| Sign                                | Likely cause                                    | Do                                                                            |
-| ----------------------------------- | ----------------------------------------------- | ----------------------------------------------------------------------------- |
-| `api` or `worker` keeps restarting  | A setting is missing or wrong; its log names it | Correct `.env`, then `deploy` the same version                                |
-| The site does not answer over HTTPS | DNS, the firewall, or no certificate            | Read the log of `caddy`; ports 80 and 443 must be open                        |
-| Runs stay queued                    | The worker is down or busy                      | Look at its log; raise `WORKER_CONCURRENCY`. No accepted run is lost          |
-| Runs fail with a code MODEL_…       | No key, a rejected key, or no credit            | The run says which. Correct it, then `deploy` the same version                |
-| No mail arrives                     | The mail service refuses                        | The worker's log says why. Mail is retried eight times                        |
-| The disk is nearly full             | Old images                                      | `docker image prune --all --filter until=720h`                                |
-| A secret has leaked                 |                                                 | Replace it in `.env` and `deploy` the same version. See below for two of them |
+| Sign                                | Likely cause                                        | Do                                                                                          |
+| ----------------------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `api` or `worker` keeps restarting  | A setting is missing or wrong; its log names it     | Correct `.env`, then `deploy` the same version                                              |
+| The site does not answer over HTTPS | DNS, the firewall, or no certificate                | Read the log of `caddy`; ports 80 and 443 must be open                                      |
+| Runs stay queued                    | The worker is down or busy, or none runs that agent | Look at its log; raise `WORKER_CONCURRENCY`; check `WORKER_AGENTS`. No accepted run is lost |
+| Runs fail with a code MODEL_…       | No key, a rejected key, or no credit                | The run says which. Correct it, then `deploy` the same version                              |
+| No mail arrives                     | The mail service refuses                            | The worker's log says why. Mail is retried eight times                                      |
+| The disk is nearly full             | Old images                                          | `docker image prune --all --filter until=720h`                                              |
+| A secret has leaked                 |                                                     | Replace it in `.env` and `deploy` the same version. See below for two of them               |
 
-- **`ENCRYPTION_KEYS`:** put the new key in front of the old one, with a comma. Then save each connection
-  again, and remove the old key.
+- **`ENCRYPTION_KEYS`:** put the new key in front of the old one, with a comma, and `deploy` the same version. Then
+  `platform.sh reseal` encrypts every connection with it and says whether the old key can go. Keep the old key
+  with the backups from before, which still need it. If a key has leaked, replace the credentials themselves too.
 - **`AUTH_SECRET`:** replacing it signs everyone out and makes every authenticator app setup unreadable.
 - **`POSTGRES_PASSWORD`:** the database only reads it when it is created. Change it in the database first,
   with `alter role postgres password`. The migration sets `APP_DB_PASSWORD` by itself.

@@ -1,5 +1,13 @@
-import { createAgents, diagnosticAgent, evaluationResults } from '@platform/agents';
-import type { AgentEvaluations, AgentSettings, ExecutionEvent } from '@platform/contracts';
+import { createAgents, evaluationResults } from '@platform/agents';
+import { diagnosticAgent } from '@platform/agents/diagnostic';
+import type {
+  AgentEvaluations,
+  AgentSettings,
+  ExecutionEvent,
+  Feedback,
+  FeedbackSummary,
+  PerformanceSummary,
+} from '@platform/contracts';
 import { createDatabase, schema, withContext } from '@platform/database';
 import { createLogger } from '@platform/observability';
 import { randomUUID } from 'node:crypto';
@@ -30,6 +38,7 @@ beforeAll(async () => {
     db: database.db,
     redisUrl,
     agents: createAgents(),
+    runs: [...createAgents().keys()],
     model: { generate: () => Promise.reject(new Error('This test has no model')) },
     // Mail stays in the outbox, where the harness reads it.
     mailer: { send: () => Promise.reject(new Error('not sent in tests')) },
@@ -292,6 +301,293 @@ describe('approvals', () => {
     expect((await waitFor(id, 'COMPLETED')).output).toEqual({ notes: ['careful', 'careful'] });
     expect((await owner.call('POST', decision, { decision: 'reject' })).statusCode).toBe(409);
   });
+});
+
+it('sums up how runs, tools and approvals went, without agents the reader may not see', async () => {
+  const user = await t.createUser('measured');
+  const id = await t.createWorkspace(user);
+  const own = `/workspaces/${id}`;
+  const summary = async (reader = user, filter = '') => {
+    const response = await reader.call('GET', `${own}/performance?days=1${filter}`);
+    expect(response.statusCode, response.body).toBe(200);
+    return response.json<{ data: PerformanceSummary }>().data;
+  };
+  expect(await summary()).toMatchObject({
+    agents: [],
+    failures: [],
+    tools: [],
+    approvals: { approved: 0, medianDecisionMs: null },
+    models: [],
+    filters: { agents: [], providers: [] },
+  });
+  const run = async (input: object, agentId = 'diagnostic') => {
+    const response = await user.call('POST', `${own}/executions`, { agentId, input });
+    expect(response.statusCode, response.body).toBe(201);
+    return response.json<{ data: Run }>().data.id;
+  };
+  const until = (run: string, statuses: string[]) =>
+    vi.waitFor(async () => {
+      const response = await user.call('GET', `${own}/executions/${run}`);
+      expect(statuses).toContain(response.json<{ data: Run }>().data.status);
+    }, 15_000);
+  await until(await run({ scenario: 'ok', delayMs: 200 }), ['COMPLETED']);
+  await until(await run({ scenario: 'loop' }), ['FAILED']);
+  const latest = await run({ scenario: 'loop' });
+  await until(latest, ['FAILED']);
+  // Without connections it fails at once.
+  await until(await run({}, 'security-analyst'), ['FAILED']);
+  const asking = await run({ scenario: 'approval' });
+  await until(asking, ['WAITING_FOR_APPROVAL']);
+  const pending = await user.call('GET', `${own}/approvals?status=PENDING`);
+  const [request] = pending.json<{ data: { id: string }[] }>().data;
+  await user.call('POST', `${own}/approvals/${request!.id}/decision`, { decision: 'reject' });
+  await until(asking, ['COMPLETED', 'FAILED']);
+  const model = { scenario: 'model', model: 'openrouter/made-up' };
+  await until(await run(model), ['FAILED']);
+
+  const all = await summary();
+  const diagnostic = all.agents.find(({ agentId }) => agentId === 'diagnostic')!;
+  expect(diagnostic.cancelled).toBe(0);
+  expect(diagnostic.completed + diagnostic.failed).toBe(5);
+  expect(diagnostic.medianMs).toBeGreaterThan(0);
+  expect(diagnostic.averageMs).toBeGreaterThan(0);
+  expect(diagnostic.p95Ms).toBeGreaterThanOrEqual(diagnostic.medianMs!);
+  expect(diagnostic.p99Ms).toBeGreaterThanOrEqual(diagnostic.p95Ms!);
+  expect(diagnostic.medianQueueMs).toBeGreaterThanOrEqual(0);
+  const loop = all.failures.find(({ code }) => code === 'STEP_LIMIT');
+  expect(loop).toMatchObject({ agentId: 'diagnostic', runs: 2, executionId: latest });
+  expect(all.failures.some(({ agentId }) => agentId === 'security-analyst')).toBe(true);
+  expect(all.tools.length).toBeGreaterThan(0);
+  expect(all.approvals).toMatchObject({ approved: 0, rejected: 1, pending: 0 });
+  expect(all.approvals.medianDecisionMs).toBeGreaterThan(0);
+  expect(all.hidden).toBe(false);
+  // The rejected call was not carried out, so it is no failure of the tool.
+  const guarded = all.tools.find(({ tool }) => tool === 'diagnostic.guarded');
+  expect(guarded).toMatchObject({ calls: 0, failed: 0, refused: 1, medianMs: null });
+  expect(all.models).toEqual([
+    {
+      model: 'openrouter/made-up',
+      calls: 1,
+      failed: 1,
+      error: 'MODEL_FAILED',
+      medianMs: null,
+      p95Ms: null,
+    },
+  ]);
+  expect(diagnostic.costPerCompletedUsd).toBe(0);
+  expect(all.filters).toEqual({
+    agents: ['diagnostic', 'security-analyst'],
+    providers: ['openrouter'],
+  });
+  const ready = { agentId: 'diagnostic', workers: 1, places: 5, queued: 0, running: 0, lost: 0 };
+  await vi.waitFor(async () =>
+    expect((await summary()).now).toContainEqual(expect.objectContaining(ready)),
+  );
+
+  const asked = await summary(user, '&provider=openrouter');
+  expect(asked.agents).toMatchObject([{ agentId: 'diagnostic', completed: 0, failed: 1 }]);
+  expect(asked.agents[0]!.costPerCompletedUsd).toBeNull();
+  expect(asked.approvals.rejected).toBe(0);
+  expect(asked.filters).toEqual(all.filters);
+  expect((await summary(user, '&provider=anthropic')).agents).toEqual([]);
+  const one = await summary(user, '&agentId=security-analyst');
+  expect(one.agents.map(({ agentId }) => agentId)).toEqual(['security-analyst']);
+  expect(one.now.map(({ agentId }) => agentId)).toEqual(['security-analyst']);
+
+  const seen = await summary(await t.addMember(user, id, 'VIEWER'));
+  expect(JSON.stringify(seen)).not.toContain('security-analyst');
+  expect(seen.hidden).toBe(true);
+  const guest = await t.addMember(user, id, 'VIEWER');
+  expect((await summary(guest, '&agentId=security-analyst')).failures).toEqual([]);
+});
+
+it('keeps one rating for each person and report, and sums them up by version', async () => {
+  const user = await t.createUser('rater');
+  const id = await t.createWorkspace(user);
+  const own = `/workspaces/${id}`;
+  const viewer = await t.addMember(user, id, 'VIEWER');
+  const run = async (scenario: string) => {
+    const response = await user.call('POST', `${own}/executions`, {
+      agentId: 'diagnostic',
+      input: { scenario },
+    });
+    return response.json<{ data: Run }>().data.id;
+  };
+  const [good, bad] = [await run('ok'), await run('fail')];
+  for (const [run, status] of [
+    [good, 'COMPLETED'],
+    [bad, 'FAILED'],
+  ] as const) {
+    await vi.waitFor(async () => {
+      const response = await user.call('GET', `${own}/executions/${run}`);
+      expect(response.json<{ data: Run }>().data.status).toBe(status);
+    }, 15_000);
+  }
+  const rate = async (from: TestUser, run: string, more: object = {}) =>
+    (
+      await from.call('PUT', `${own}/executions/${run}/feedback`, {
+        helpful: true,
+        accuracy: null,
+        evidence: null,
+        problems: [],
+        comment: '',
+        ...more,
+      })
+    ).statusCode;
+  const summary = async (reader = user, query = '') =>
+    (await reader.call('GET', `${own}/feedback${query}`)).json<{ data: FeedbackSummary }>().data;
+  expect(await summary()).toMatchObject({
+    versions: [{ agentId: 'diagnostic', reports: 1, ratings: 0, averageAccuracy: null }],
+    newest: [],
+  });
+
+  // A failed run has no report. Neither a made-up run nor a made-up problem counts.
+  expect(await rate(user, bad)).toBe(409);
+  expect(await rate(user, randomUUID())).toBe(404);
+  for (const wrong of [{ accuracy: 6 }, { problems: ['OTHER'] }, { agentId: 'devops' }]) {
+    expect(await rate(user, good, wrong)).toBe(400);
+  }
+  const problems = ['WRONG_FINDING', 'WRONG_FINDING', 'UNCLEAR'];
+  expect(await rate(user, good, { accuracy: 5 })).toBe(204);
+  // Rating again replaces the own rating only.
+  expect(await rate(user, good, { helpful: false, accuracy: 2, problems })).toBe(204);
+  expect(await rate(viewer, good, { accuracy: 5, evidence: 4, problems: ['UNCLEAR'] })).toBe(204);
+  const given = await viewer.call('GET', `${own}/executions/${good}/feedback`);
+  expect(given.json<{ data: Feedback[] }>().data).toMatchObject([
+    { mine: true, helpful: true },
+    { mine: false, helpful: false, problems: ['WRONG_FINDING', 'UNCLEAR'] },
+  ]);
+  const all = await summary();
+  expect(all.versions).toEqual([
+    {
+      agentId: 'diagnostic',
+      agentVersion: diagnosticAgent.version,
+      reports: 1,
+      ratings: 2,
+      helpful: 1,
+      averageAccuracy: 3.5,
+      averageEvidence: 4,
+      problems: [
+        { problem: 'UNCLEAR', ratings: 2 },
+        { problem: 'WRONG_FINDING', ratings: 1 },
+      ],
+    },
+  ]);
+  expect(all.newest).toHaveLength(2);
+  expect((await summary(user, '?agentId=devops')).versions).toEqual([]);
+
+  // Ratings of an agent that a role may not see stay hidden from it, here with a run made for this.
+  await withContext(database.db, { userId: user.id, workspaceId: id }, async (tx) => {
+    const [row] = await tx
+      .insert(schema.agentExecution)
+      .values({
+        workspaceId: id,
+        initiatedBy: user.id,
+        agentId: 'security-analyst',
+        agentVersion: '1',
+        input: {},
+        currentStep: 'done',
+        state: {},
+        requestHash: 'x',
+        status: 'COMPLETED',
+        finishedAt: new Date(),
+      })
+      .returning();
+    await tx.insert(schema.feedback).values({
+      workspaceId: id,
+      executionId: row!.id,
+      userId: user.id,
+      agentId: 'security-analyst',
+      agentVersion: '1',
+      helpful: true,
+      problems: [],
+      comment: 'secret finding',
+    });
+    // Nobody writes in the name of another, whatever the code does.
+    await expect(
+      tx.transaction((inner) =>
+        inner.insert(schema.feedback).values({
+          workspaceId: id,
+          executionId: row!.id,
+          userId: viewer.id,
+          agentId: 'security-analyst',
+          agentVersion: '1',
+          helpful: true,
+          problems: [],
+          comment: '',
+        }),
+      ),
+    ).rejects.toThrow();
+  });
+  expect(JSON.stringify(await summary())).toContain('secret finding');
+  expect(JSON.stringify(await summary(viewer))).not.toContain('security-analyst');
+  const exported = await user.call('GET', `${own}/export`);
+  expect(exported.body).toContain('secret finding');
+});
+
+it('exports everything a workspace holds, whole and without secrets', async () => {
+  const user = await t.createUser('leaving');
+  const id = await t.createWorkspace(user, 'Leaving');
+  const other = await t.createWorkspace(user, 'Staying');
+  await user.call('PUT', `/workspaces/${id}/integrations/loki`, {
+    url: 'https://logs.example.com',
+    credential: { type: 'bearer', token: 'a-token-nobody-may-see' },
+  });
+  const invited: [string, string][] = [
+    [id, 'x@example.com'],
+    [other, 'elsewhere@example.com'],
+  ];
+  for (const [workspace, email] of invited) {
+    await user.call('POST', `/workspaces/${workspace}/invitations`, { email, role: 'VIEWER' });
+  }
+  const started = await user.call('POST', `/workspaces/${id}/executions`, {
+    agentId: 'diagnostic',
+    input: { scenario: 'ok' },
+  });
+  const run = started.json<{ data: Run }>().data.id;
+  await vi.waitFor(async () => {
+    const response = await user.call('GET', `/workspaces/${id}/executions/${run}`);
+    expect(response.json<{ data: Run }>().data.status).toBe('COMPLETED');
+  }, 15_000);
+  // More than two batches, written at the same moment.
+  await withContext(database.db, { userId: user.id, workspaceId: id }, (tx) =>
+    tx.insert(schema.auditLog).values(
+      Array.from({ length: 250 }, (_, i) => ({
+        workspaceId: id,
+        actorUserId: user.id,
+        action: 'test',
+        targetType: 'test',
+        targetId: String(i),
+        requestId: 'test',
+      })),
+    ),
+  );
+
+  const response = await user.call('GET', `/workspaces/${id}/export`);
+  expect(response.statusCode).toBe(200);
+  expect(response.headers['content-disposition']).toMatch(/^attachment; filename="workspace-/);
+  const lines = response.body
+    .trimEnd()
+    .split('\n')
+    .map((line) => JSON.parse(line) as { type: string; data: Record<string, unknown> });
+  const of = (type: string) => lines.filter((line) => line.type === type).map(({ data }) => data);
+  expect(of('workspace')).toMatchObject([{ id, name: 'Leaving' }]);
+  expect(of('member')).toMatchObject([{ email: user.email, role: 'OWNER' }]);
+  expect(of('integration')).toMatchObject([{ kind: 'loki', url: 'https://logs.example.com' }]);
+  expect(of('run')).toMatchObject([{ id: run, status: 'COMPLETED' }]);
+  const events = of('run_event').map(({ sequence }) => sequence);
+  expect(events.length).toBeGreaterThan(3);
+  expect(events).toEqual(events.map((_, i) => i + 1));
+  const tests = of('audit_entry').filter(({ action }) => action === 'test');
+  expect(tests).toHaveLength(250);
+  expect(new Set(tests.map(({ targetId }) => targetId)).size).toBe(250);
+  expect(of('audit_entry').some(({ action }) => action === 'workspace.exported')).toBe(true);
+  expect(lines.at(-1)!.type).toBe('end');
+  const { rows } = lines.at(-1)!.data as { rows: Record<string, number> };
+  for (const [type, total] of Object.entries(rows)) expect(of(type), type).toHaveLength(total);
+  for (const secret of ['a-token-nobody-may-see', 'sealedCredential', 'tokenHash', 'elsewhere@']) {
+    expect(response.body.includes(secret), secret).toBe(false);
+  }
 });
 
 it('keeps runs, events and approvals inside their workspace and roles', async () => {

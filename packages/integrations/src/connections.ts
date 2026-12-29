@@ -18,7 +18,7 @@ export type Connections = Partial<Record<IntegrationKind, Connection>>;
 
 const { integration } = schema;
 /** What a stored credential is bound to: moved to another row or address, it no longer opens. */
-const contextOf = (workspaceId: string, kind: IntegrationKind, url: string) =>
+export const contextOf = (workspaceId: string, kind: IntegrationKind, url: string) =>
   JSON.stringify([workspaceId, kind, url]);
 
 /** All of these need a transaction with the workspace's context. */

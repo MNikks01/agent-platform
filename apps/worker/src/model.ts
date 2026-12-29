@@ -24,7 +24,21 @@ import { costMicroUsd } from './prices.ts';
 
 type Provider = (modelId: string) => SdkModel;
 
-type Keys = Pick<Config, 'ANTHROPIC_API_KEY' | 'OPENAI_API_KEY' | 'OPENROUTER_API_KEY'>;
+type Keys = Pick<
+  Config,
+  | 'ANTHROPIC_API_KEY'
+  | 'OPENAI_API_KEY'
+  | 'OPENROUTER_API_KEY'
+  | 'NVIDIA_API_KEY'
+  | 'GEMINI_API_KEY'
+>;
+
+/** Services with many models that speak the older form of OpenAI's API. */
+const COMPATIBLE = [
+  ['openrouter', 'https://openrouter.ai/api/v1', 'OPENROUTER_API_KEY'],
+  ['nvidia', 'https://integrate.api.nvidia.com/v1', 'NVIDIA_API_KEY'],
+  ['gemini', 'https://generativelanguage.googleapis.com/v1beta/openai', 'GEMINI_API_KEY'],
+] as const;
 
 export function configuredProviders(config: Keys): Map<string, Provider> {
   const providers = new Map<string, Provider>();
@@ -34,13 +48,11 @@ export function configuredProviders(config: Keys): Map<string, Provider> {
   if (config.OPENAI_API_KEY) {
     providers.set('openai', createOpenAI({ apiKey: config.OPENAI_API_KEY }));
   }
-  if (config.OPENROUTER_API_KEY) {
-    const openrouter = createOpenAI({
-      name: 'openrouter',
-      baseURL: 'https://openrouter.ai/api/v1',
-      apiKey: config.OPENROUTER_API_KEY,
-    });
-    providers.set('openrouter', (modelId) => openrouter.chat(modelId));
+  for (const [name, baseURL, key] of COMPATIBLE) {
+    const apiKey = config[key];
+    if (!apiKey) continue;
+    const service = createOpenAI({ name, baseURL, apiKey });
+    providers.set(name, (modelId) => service.chat(modelId));
   }
   return providers;
 }

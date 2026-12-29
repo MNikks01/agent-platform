@@ -29,10 +29,15 @@ flowchart TB
 Dashed parts are not built. It is one codebase with three processes. The API stays responsive because
 agents run in the worker, and both keep all durable state in Postgres, so either can be restarted or
 multiplied. The web app keeps no state: the browser calls the API directly. The worker scales with concurrent runs, the API with users.
+Each agent has a queue of its own, and `WORKER_AGENTS` says whose runs a worker takes, so one agent can get
+more workers than the others ([ADR 11](adr/0011-agents-as-modules.md)).
 
-**Dependency rule:** `apps → agents → agent-runtime → contracts, database`. Agents do not import each
-other. Vendor SDKs appear only inside adapters: BullMQ in `packages/messaging`, model clients in
-`apps/worker/src/model.ts`, web search in `apps/worker/src/web/search.ts`.
+**Dependency rule:** `apps → agents → agent-runtime → contracts, database`. Each agent is a
+module: `packages/agents/src/<agent>` (its public face is `index.ts`), `packages/agents/evals/<agent>`,
+`packages/contracts/src/agents/<agent>.ts`, `apps/worker/src/agents/<agent>` for its adapters, and
+`apps/web/src/agents/<agent>` for its report. Agents do not import each other; the linter refuses it. What
+several need is in `shared`. Vendor SDKs appear only inside adapters: BullMQ in `packages/messaging`, model clients in
+`apps/worker/src/model.ts`, web search in `apps/worker/src/agents/deep-research/search.ts`.
 
 ## Stack
 
@@ -60,6 +65,16 @@ Versions are those installed, checked against the registry on 26 December 2026.
 
 A route that declares no access rule prevents startup. A stranger gets the same 404 for a real
 workspace as for an invented one.
+
+Every ten seconds a worker seals the new audit entries of each workspace: a hash over them and over the seal
+before. The log can be checked at any time, and a fingerprint kept elsewhere shows even a log that was replaced
+as a whole ([ADR 12](adr/0012-sealed-audit-log.md)). If a key and a bucket are set, the worker signs each seal and copies it with
+its entries to storage that nobody can overwrite. A separate program verifies both, with a database role that can only read
+audit logs ([ADR 13](adr/0013-signed-audit-seals.md)).
+
+An owner can export a workspace as one file, a JSON object for each line. It is streamed in small batches, each
+in its own transaction, so what changes meanwhile can appear in one part and not in another. Credentials,
+invitation tokens and the inner state of runs stay out.
 
 If Redis fails, ordinary requests continue without limits and sign-in stops, because unlimited
 password guessing is worse than a sign-in outage.
@@ -110,7 +125,14 @@ and measured.
 A refused call leaves a `tool.denied` event in the run. If the agent reached for a tool it does not have, or
 that the role or the mode forbids, the audit log gets a `tool.refused` entry too. Neither holds the
 parameters. Every call that starts has a span `execute_tool <name>` and is counted in `agent.tool.duration`;
-refusals are counted in `agent.tool.refused`.
+refusals are counted in `agent.tool.refused`. A model call is timed in `agent.model.duration` and kept with its
+duration, and with the reason if no answer came. A call that a person or a shutdown stopped is not kept.
+
+Each worker writes itself into a list in Redis every ten seconds, with its agents and places, and counts as gone
+after thirty. The performance page reads the list. Nothing depends on it: a run is safe without it.
+
+People can rate a finished report. A rating belongs to the run and to the version of the agent that wrote it, and goes
+when the run goes. It is data for people: no agent reads it, and nothing changes because of it by itself.
 
 **Modes.** Every tool declares its risk and its effect: it `reads`, it `prepares` something in a throw-away
 copy such as a sandbox, or it `changes` something else. One function, `decide` in
@@ -194,8 +216,9 @@ checks the reader's membership again.
 **Email** is written to an outbox table in the transaction that causes it. The worker sends it and
 retries for about two hours. A crash between sending and deleting can send one email twice.
 
-**Adding an agent.** Define its tools with `defineTool` and its steps with `defineAgent`, then add it to
-the list in `packages/agents/src/index.ts`. Change `version` whenever steps or state change: a run only
+**Adding an agent.** Give it a folder in `packages/agents/src`. Define its tools with `defineTool` and its
+steps with `defineAgent`, then add it to the list in `packages/agents/src/index.ts`. If its result needs a view
+of its own, add one in `apps/web/src/agents`. Change `version` whenever steps or state change: a run only
 continues on the version it began with. A step may run again from its start, so it must make the same
 calls in the same order, and it may not call a tool after a model. The runtime enforces both.
 
@@ -220,7 +243,7 @@ Every agent starts read-only. "First integration" is the one to build and valida
 | **Main danger** | instructions hidden in pages; internal addresses | running hostile repository code | confident but wrong cause | instructions planted in log lines | over-broad credentials |
 | **Evaluation set** | questions with known answers, contradictions, dead links | repositories with seeded bugs and hidden tests | recorded incidents with known causes, and quiet periods | attack sequences and benign look-alikes | broken deployments and plans with known faults |
 
-### Deep Research (*built; an earlier version ran with a free real model*)
+### Deep Research (*built; ran with a free real model*)
 
 `scope` searches for the question itself, first, so a missing search service stops the run before it
 costs anything. `plan` asks the model for queries. `search` and `read` pick and open pages. `extract`
@@ -231,6 +254,9 @@ unsupported, equal or in conflict, and what is still open; a thorough run then d
 Decided in code:
 
 - A quotation must occur in the text that was fetched, apart from spacing, quotation marks and dashes.
+- Cells of a table and items of a list stay apart when a page is read, so that two values never become one.
+- An answer in the wrong form goes back to the model with what was wrong, at most twice. Incident Response does the
+  same.
   Otherwise the claim is `unverified` and never reaches the report's text.
 - `corroborated` needs two different sites with different words, so a copied article counts once.
 - `limits` say why to be careful with a page: no date, only its beginning read, contradicted, confirmed by no other
@@ -254,12 +280,12 @@ them. A model finds them, so one can be missed.
 **A further question** can build on a finished run of the same workspace. Its checked claims and their pages are
 taken over and not read again, which the report says. Only new pages are read.
 
-**PDFs** are read by PDF.js in a process of its own (`apps/worker/src/web/read-pdf.ts`), up to 15 MB and
+**PDFs** are read by PDF.js in a process of its own (`apps/worker/src/agents/deep-research/read-pdf.ts`), up to 15 MB and
 100 pages. Words divided at the end of a line are joined, so a quotation can lack a hyphen that the paper has.
 Tables lose their columns.
 
 The first adapter is Tavily, because one key covers it and it has a free allowance. Another service is
-one function with the same shape as `apps/worker/src/web/search.ts`.
+one function with the same shape as `apps/worker/src/agents/deep-research/search.ts`.
 
 ### Software Engineering (*built for public repositories; ran with a free real model, not yet in the real sandbox*)
 
@@ -273,6 +299,14 @@ Decided in code:
 - A review uses `isolate`, which only cuts the network, so it also works in the advisory mode.
 - The model never writes a command. Install and test commands come from the person who starts the run or
   from the project's lock file.
+- A finding of a review counts only if its quoted code stands in the file. The model hears which quotations are wrong
+  and may correct them, at most twice. What still does not match is named as not confirmed.
+- The tests run twice before any change and twice with the patch. If the same code passes once and fails once, the
+  report says so and never claims that the fault was reproduced. A patch has to pass both times.
+- A review of a whole repository lists the files that no test reaches, by following the imports of the tests. In doubt
+  a file counts as reached. Coverage is not measured, because that would mean running the code.
+- After the network is cut, code tries addresses out from inside. If one answers, the sandbox is removed and the
+  run stops. Programs that the installation left running are ended.
 - The patch holds only files the agent edited, so whatever the tests leave behind stays out.
 - `verified` means that the patch applied to a **fresh copy in a second sandbox** and the tests exited
   with zero there. The model's own claim of success counts for nothing.
@@ -300,6 +334,38 @@ file, and code adds the line and whether the change touched it. The report says 
 repository, code looks up the packages in its top `package.json` at osv.dev, at the lowest version allowed. What is
 really installed can be newer, and packages of packages are not looked up.
 
+### Architecture Review (*built after the five; see [ADR 14](adr/0014-agents-beyond-the-five.md)*)
+
+`open` copies the repository into a sandbox, with the same tools as Software Engineering. `measure` cuts the
+network and counts the structure. `think` and `act` alternate: the model may only search, read and finish. `report`
+looks up what it quoted.
+
+Decided in code:
+
+- The structure comes from the import lines and not from the model: components, how often each imports from others,
+  circles, the files that most others need, and the diagram. Imports for types alone close no circle.
+- A finding needs at least one passage that stands in the file it names. Its line is found by code.
+- Decisions are proposals, and are left out when no finding was proved.
+- The tools that install, run or change something do not exist for this agent.
+- Shortly before the turn limit only `finish` is offered, so that a long reading still ends in a judgement.
+
+Whether a finding matters is the model's judgement. The structure covers TypeScript, JavaScript and Python; other
+languages are named as not counted.
+
+### Supervisor (*built on handoffs; see [ADR 15](adr/0015-supervisor-on-handoffs.md)*)
+
+`plan` asks the model for up to three parts, or for questions to the person. `next` takes the first part that is
+ready. `refine` words its request with what is known by then. `delegate` hands it to its agent, as an ordinary run.
+`combine` puts the reports together.
+
+Decided in code:
+
+- Whether a plan can be carried out. The model hears what is wrong and has three tries.
+- Addresses outside the free text of a request must stand in the person's task, so neither the model nor a report can
+  send an agent somewhere else. The free text itself can carry what a report says, as in every handoff.
+- A part whose basis is missing is left out and named. Without any report the model is not asked for an answer.
+- A finding needs a passage that stands in one text of a report. Conflicts are shown and not settled.
+
 ### Incident Response (*built for Prometheus and Loki; ran with a free real model*)
 
 `overview` lists the metrics and log labels that exist, for the time examined and the same length of time
@@ -315,6 +381,9 @@ Decided in code:
   finds when that began, and groups log lines that differ only in numbers and ids.
 - A cause is `strong` only with two kinds of changed evidence, none against it, and a beginning no later
   than the symptom's. Otherwise it is `weak`, and the report says why. Nothing is called confirmed.
+- "No later" allows two points of the series, because sources are not read at the same instant. Rates and
+  percentiles look back over four minutes, so they get four minutes more. A release or restart that came later
+  weakens the cause, whatever else supports it. What began only after the symptom does not count against a cause.
 - With no change at all, the model is not asked for an explanation.
 - When what changed names a pod or comes from the cluster, and it was within the last half hour, it asks
   **DevOps** once. The answer stands apart in the report. It shows the cluster as it is now, so it makes no
@@ -350,9 +419,10 @@ Decided in code:
 
 - Lines from OpenSSH and sudo, and JSON or `key=value` lines with common field names, become events of one
   shape. Other lines are ignored, and the report says how many were understood.
-- Eight patterns are found by counting: guessing, one address trying many accounts, a sign-in after
-  failures, a sign-in from a new address, new rights, first administrator commands, repeated refusals, and
-  a safeguard removed. Trouble that was as frequent the day before does not count.
+- Ten patterns are found by counting: guessing, one address trying many accounts, a sign-in after
+  failures, a sign-in from a new address, new rights, first administrator commands, repeated refusals,
+  a safeguard removed, a token used again after it was used up or taken back, and many invalid tokens from one
+  address. Trouble that was as frequent the day before does not count.
 - Findings that share an identity or an address become one incident.
 - The model never sees a log line, a name or an address. They are numbered before it is asked and put back
   afterwards. An attacker's text cannot reach it, and a name that is a sentence is not put back.
@@ -364,9 +434,10 @@ from 60 high, from 85 critical.
 | Pattern | Points |
 | --- | --- |
 | Sign-in after many failures | 65 |
+| A token was used again | 45 |
 | One address tried many accounts | 40 |
 | A safeguard was removed | 35 |
-| Rights were given, many failures for one identity, many refused requests | 30 |
+| Rights were given, many failures for one identity, many refused requests, many invalid tokens | 30 |
 | First administrator commands | 25 |
 | Sign-in from a new address | 20 |
 
@@ -408,6 +479,11 @@ what changes stay, and a few switches and network ranges that the rating needs.
 problems by kind and resource: still there, new, or no longer found. If part of the cluster cannot be read, the
 report says that something no longer found may only be hidden.
 
+**Plans for a new version or for going back.** Asked for a deployment, code compares its present revision with the one
+that Kubernetes kept before, or with a new image. It names what differs, checks what would interrupt the service or
+stand in the way, and writes the steps with the way back. Of other settings only the names are reported, because
+values can be secrets. If something blocks the plan, no steps are given. Nothing is carried out.
+
 It cannot see a fault that Kubernetes does not report, such as a wrong answer from a healthy pod. It knows
 the resource types of a plan by name, so an unknown provider's database counts as an ordinary resource,
 though deleting it is still critical.
@@ -415,7 +491,9 @@ though deleting it is still critical.
 ## Integrations
 
 - An adapter implements a small interface owned by the agent that uses it, such as `logLines`.
-- A connection can be checked on the settings screen, and the agent reports gaps in its answer. Nothing is simulated outside tests.
+- A worker asks each connected system one small question every five minutes. The settings screen shows since
+  when a connection works or fails, and anyone who manages it can check at once. The agent reports gaps in
+  its answer. Nothing is simulated outside tests.
 - Credentials are encrypted per workspace with a key from the environment
   ([ADR 9](adr/0009-connections-to-customer-systems.md)). They are decrypted for each call and never reach
   a prompt, a log or the browser.

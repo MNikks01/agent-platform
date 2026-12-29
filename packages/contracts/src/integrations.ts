@@ -46,5 +46,14 @@ export const integration = z.object({
   /** The secret itself never leaves the server. */
   credentialType: z.enum(['none', 'basic', 'bearer']),
   updatedAt: z.iso.datetime(),
+  /** Periods in which it worked, or did not. The newest first. */
+  states: z.array(
+    z.object({
+      ok: z.boolean(),
+      problem: z.string().nullable(),
+      since: z.iso.datetime(),
+      checkedAt: z.iso.datetime(),
+    }),
+  ),
 });
 export const integrationCheck = z.object({ ok: z.boolean(), problem: z.string().nullable() });

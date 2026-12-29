@@ -1,4 +1,5 @@
 import type {
+  ArchitectureReport,
   DevopsReport,
   CodeReview,
   EngineeringReport,
@@ -6,8 +7,10 @@ import type {
   IncidentReport,
   ResearchReport,
   SecurityReport,
+  SupervisorReport,
 } from '@platform/contracts';
 import { expect } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
 import { codeFor } from '../../api/tests/totp.ts';
 import {
   showInstead,
@@ -120,12 +123,14 @@ test('settings save, and a forgotten password can be replaced', async ({ page })
   await page.getByLabel('Workspace name').fill('Renamed');
   await page.getByLabel('People may approve their own runs').uncheck();
   await page.getByLabel('Model budget per month, US dollars').fill('25');
+  await page.getByLabel('Erase finished runs after, days').fill('90');
   await page.getByRole('button', { name: 'Save changes' }).click();
   await expect(page.getByText('Changes saved.')).toBeVisible();
   await page.reload();
   await expect(page.getByLabel('Workspace name')).toHaveValue('Renamed');
   await expect(page.getByLabel('People may approve their own runs')).not.toBeChecked();
   await expect(page.getByLabel('Model budget per month, US dollars')).toHaveValue('25');
+  await expect(page.getByLabel('Erase finished runs after, days')).toHaveValue('90');
   await inspect(page, 'settings');
 
   await page.getByRole('button', { name: 'Connect Prometheus' }).click();
@@ -139,6 +144,8 @@ test('settings save, and a forgotten password can be replaced', async ({ page })
     page.getByText(/Check failed: the address of Prometheus is not allowed/),
   ).toBeVisible();
   await expect(page.getByText('http://127.0.0.1:9090, with a token.')).toBeVisible();
+  await expect(page.getByText(/^Does not work: the address of Prometheus/)).toBeVisible();
+  await expect(page.getByText(/^, since .* Last checked /)).toBeVisible();
   await inspect(page, 'connected');
   await page.getByRole('button', { name: 'Remove Prometheus' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Remove Prometheus' }).click();
@@ -299,7 +306,8 @@ test('a code review shows each finding with its code and place', async ({ page }
     findings: [finding, { ...finding, severity: 'low', category: 'tests', inChange: false }],
     opened: ['src/a b/pager.js'],
     files: 12,
-    gaps: ['1 of 3 findings quoted code that is not in the file, and were left out.'],
+    gaps: ['Not confirmed, because the code quoted for it is not in src/a.js (low): Slow.'],
+    untested: { tests: 3, total: 2, files: [{ path: 'src/pay.js', lines: 80, neededBy: 4 }] },
   };
   await showInstead(page, 'software-engineering', report);
   await page.reload();
@@ -310,7 +318,156 @@ test('a code review shows each finding with its code and place', async ({ page }
     'https://github.com/seed/pager/blob/0f3c1d2e0f3c1d2e/src/a%20b/pager.js#L6',
   );
   await expect(page.getByText('The change did not touch these lines')).toHaveCount(1);
+  await expect(page.getByText('src/pay.js: 80 lines, needed by 4 other files')).toBeVisible();
   await inspect(page, 'review');
+});
+
+test('an architecture review shows findings, decisions and the measured structure', async ({
+  page,
+}) => {
+  await signIn(page, await signUp(page, 'Ada'));
+  await newWorkspace(page);
+  await startRun(page, 'ok');
+  await expect(page.getByText('Finished').first()).toBeVisible();
+  const evidence = {
+    file: 'src/a b/rules.ts',
+    line: 4,
+    quote: "import { request } from '../web';",
+  };
+  const report: ArchitectureReport = {
+    repository: 'https://github.com/seed/shop',
+    commit: '0f3c1d2e0f3c1d2e',
+    summary: 'A web layer over rules.',
+    structure: {
+      files: 40,
+      lines: 5200,
+      components: [
+        { name: 'src/web', files: 30, lines: 4000, uses: [{ name: 'src/rules', imports: 9 }] },
+        { name: 'src/rules', files: 10, lines: 1200, uses: [] },
+      ],
+      unlisted: 1,
+      fileCircles: [['src/web/x.ts', 'src/a b/rules.ts']],
+      componentCircles: [],
+      mostNeeded: [{ path: 'src/rules/index.ts', by: 12 }],
+      mostNeeding: [],
+      largest: [{ path: 'src/web/x.ts', lines: 900 }],
+      unresolved: 0,
+    },
+    diagram: 'flowchart TD\n  c1["src/web"]',
+    findings: [
+      {
+        severity: 'high',
+        effort: 'medium',
+        area: 'boundaries',
+        problem: 'The rules need the web layer.',
+        consequence: 'The nightly import cannot use them.',
+        suggestion: 'Hand the customer over as a value.',
+        evidence: [evidence],
+      },
+    ],
+    decisions: [
+      {
+        question: 'Where does the discount belong?',
+        options: [
+          { name: 'Leave it', gains: 'No work', costs: 'The circle stays' },
+          { name: 'Move it', gains: 'No circle', costs: 'One more value to pass' },
+        ],
+        recommendation: 'Move it.',
+      },
+    ],
+    opened: [evidence.file],
+    files: 55,
+    gaps: ['Imports in Go are not counted, only in TypeScript, JavaScript and Python.'],
+  };
+  await showInstead(page, 'architecture-review', report);
+  await page.reload();
+  await expect(page.getByText('1 finding', { exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: /line 4/ })).toHaveAttribute(
+    'href',
+    'https://github.com/seed/shop/blob/0f3c1d2e0f3c1d2e/src/a%20b/rules.ts#L4',
+  );
+  await expect(page.getByText('Recommended: Move it.')).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Components and what they use' })).toContainText(
+    'src/rules (9)',
+  );
+  await expect(page.getByText('src/web/x.ts, src/a b/rules.ts')).toBeVisible();
+  await inspect(page, 'architecture');
+  await showInstead(page, 'architecture-review', {
+    ...report,
+    findings: [],
+    decisions: [],
+    structure: { ...report.structure, fileCircles: [] },
+  });
+  await page.reload();
+  await expect(page.getByText('No weakness was found.')).toBeVisible();
+  await expect(page.getByText('No circles between files')).toBeVisible();
+});
+
+test('a joint report links every run behind it, and shows what is missing', async ({ page }) => {
+  await signIn(page, await signUp(page, 'Sol'));
+  await newWorkspace(page);
+  await startRun(page, 'ok');
+  await expect(page.getByText('Finished').first()).toBeVisible();
+  const executionId = '00000000-0000-4000-8000-000000000001';
+  const report: SupervisorReport = {
+    task: 'Why do the pods restart?',
+    outcome: 'partly',
+    questions: [],
+    subtasks: [
+      {
+        id: 'cluster',
+        agentId: 'devops',
+        agentName: 'DevOps',
+        task: 'Look at the cluster.',
+        reason: 'The pods run there.',
+        needs: [],
+        status: 'completed',
+        executionId,
+        failure: null,
+      },
+      {
+        id: 'code',
+        agentId: 'software-engineering',
+        agentName: 'Software Engineering',
+        task: 'Find the cause in the code.',
+        reason: 'It may be a leak.',
+        needs: ['cluster'],
+        status: 'failed',
+        executionId: null,
+        failure: 'Software Engineering is turned off in this workspace',
+      },
+    ],
+    summary: 'The pods use more memory than allowed.',
+    findings: [
+      {
+        text: 'The limit is too low.',
+        evidence: [{ subtask: 'cluster', quote: 'limit of 128Mi' }],
+      },
+    ],
+    conflicts: [{ about: 'When it began', between: ['cluster', 'code'] }],
+    open: ['Which part of the program needs the memory'],
+    gaps: ['Software Engineering gave no report.'],
+  };
+  await showInstead(page, 'supervisor', report);
+  await page.reload();
+  await expect(page.getByText('Some of the work has no result.')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'DevOps (cluster)' }).first()).toHaveAttribute(
+    'href',
+    new RegExp(`/w/[^/]+/runs/${executionId}$`),
+  );
+  await expect(page.getByRole('link', { name: 'Software Engineering (code)' })).toHaveCount(0);
+  await expect(page.getByText('is turned off in this workspace')).toBeVisible();
+  await inspect(page, 'supervisor');
+  await showInstead(page, 'supervisor', {
+    ...report,
+    outcome: 'needs_answer',
+    questions: ['Which repository?'],
+    subtasks: [],
+    findings: [],
+    conflicts: [],
+  });
+  await page.reload();
+  await expect(page.getByText('Which repository?')).toBeVisible();
 });
 
 test('an incident report shows causes, the evidence behind them and a postmortem', async ({
@@ -650,6 +807,30 @@ test('a DevOps report shows problems with their evidence, and a dangerous plan',
       drift: [{ address: 'aws_s3_bucket.logs', changed: ['tags'] }],
       advice: ['Take a snapshot of the database first.'],
     },
+    rollout: {
+      kind: 'rollback',
+      resource: 'Deployment shop/api',
+      from: 5,
+      to: 4,
+      changes: [{ container: 'api', before: 'shop/api:1.5', after: 'shop/api:1.4' }],
+      differs: ['env of container api'],
+      checks: [
+        { state: 'warning', text: 'Helm manages this deployment.' },
+        { state: 'unknown', text: 'The cluster does not keep whether revision 4 worked.' },
+      ],
+      steps: [
+        {
+          text: 'Carry it out.',
+          command: 'kubectl rollout undo deployment/api -n shop --to-revision=4',
+        },
+      ],
+      undo: [
+        {
+          text: 'If it goes wrong, return to what runs now.',
+          command: 'kubectl rollout undo deployment/api -n shop --to-revision=5',
+        },
+      ],
+    },
     unknowns: ['Pipelines were not looked at.'],
     followUps: ['Check settings before a rollout.'],
   };
@@ -662,6 +843,10 @@ test('a DevOps report shows problems with their evidence, and a dangerous plan',
   await expect(page.getByText('1 of 3 planned changes is critical.')).toBeVisible();
   await page.getByText('Last log lines').click();
   await expect(page.getByRole('region', { name: /Log of api/ })).toContainText(hostile);
+  const rollback = page.getByRole('region', { name: 'Plan for going back' });
+  await expect(rollback).toContainText('now at revision 5, back to revision 4. Nothing was');
+  await expect(rollback).toContainText('Look at this: Helm manages');
+  await expect(rollback.getByText('--to-revision=5')).toBeVisible();
   await inspect(page, 'devops');
 });
 
@@ -708,6 +893,24 @@ test('the overview, usage, agent and audit screens show what really happened', a
   await newWorkspace(page);
   await startRun(page, 'ok');
   await expect(page.getByText('Finished').first()).toBeVisible();
+  await page.getByRole('radio', { name: 'Not helpful' }).check();
+  await page.getByLabel('Accuracy').selectOption('2');
+  await page.getByLabel('Something is missing').check();
+  await page.getByLabel('Comment').fill('The second note is not there.');
+  await page.getByRole('button', { name: 'Send feedback' }).click();
+  await expect(page.getByText('Feedback saved.')).toBeVisible();
+  await inspect(page, 'report-feedback');
+  await page.reload();
+  await expect(page.getByRole('radio', { name: 'Not helpful' })).toBeChecked();
+  await expect(page.getByLabel('Accuracy')).toHaveValue('2');
+  await page.getByRole('link', { name: 'Feedback', exact: true }).click();
+  await expect(
+    page.getByRole('row', {
+      name: /^Diagnostic 1 1 1 0 of 1 2 of 5 Not rated Something is missing/,
+    }),
+  ).toBeVisible();
+  await expect(page.getByText('The second note is not there.')).toBeVisible();
+  await inspect(page, 'feedback');
   await startRun(page, 'loop');
   await expect(page.getByText('Reached the limit of 12 steps').first()).toBeVisible();
   await startRun(page, 'approval');
@@ -735,6 +938,15 @@ test('the overview, usage, agent and audit screens show what really happened', a
   await expect(page.getByText('No model was asked in this period.')).toBeVisible();
   await inspect(page, 'usage');
 
+  await page.getByRole('link', { name: 'Performance' }).click();
+  await expect(page.getByRole('row', { name: /^Diagnostic 1 1 0 / })).toBeVisible();
+  await expect(page.getByRole('row', { name: /^STEP_LIMIT Diagnostic 1 / })).toBeVisible();
+  await expect(page.getByRole('row', { name: /^diagnostic\./ }).first()).toBeVisible();
+  await expect(page.getByRole('row', { name: /^Diagnostic .* None waits 0$/ })).toBeVisible();
+  await page.getByLabel('Agent', { exact: true }).selectOption('Diagnostic');
+  await expect(page.getByRole('row', { name: /^STEP_LIMIT Diagnostic 1 / })).toBeVisible();
+  await inspect(page, 'performance');
+
   await page.getByRole('link', { name: 'Test results' }).click();
   await expect(page.getByRole('heading', { name: 'Deep Research' })).toBeVisible();
   await expect(page.getByRole('row', { name: /^sources contradict each other/i })).toBeVisible();
@@ -743,7 +955,32 @@ test('the overview, usage, agent and audit screens show what really happened', a
   await page.getByRole('link', { name: 'Audit log' }).click();
   await expect(page.getByRole('row', { name: /Uma Started a run/ })).toHaveCount(3);
   await expect(page.getByRole('row', { name: /Uma Created the workspace/ })).toBeVisible();
+  const check = page.getByRole('button', { name: 'Check the log' });
+  const printed = page.getByText(/^\d+-[0-9a-f]{64}$/);
+  await expect(async () => {
+    await check.click();
+    await expect(printed).toBeVisible({ timeout: 1_000 });
+  }).toPass();
+  await expect(page.getByText(/^All seals fit/)).toBeVisible();
+  const noted = page.getByLabel('Fingerprint you noted earlier (optional)');
+  await noted.fill((await printed.textContent())!);
+  await check.click();
+  await expect(page.getByText('The fingerprint you noted still fits.')).toBeVisible();
+  await noted.fill(`1-${'0'.repeat(64)}`);
+  await check.click();
+  await expect(page.getByText(/^The fingerprint you noted does not belong/)).toBeVisible();
   await inspect(page, 'audit');
+
+  await page.getByRole('link', { name: 'Settings' }).click();
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Download everything' }).click(),
+  ]);
+  expect(download.suggestedFilename()).toMatch(/^workspace-.+\.jsonl$/);
+  const lines = (await readFile(await download.path(), 'utf8')).trimEnd().split('\n');
+  expect(lines[0]).toContain('"type":"workspace"');
+  expect(lines.at(-1)).toContain('"type":"end"');
+  await inspect(page, 'settings with export');
 
   await page.getByRole('link', { name: 'Agents', exact: true }).click();
   await inspect(page, 'agents');
@@ -769,6 +1006,8 @@ test('every section can be reached with the keyboard alone', async ({ page }) =>
     'Runs',
     'Approvals',
     'Usage',
+    'Performance',
+    'Feedback',
     'Test results',
     'Audit log',
     'Members',

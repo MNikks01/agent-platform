@@ -3,7 +3,8 @@
 The owner's instructions for anyone, human or AI, working here. The original brief is kept word for word
 in [docs/brief.md](docs/brief.md); "Part" below refers to it. The owner's second document,
 [docs/agent-specification.md](docs/agent-specification.md), says what each agent must do and how to prove it;
-[docs/verification](docs/verification) holds where that stands. Read the matching part before working on an
+[docs/verification](docs/verification) holds where that stands. The third, [docs/next-evolution.md](docs/next-evolution.md), sets the order of what comes
+next. Read the matching part before working on an
 agent, a screen, the API or the database, because this file only summarises those.
 
 If instructions conflict, the newest one from the owner wins. [docs/scope.md](docs/scope.md) lists where
@@ -188,4 +189,6 @@ pnpm eval:engineering             # real model: costs money
 pnpm eval:incident                # real model: costs money
 pnpm eval:security                # real model: costs money
 pnpm eval:devops                  # real model: costs money
+pnpm eval:architecture            # real model: costs money
+pnpm eval:supervisor              # real model: costs money
 ```

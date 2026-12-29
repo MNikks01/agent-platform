@@ -14,12 +14,13 @@ import { stopTelemetry } from '@platform/observability/telemetry';
 import { sql } from 'drizzle-orm';
 import { createServer } from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
-import { loadConfig } from './config.ts';
+import { createAuditArchive } from './audit-archive.ts';
+import { archiveSettings, chooseAgents, loadConfig } from './config.ts';
 import { createSmtpMailer } from './mailer.ts';
 import { configuredProviders, createLanguageModel } from './model.ts';
-import { createPageReader } from './web/read-page.ts';
-import { createOsvAdvisories } from './advisories.ts';
-import { createTavilySearch } from './web/search.ts';
+import { createPageReader } from './agents/deep-research/read-page.ts';
+import { createOsvAdvisories } from './agents/software-engineering/advisories.ts';
+import { createTavilySearch } from './agents/deep-research/search.ts';
 import { createE2bSandbox } from './sandbox.ts';
 import { startWorker } from './worker.ts';
 
@@ -42,29 +43,40 @@ const systems: Parameters<typeof createMonitoring>[0] = {
   isInternal: parseNetworks(config.INTEGRATION_NETWORKS),
 };
 const reports = createReportSource(database.db);
+const monitoring = createMonitoring(systems);
+const sandbox = config.E2B_API_KEY && { sandbox: createE2bSandbox(config.E2B_API_KEY) };
 const agents = createAgents({
-  readPage: createPageReader(),
-  advisories: createOsvAdvisories(),
-  audit: createAuditSource(database.db),
-  reports,
-  earlierDevops: reports.devops,
-  earlierResearch: reports.research,
-  pastReviews: reports.reviews,
-  monitoring: createMonitoring(systems),
-  cluster: createCluster(systems),
-  ...(config.TAVILY_API_KEY && { search: createTavilySearch(config.TAVILY_API_KEY) }),
-  ...(config.E2B_API_KEY && { sandbox: createE2bSandbox(config.E2B_API_KEY) }),
+  'deep-research': {
+    readPage: createPageReader(),
+    earlierResearch: reports.research,
+    ...(config.TAVILY_API_KEY && { search: createTavilySearch(config.TAVILY_API_KEY) }),
+  },
+  'software-engineering': { advisories: createOsvAdvisories(), ...sandbox },
+  'architecture-review': { ...sandbox },
+  'incident-response': { monitoring, reports },
+  'security-analyst': { monitoring, audit: createAuditSource(database.db), past: reports.reviews },
+  devops: { cluster: createCluster(systems), earlierReport: reports.devops },
 });
+const runs = chooseAgents(config.WORKER_AGENTS, [...agents.keys()]);
+const archive = archiveSettings(config);
 const worker = startWorker({
   db: database.db,
   redisUrl: config.REDIS_URL,
   agents,
+  runs,
   model: createLanguageModel(providers),
   mailer: createSmtpMailer(config.SMTP_URL, config.MAIL_FROM),
   log,
   concurrency: config.WORKER_CONCURRENCY,
   leaseMs: config.WORKER_LEASE_MS,
   release: config.RELEASE,
+  connections: { box, isInternal: systems.isInternal },
+  ...(config.AUDIT_SIGNING_KEY && {
+    audit: {
+      key: config.AUDIT_SIGNING_KEY,
+      ...(archive && { archive: createAuditArchive(archive) }),
+    },
+  }),
 });
 
 /** `/health/live`: the process runs. Anything else: its dependencies answer too. */
@@ -108,10 +120,12 @@ process.once('uncaughtException', (err) => {
 
 log.info(
   {
-    agents: [...agents.keys()],
+    agents: runs,
     modelProviders: [...providers.keys()],
     webSearch: config.TAVILY_API_KEY ? 'tavily' : 'not configured',
     sandbox: config.E2B_API_KEY ? 'e2b' : 'not configured',
+    auditSignature: config.AUDIT_SIGNING_KEY ? 'on' : 'not configured',
+    auditArchive: archive ? 'on' : 'not configured',
   },
   'worker started',
 );

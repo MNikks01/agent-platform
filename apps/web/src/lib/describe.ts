@@ -3,6 +3,7 @@ import type { EventType, Mode, Verdict } from '@platform/contracts';
 const AUDIT_LABEL: Record<string, string> = {
   'workspace.created': 'Created the workspace',
   'workspace.updated': 'Changed the settings',
+  'workspace.exported': 'Exported the workspace',
   'member.role_changed': 'Changed a role',
   'member.removed': 'Removed a member',
   'invitation.created': 'Invited someone',

@@ -4,6 +4,10 @@ import { z } from 'zod';
 export const evaluationRun = z.strictObject({
   agentId: z.string(),
   agentVersion: z.string(),
+  /** Fingerprints of the instructions the model got. A step that did not run is missing. Null: not recorded. */
+  prompts: z.array(z.string()).nullable(),
+  /** Fingerprint of the cases with what they expect. Null: not recorded. */
+  dataset: z.string().nullable(),
   model: z.string(),
   finishedAt: z.iso.datetime(),
   /** The code that was tested, from `git describe`. "-dirty" means it had uncommitted changes. */

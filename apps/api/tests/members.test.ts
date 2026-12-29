@@ -21,6 +21,9 @@ describe('role enforcement', () => {
       ['member:read', 'GET', `${base}/members`],
       ['member:manage', 'GET', `${base}/invitations`],
       ['audit:read', 'GET', `${base}/audit-logs`],
+      ['audit:read', 'GET', `${base}/audit-logs/check`],
+      ['execution:read', 'GET', `${base}/performance`],
+      ['workspace:export', 'GET', `${base}/export`],
     ];
     for (const role of ROLES) {
       const user = role === 'OWNER' ? owner : await t.addMember(owner, id, role);
@@ -174,4 +177,20 @@ it('audits each change with its actor and request, and never the token', async (
     metadata: { from: 'ENGINEER', to: 'VIEWER' },
   });
   expect(response.body).not.toContain(await t.invitationToken(engineer.email));
+});
+
+it('keeps runs unless a workspace sets a time, of at least a month', async () => {
+  const owner = await t.createUser('retention');
+  const id = await t.createWorkspace(owner);
+  const kept = async () =>
+    (await owner.call('GET', `/workspaces/${id}`)).json<{ data: { runRetentionDays: unknown } }>()
+      .data.runRetentionDays;
+  const set = async (runRetentionDays: unknown) =>
+    (await owner.call('PATCH', `/workspaces/${id}`, { runRetentionDays })).statusCode;
+  expect(await kept()).toBeNull();
+  for (const wrong of [0, 30, 31.5, 3_651, '90']) expect(await set(wrong)).toBe(400);
+  expect(await set(90)).toBe(200);
+  expect(await kept()).toBe(90);
+  expect(await set(null)).toBe(200);
+  expect(await kept()).toBeNull();
 });

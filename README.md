@@ -2,10 +2,10 @@
 
 A platform for running AI agents on engineering work, with tenant isolation, audit and human
 approval underneath. **Today it contains the foundation (accounts, workspaces, roles, audit), the
-runtime that executes agents safely, a web app, and five agents: Deep Research, Software Engineering,
-Incident Response, Security Analyst and DevOps. It is not ready for production.** Deep Research, Security
-Analyst and DevOps have been evaluated with one free model. The other two have only run with scripted
-replies. [docs/verification](docs/verification) lists what is proven and what is missing.
+runtime that executes agents safely, a web app, six agents, and a supervisor that
+lets several of them work on one task. The agents are Deep Research, Software Engineering, Incident Response, Security
+Analyst, DevOps and Architecture Review. It is not ready for production.** The agents
+have been evaluated with one free model, and not with a strong one. [docs/verification](docs/verification) lists what is proven and what is missing.
 [docs/roadmap.md](docs/roadmap.md) tracks what exists and what is next.
 
 ## Run it
@@ -33,11 +33,20 @@ For traces and metrics, uncomment `OTEL_EXPORTER_OTLP_ENDPOINT` in `.env` and ru
 
 ## Run an agent
 
-A model key is `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or `OPENROUTER_API_KEY` in `.env`. Anthropic's models
-are the default. [OpenRouter](https://openrouter.ai) has free ones, such as
-`openrouter/z-ai/glm-5.3:free`: enter that as the model of a run, or pass it to an evaluation with
-`--model`. They allow few requests a day and their providers may keep what is sent, so use them only for
-tests without private data.
+A model key is `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `NVIDIA_API_KEY` or
+`GEMINI_API_KEY` in `.env`.
+Anthropic's models are the default. Three services have free ones. Enter the name as the model of a run, or pass
+it to an evaluation with `--model`:
+
+- [OpenRouter](https://openrouter.ai), such as `openrouter/z-ai/glm-5.3:free`. Few requests a day.
+- [NVIDIA](https://build.nvidia.com), such as `nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b`. For trying out,
+  not for a live product.
+- [Google Gemini](https://aistudio.google.com), such as `gemini/gemini-4-hydrogen`. Few requests a day. The platform
+  does not know its prices, so it shows the cost of these runs as unknown.
+  Software Engineering does not work with it: Google wants data back after each tool call that the adapter does not
+  keep.
+
+They may keep what is sent, so use them only for tests without private data.
 
 Open http://localhost:3100, sign up, follow the link in Mailpit, create a workspace and start a run.
 
@@ -47,8 +56,17 @@ Open http://localhost:3100, sign up, follow the link in Mailpit, create a worksp
   services. Without a key a run stops and says which service is missing.
 
 - **Software Engineering** fixes a bug in a public GitHub repository and returns a tested patch. It
-  pushes nothing. The report points out removed tests and new packages. It needs a model key and `E2B_API_KEY`; [E2B](https://e2b.dev) has a free plan,
+  pushes nothing. The report points out removed tests, new packages and tests
+  that pass only sometimes. A review also names the files that no test reaches. It needs a model key and `E2B_API_KEY`; [E2B](https://e2b.dev) has a free plan,
   but asks some accounts for 5 dollars once. The task and parts of the code are sent to the model provider, without what looks like a secret, and the code runs at E2B. Names and versions of packages that a patch adds are sent to osv.dev.
+
+- **Architecture Review** shows how a public GitHub repository is built, what in its design will cause trouble,
+  and which decisions are open. It only reads a copy in the same sandbox, and runs nothing of it. It needs the same
+  two keys. Parts of the code are sent to the model provider, without what looks like a secret.
+
+- **Supervisor** splits a larger task over up to three of the other agents, one after another, and puts their reports
+  together, with links to each run. It asks back when something important is missing. It has no rights of its own. The
+  limits you set for it cover all parts together.
 
 - **Incident Response** investigates what went wrong from your Prometheus metrics and Loki logs. It only
   reads. It needs a model key, and an owner or admin connects the two systems under Settings. Your
@@ -60,7 +78,7 @@ Open http://localhost:3100, sign up, follow the link in Mailpit, create a worksp
   patterns found are sent to the model provider, without names, addresses or log lines.
 
 - **DevOps** finds out why workloads in your Kubernetes cluster fail, and points out what is dangerous in a
-  Terraform plan. It only reads. Your request, the problems found and the last log lines of failing
+  Terraform plan. It also plans the way to a new version and back. It only reads. Your request, the problems found and the last log lines of failing
   containers are sent to the model provider; what looks like a secret is removed first.
 
   Create an account for it that can read, but not see secrets, then connect the cluster in Settings:
@@ -103,6 +121,8 @@ pnpm eval:engineering
 pnpm eval:incident
 pnpm eval:security
 pnpm eval:devops
+pnpm eval:architecture
+pnpm eval:supervisor
 ```
 
 These give a real model the questions, broken repositories and incidents in `packages/agents/evals` and grade the
@@ -117,11 +137,13 @@ apps/api            HTTP API
   src/common        access control, errors
   src/modules       one file per feature: auth, workspaces, members, executions, approvals...
 apps/web            web app (Next.js); talks to the API from the browser
+  src/agents        one folder per agent: how it shows what it found
 apps/worker         runs agents, recovers lost runs, sends mail; model providers
-  src/web           web search, guarded page fetcher
-  src/sandbox.ts    the sandbox service
+  src/agents        what single agents need: web search and pages, the sandbox service
 packages/agent-runtime  lifecycle, step runner, tool executor, approvals
 packages/agents     the agents themselves
+  src               one folder per agent, and what they share
+  evals             the evaluation set of each
 packages/contracts  request and response schemas, roles, permissions
 packages/database   schema, migrations, tenant context
 packages/messaging  the queue and change notifications
@@ -136,4 +158,4 @@ docs                design, threat model, roadmap, decisions
   `pnpm db:generate --name <change>`. A new table also needs a policy and an explicit grant.
 
 Design documents: [architecture](docs/architecture.md), [database](docs/database-design.md),
-[threat model](docs/threat-model.md), [deployment and runbook](docs/deployment.md), [what is verified](docs/verification/requirements.md), [architecture audit](docs/verification/architecture-audit.md), [scope decisions](docs/scope.md), [ADRs](docs/adr).
+[threat model](docs/threat-model.md), [deployment and runbook](docs/deployment.md), [a runbook for each agent](docs/runbooks/README.md), [what is verified](docs/verification/requirements.md), [architecture audit](docs/verification/architecture-audit.md), [scope decisions](docs/scope.md), [ADRs](docs/adr).

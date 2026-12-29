@@ -1,5 +1,6 @@
-import { createIncidentAgent } from '@platform/agents';
-import { incidentCases, scoreIncident, startSystems } from '@platform/agents/evals';
+import { createIncidentAgent } from '@platform/agents/incident-response';
+import { incidentCases, scoreIncident } from '@platform/agents/evals/incident-response';
+import { startSystems } from '@platform/agents/evals/shared';
 import type { IncidentReport } from '@platform/contracts';
 import { createMonitoring, parseNetworks } from '@platform/integrations';
 import { main } from './main.ts';
@@ -22,9 +23,12 @@ await main(
           isInternal: parseNetworks('127.0.0.0/8'),
         });
         const report = await run(
-          createIncidentAgent(monitoring, {
-            read: () => Promise.reject(new Error('unused')),
-            recent: () => Promise.resolve([]),
+          createIncidentAgent({
+            monitoring,
+            reports: {
+              read: () => Promise.reject(new Error('unused')),
+              recent: () => Promise.resolve([]),
+            },
           }),
           {
             description: test.description,

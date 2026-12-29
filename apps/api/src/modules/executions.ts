@@ -31,6 +31,7 @@ import {
   eq,
   gte,
   inArray,
+  isNull,
   lt,
   max,
   notInArray,
@@ -65,15 +66,11 @@ export async function announce(
   { notifier, log }: RuntimeDependencies,
   execution: Execution,
 ): Promise<void> {
-  const { id, workspaceId, initiatedBy, status, queueGeneration } = execution;
   try {
-    if (status === 'QUEUED') {
-      const ref = { executionId: id, workspaceId, userId: initiatedBy };
-      await notifier.enqueue(ref, queueGeneration);
-    }
-    await notifier.changed(id);
+    if (execution.status === 'QUEUED') await notifier.enqueue(execution);
+    await notifier.changed(execution.id);
   } catch (err) {
-    log.warn({ err, executionId: id }, 'could not notify workers');
+    log.warn({ err, executionId: execution.id }, 'could not notify workers');
   }
 }
 
@@ -341,7 +338,7 @@ export const executionRoutes =
               cost,
             })
             .from(usageRecord)
-            .where(gte(usageRecord.createdAt, since))
+            .where(and(gte(usageRecord.createdAt, since), isNull(usageRecord.error)))
             .groupBy(usageRecord.model)
             .orderBy(asc(usageRecord.model));
           const costs = await tx

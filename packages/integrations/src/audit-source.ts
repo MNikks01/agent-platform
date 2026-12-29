@@ -1,4 +1,4 @@
-import type { AuditSource } from '@platform/agents';
+import type { AuditSource } from '@platform/agents/security-analyst';
 import { schema, withContext, type Database } from '@platform/database';
 import { and, desc, eq, gte, lt } from 'drizzle-orm';
 

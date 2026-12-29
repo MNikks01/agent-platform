@@ -5,7 +5,7 @@ import swagger from '@fastify/swagger';
 import swaggerUi from '@fastify/swagger-ui';
 import type { AgentRegistry } from '@platform/agent-runtime';
 import type { Database } from '@platform/database';
-import { createNotifier, createQueue } from '@platform/messaging';
+import { createNotifier, createQueues, createRoster } from '@platform/messaging';
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from 'fastify';
 import {
   jsonSchemaTransform,
@@ -21,10 +21,13 @@ import { accountRoutes } from './modules/account.ts';
 import { approvalRoutes } from './modules/approvals.ts';
 import { auditRoutes } from './modules/audit.ts';
 import { createAuth, registerAuthRoutes } from './modules/auth.ts';
+import { exportRoutes } from './modules/export.ts';
+import { performanceRoutes } from './modules/performance.ts';
 import { evaluationRoutes } from './modules/evaluations.ts';
 import { agentSettingsRoutes } from './modules/agent-settings.ts';
 import { executionRoutes } from './modules/executions.ts';
 import { registerHealthRoutes } from './modules/health.ts';
+import { feedbackRoutes } from './modules/feedback.ts';
 import { integrationRoutes } from './modules/integrations.ts';
 import { invitationRoutes } from './modules/invitations.ts';
 import { memberRoutes } from './modules/members.ts';
@@ -85,9 +88,9 @@ export async function buildApp({
     await app.register(swaggerUi, { routePrefix: '/docs' });
   }
 
-  const queue = createQueue(redis);
-  app.addHook('onClose', () => queue.close());
-  const runtime = { config, db, agents, notifier: createNotifier(queue, redis), log };
+  const queues = createQueues(redis);
+  app.addHook('onClose', () => queues.close());
+  const runtime = { config, db, agents, notifier: createNotifier(queues, redis), log };
   const auth = createAuth(config, db, log);
   await app.register(async (routes) => {
     // Inside this scope a route that does not declare who may call it stops startup.
@@ -100,12 +103,15 @@ export async function buildApp({
         await v1.register(workspaceRoutes(db));
         await v1.register(memberRoutes(db));
         await v1.register(invitationRoutes(db, config));
-        await v1.register(auditRoutes(db));
+        await v1.register(auditRoutes(db, config));
         await v1.register(integrationRoutes(db, config));
         await v1.register(evaluationRoutes(agents));
         await v1.register(agentSettingsRoutes(db, agents));
         await v1.register(executionRoutes(runtime));
         await v1.register(approvalRoutes(runtime));
+        await v1.register(performanceRoutes(db, agents, createRoster(redis)));
+        await v1.register(feedbackRoutes(db, agents));
+        await v1.register(exportRoutes(db, config));
         await v1.register(streamRoutes(db, redis, agents));
       },
       { prefix: '/api/v1' },

@@ -2,11 +2,10 @@
 import { useState } from 'react';
 import { Budget } from '../../../../components/budget.tsx';
 import { DayChart } from '../../../../components/day-chart.tsx';
-import { controlClass, Failure, Field, Loading, Table } from '../../../../components/ui.tsx';
+import { Period } from '../../../../components/period.tsx';
+import { Failure, Loading, Row, Table } from '../../../../components/ui.tsx';
 import { dollars } from '../../../../lib/format.ts';
 import { useAgentName, useUsage } from '../../../../lib/queries.ts';
-
-const PERIODS = [7, 30, 90, 365];
 
 export default function Usage() {
   const [days, setDays] = useState(30);
@@ -15,24 +14,7 @@ export default function Usage() {
   return (
     <>
       <h1 className="mb-6">Usage and costs</h1>
-      <div className="mb-10 max-w-60">
-        <Field label="Period">
-          {(ids) => (
-            <select
-              {...ids}
-              value={days}
-              onChange={({ target }) => setDays(Number(target.value))}
-              className={controlClass}
-            >
-              {PERIODS.map((period) => (
-                <option key={period} value={period}>
-                  Last {period} days
-                </option>
-              ))}
-            </select>
-          )}
-        </Field>
-      </div>
+      <Period days={days} onChange={setDays} />
       <Failure error={error} />
       {!data && !error && <Loading />}
       {data && (
@@ -103,13 +85,3 @@ export default function Usage() {
     </>
   );
 }
-
-const Row = ({ cells }: { cells: (string | number)[] }) => (
-  <tr className="border-b border-line">
-    {cells.map((cell, index) => (
-      <td key={index} className={`py-3 pr-4 ${index ? 'whitespace-nowrap' : 'font-semibold'}`}>
-        {cell.toLocaleString()}
-      </td>
-    ))}
-  </tr>
-);

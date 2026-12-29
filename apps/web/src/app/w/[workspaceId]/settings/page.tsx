@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { AccountForm } from '../../../../components/account-form.tsx';
 import { Connections } from '../../../../components/connections.tsx';
 import { Button, controlClass, Failure, Field } from '../../../../components/ui.tsx';
-import { api } from '../../../../lib/api.ts';
+import { api, apiUrl } from '../../../../lib/api.ts';
 import { useCan, useWorkspace, useWorkspaceId } from '../../../../lib/queries.ts';
 
 export default function Settings() {
@@ -13,8 +13,27 @@ export default function Settings() {
     <div className="space-y-14">
       <General />
       <Connections />
+      {useCan('workspace:export') && <ExportWorkspace />}
       {useCan('workspace:delete') && <DeleteWorkspace />}
     </div>
+  );
+}
+
+function ExportWorkspace() {
+  const id = useWorkspaceId();
+  return (
+    <section>
+      <h2>Export this workspace</h2>
+      <p className="mt-3 mb-5 max-w-prose">
+        One file with its members, runs, reports, approvals, costs and audit log, one JSON object
+        for each line. Passwords and keys of connections are left out. The file can hold
+        confidential text, and the audit log records the export.
+      </p>
+      {/* The browser writes it to disk as it arrives, so a large workspace needs no memory here. */}
+      <Button onClick={() => window.location.assign(apiUrl(`/workspaces/${id}/export`))}>
+        Download everything
+      </Button>
+    </section>
   );
 }
 
@@ -28,7 +47,8 @@ function DeleteWorkspace() {
       <section>
         <h2>Delete this workspace</h2>
         <p className="mt-3 mb-5 max-w-prose">
-          Its runs, reports, connections and audit log are erased for everyone.
+          Its runs, reports, connections and audit log are erased for everyone. Export it first if
+          you may need them.
         </p>
         <Button onClick={() => setOpen(true)}>Delete workspace</Button>
       </section>
@@ -85,6 +105,7 @@ function General() {
           name: form.get('name'),
           allowSelfApproval: form.get('allowSelfApproval') === 'on',
           monthlyBudgetUsd: Number(form.get('monthlyBudgetUsd')),
+          runRetentionDays: Number(form.get('runRetentionDays')) || null,
         });
       }}
     >
@@ -130,6 +151,23 @@ function General() {
               step={1}
               required
               defaultValue={data.monthlyBudgetUsd}
+              className={controlClass}
+            />
+          )}
+        </Field>
+        <Field
+          label="Erase finished runs after, days"
+          hint="Their reports, steps and costs go too, within an hour, and nobody can bring them back. At least 31. Empty keeps them. The audit log stays."
+        >
+          {(ids) => (
+            <input
+              {...ids}
+              name="runRetentionDays"
+              type="number"
+              min={31}
+              max={3650}
+              step={1}
+              defaultValue={data.runRetentionDays ?? ''}
               className={controlClass}
             />
           )}

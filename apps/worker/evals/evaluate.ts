@@ -1,6 +1,8 @@
 import { RunError, type Agent, type LanguageModel } from '@platform/agent-runtime';
-import { drive } from '@platform/agents/evals';
+import { drive } from '@platform/agents/evals/shared';
 import type { EvaluationRun } from '@platform/contracts';
+import { createHash } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
 
 /** Runs an agent with the chosen model and gives its report. */
 type Run = (agent: Agent, input: object) => Promise<unknown>;
@@ -21,11 +23,32 @@ const UNREACHABLE = new Set([
 
 export type Outcome = Pick<
   EvaluationRun,
-  'agentId' | 'agentVersion' | 'tokens' | 'costMicroUsd' | 'cases'
+  'agentId' | 'agentVersion' | 'prompts' | 'tokens' | 'costMicroUsd' | 'cases'
 > & {
   /** Why the evaluation ended early. Its result must not be kept. */
   stopped?: string;
 };
+
+const fingerprint = (...parts: (string | Buffer)[]) => {
+  const hash = createHash('sha256');
+  for (const part of parts) hash.update(part).update('\0');
+  return hash.digest('hex').slice(0, 8);
+};
+
+/** Some prompts name the day, which does not make another version of them. */
+export const promptVersion = (system: string) =>
+  fingerprint(system.replace(/\d{4}-\d{2}-\d{2}/g, 'DATE'));
+
+/** Changes with any file that says what a case holds, expects or how it is judged. */
+export function datasetOf(folders: URL[], files: URL[]): string {
+  const cases = folders.flatMap((folder) =>
+    readdirSync(folder)
+      .filter((name) => !name.endsWith('.test.ts'))
+      .toSorted()
+      .map((name) => new URL(name, folder)),
+  );
+  return fingerprint(...[...cases, ...files].map((file) => readFileSync(file)));
+}
 
 export async function evaluate(
   cases: readonly Case[],
@@ -39,14 +62,22 @@ export async function evaluate(
   const outcome: Outcome = {
     agentId: '',
     agentVersion: '',
+    prompts: [],
     tokens: 0,
     costMicroUsd: 0,
     cases: [],
   };
+  const prompts = new Set<string>();
+  const observed: LanguageModel = {
+    generate(request, ...rest) {
+      prompts.add(promptVersion(request.system));
+      return model.generate(request, ...rest);
+    },
+  };
   const run: Run = async (agent, input) => {
     outcome.agentId = agent.id;
     outcome.agentVersion = agent.version;
-    const { output, usage } = await drive(agent, { ...input, model: modelName }, model);
+    const { output, usage } = await drive(agent, { ...input, model: modelName }, observed);
     outcome.tokens = (outcome.tokens ?? 0) + usage.tokens;
     outcome.costMicroUsd =
       outcome.costMicroUsd === null || usage.costMicroUsd === null
@@ -72,5 +103,6 @@ export async function evaluate(
   };
   if (parallel) await Promise.all(cases.map(judge));
   else for (const test of cases) await judge(test);
+  outcome.prompts = [...prompts].toSorted();
   return outcome;
 }

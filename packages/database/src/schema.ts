@@ -2,6 +2,7 @@ import {
   APPROVAL_STATUSES,
   EVENT_TYPES,
   EXECUTION_STATUSES,
+  FEEDBACK_PROBLEMS,
   INTEGRATION_KINDS,
   MODES,
   RISK_LEVELS,
@@ -14,7 +15,9 @@ import { sql, type SQL } from 'drizzle-orm';
 import {
   bigint,
   boolean,
+  check,
   doublePrecision,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -31,6 +34,8 @@ import {
 } from 'drizzle-orm/pg-core';
 
 /** The login role the application uses. It owns nothing and cannot bypass row-level security. */
+/** Reads the audit logs of all workspaces, and nothing else. It may sign in once it has a password. */
+export const AUDITOR_ROLE = 'platform_auditor';
 export const APP_ROLE = 'platform_app';
 const appRole = pgRole(APP_ROLE).existing();
 
@@ -159,6 +164,8 @@ export const workspace = pgTable(
     allowSelfApproval: boolean('allow_self_approval').notNull().default(true),
     /** Whole US dollars of estimated model cost per calendar month, UTC. */
     monthlyBudgetUsd: integer('monthly_budget_usd').notNull().default(50),
+    /** Finished runs are erased this many days after their end. Null: never. */
+    runRetentionDays: integer('run_retention_days'),
     /** The month (UTC) whose budget owners were warned about, such as 2026-12. */
     budgetWarnedFor: text('budget_warned_for'),
     createdAt: createdAt(),
@@ -167,6 +174,7 @@ export const workspace = pgTable(
   () => {
     const isCurrent = inWorkspace(sql`id`);
     return [
+      check('workspace_retention_covers_a_month', sql`run_retention_days >= 31`),
       policy(
         'workspace_select',
         'select',
@@ -232,6 +240,38 @@ export const workspaceInvitation = pgTable(
   ],
 );
 
+/**
+ * Every few seconds a worker seals the new entries of a workspace. The hash covers them and the seal
+ * before, so a change to anything sealed no longer fits (docs/adr/0012). The application only reads this.
+ */
+export const auditSeal = pgTable(
+  'audit_seal',
+  {
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspace.id, { onDelete: 'cascade' }),
+    /** 1, 2, 3 and so on for each workspace. */
+    number: integer('number').notNull(),
+    entries: integer('entries').notNull(),
+    hash: text('hash').notNull(),
+    sealedAt: time('sealed_at').notNull().defaultNow(),
+    /** Made by a worker with a key that the database never sees. */
+    signature: text('signature'),
+    /** When a copy was written to storage that nobody can overwrite. */
+    archivedAt: time('archived_at'),
+  },
+  (t) => [
+    primaryKey({ columns: [t.workspaceId, t.number] }),
+    policy('audit_seal_select', 'select', inWorkspace(sql`workspace_id`)),
+    index('audit_seal_unsigned_idx')
+      .on(t.workspaceId, t.number)
+      .where(sql`signature is null`),
+    index('audit_seal_uncopied_idx')
+      .on(t.workspaceId, t.number)
+      .where(sql`archived_at is null`),
+  ],
+);
+
 export const auditLog = pgTable(
   'audit_log',
   {
@@ -246,8 +286,17 @@ export const auditLog = pgTable(
     metadata: jsonb('metadata').$type<Record<string, unknown>>().notNull().default({}),
     requestId: text('request_id').notNull(),
     createdAt: createdAt(),
+    /** The seal that covers it. Null for the first seconds. */
+    seal: integer('seal'),
   },
   (t) => [
+    foreignKey({
+      columns: [t.workspaceId, t.seal],
+      foreignColumns: [auditSeal.workspaceId, auditSeal.number],
+    }),
+    index('audit_log_unsealed_idx')
+      .on(t.workspaceId, t.id)
+      .where(sql`seal is null`),
     index('audit_log_workspace_id_idx').on(t.workspaceId, t.id),
     policy('audit_select', 'select', inWorkspace(sql`workspace_id`)),
     policy('audit_insert', 'insert', inWorkspace(sql`workspace_id`)),
@@ -436,6 +485,10 @@ export const usageRecord = pgTable(
     outputTokens: integer('output_tokens').notNull(),
     /** Millionths of a US dollar. Null when the model's price is not known. */
     costMicroUsd: bigint('cost_micro_usd', { mode: 'number' }),
+    /** Until the answer, tries of the client library included. Null for calls from before it was measured. */
+    durationMs: integer('duration_ms'),
+    /** Why there was no answer. Such a call has no tokens and no known price, so it counts as free. */
+    error: text('error'),
     createdAt: createdAt(),
   },
   (t) => [
@@ -447,6 +500,43 @@ export const usageRecord = pgTable(
 );
 
 /** One row for each change, never updated, so a run can always say what applied to it. */
+export const feedbackProblem = pgEnum('feedback_problem', FEEDBACK_PROBLEMS);
+
+/** What a person thinks of a report, once for each person and run. It goes when the run goes. */
+export const feedback = pgTable(
+  'feedback',
+  {
+    workspaceId: workspaceId(),
+    executionId: uuid('execution_id')
+      .notNull()
+      .references(() => agentExecution.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => user.id),
+    agentId: text('agent_id').notNull(),
+    agentVersion: text('agent_version').notNull(),
+    helpful: boolean('helpful').notNull(),
+    /** From 1 to 5. */
+    accuracy: integer('accuracy'),
+    evidence: integer('evidence'),
+    problems: feedbackProblem('problems').array().notNull(),
+    comment: text('comment').notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => {
+    const isOwn = sql`workspace_id = ${currentWorkspace} and user_id = ${currentUser}`;
+    return [
+      primaryKey({ columns: [t.executionId, t.userId] }),
+      index('feedback_workspace_idx').on(t.workspaceId, t.updatedAt),
+      check('feedback_ratings', sql`accuracy between 1 and 5 and evidence between 1 and 5`),
+      policy('feedback_select', 'select', inWorkspace(sql`workspace_id`)),
+      policy('feedback_insert', 'insert', isOwn),
+      policy('feedback_update', 'update', isOwn),
+    ];
+  },
+);
+
 export const agentSettings = pgTable(
   'agent_settings',
   {
@@ -485,12 +575,37 @@ export const integration = pgTable(
     credentialType: text('credential_type').$type<IntegrationCredential['type']>().notNull(),
     /** Encrypted, and bound to this workspace, kind and address. */
     sealedCredential: text('sealed_credential').notNull(),
+    /** When a worker checks next whether it works. */
+    nextCheckAt: time('next_check_at').notNull().defaultNow(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
     primaryKey({ columns: [t.workspaceId, t.kind] }),
     policy('integration_all', 'all', inWorkspace(sql`workspace_id`)),
+  ],
+);
+
+/** A period in which a connection worked, or did not. It goes when the connection goes. */
+export const integrationState = pgTable(
+  'integration_state',
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    kind: integrationKind('kind').notNull(),
+    ok: boolean('ok').notNull(),
+    problem: text('problem'),
+    since: time('since').notNull().defaultNow(),
+    checkedAt: time('checked_at').notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'integration_state_integration_fk',
+      columns: [t.workspaceId, t.kind],
+      foreignColumns: [integration.workspaceId, integration.kind],
+    }).onDelete('cascade'),
+    index('integration_state_idx').on(t.workspaceId, t.kind, t.id),
+    policy('integration_state_all', 'all', inWorkspace(sql`workspace_id`)),
   ],
 );
 

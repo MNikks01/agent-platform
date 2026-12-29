@@ -1,5 +1,5 @@
-import { createResearchAgent } from '@platform/agents';
-import { caseAdapters, researchCases, score } from '@platform/agents/evals';
+import { createResearchAgent } from '@platform/agents/deep-research';
+import { caseAdapters, researchCases, score } from '@platform/agents/evals/deep-research';
 import type { ResearchReport } from '@platform/contracts';
 import { main } from './main.ts';
 

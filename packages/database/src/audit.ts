@@ -4,6 +4,7 @@ import { auditLog } from './schema.ts';
 export type AuditAction =
   | 'workspace.created'
   | 'workspace.updated'
+  | 'workspace.exported'
   | 'member.role_changed'
   | 'member.removed'
   | 'invitation.created'

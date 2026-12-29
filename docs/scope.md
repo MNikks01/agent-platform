@@ -75,7 +75,7 @@ why each gives equal safety for less work. Any of them can be reversed; the last
 - **Managed sandbox for generated code** (26 December 2026), on a free plan while in development, with a
   way to upgrade. The choice is E2B: its free plan needs no card and stops when the credit is used,
   outbound network can be switched off per sandbox, and upgrading changes the plan, not the code. It sits
-  behind an interface owned by the Software Engineering agent, so the provider can be replaced.
+  behind an interface shared by the agents that work on repositories, so the provider can be replaced.
 
 - **All five agents are built** (27 December 2026), in the order of the brief. The proposal to stop after
   two for now is settled by "let's continue with next".

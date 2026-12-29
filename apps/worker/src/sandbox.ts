@@ -1,5 +1,5 @@
 import { ToolError } from '@platform/agent-runtime';
-import type { SandboxAdapter } from '@platform/agents';
+import type { SandboxAdapter } from '@platform/agents/shared';
 import {
   AuthenticationError,
   CommandExitError,

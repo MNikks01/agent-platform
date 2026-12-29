@@ -1,6 +1,6 @@
 import type { LanguageModel } from '@platform/agent-runtime';
-import { createDevopsAgent } from '@platform/agents';
-import { devopsCases, scoreDevops, startCluster } from '@platform/agents/evals';
+import { createDevopsAgent } from '@platform/agents/devops';
+import { devopsCases, scoreDevops, startCluster } from '@platform/agents/evals/devops';
 import type { DevopsReport } from '@platform/contracts';
 import { withContext } from '@platform/database';
 import {
@@ -32,14 +32,14 @@ beforeAll(async () => {
 afterAll(() => Promise.all([r.stop(), cluster.stop()]));
 
 const agent = () =>
-  createDevopsAgent(
-    createCluster({
+  createDevopsAgent({
+    cluster: createCluster({
       connections: (context) =>
         withContext(r.db, context, (tx) => loadConnections(tx, box, context.workspaceId)),
       isInternal,
     }),
-    createReportSource(r.db).devops,
-  );
+    earlierReport: createReportSource(r.db).devops,
+  });
 const model: LanguageModel = {
   generate(request) {
     const { problems } = JSON.parse((request.messages[0] as { content: string }).content) as {
@@ -70,6 +70,46 @@ const check = (connection: Parameters<typeof checkConnection>[0]['connection']) 
     isInternal,
     signal: AbortSignal.timeout(10_000),
   });
+
+// First, because the next test looks at the cluster as often as the agent may.
+it('plans the way to a new version and back, and both work in a real cluster', async () => {
+  const worker = r.worker([agent()], model);
+  const plan = async (image = '') => {
+    const id = await r.start(agent(), { deployment: 'fine/api', image });
+    const { run } = await r.waitFor(id, 'COMPLETED');
+    return (run.output as DevopsReport).rollout!;
+  };
+  const carryOut = async (steps: { command: string | null }[]) => {
+    for (const { command } of steps)
+      if (command) await cluster.kubectl(...command.split(' ').slice(1));
+  };
+  const imageNow = () =>
+    cluster.kubectl(
+      'get',
+      'deployment/api',
+      '-n',
+      'fine',
+      '-o',
+      'jsonpath={..containers[0].image}',
+    );
+  const first = await imageNow();
+  expect((await plan()).checks).toContainEqual(expect.objectContaining({ state: 'blocked' }));
+
+  // The same image under a name without its digest is another revision to Kubernetes.
+  const image = first.replace(/@.*/, '');
+  const deploy = await plan(image);
+  expect(deploy.changes).toEqual([{ container: 'api', before: first, after: image }]);
+  await carryOut(deploy.steps);
+  expect(await imageNow()).toBe(image);
+
+  const back = await plan();
+  expect(back).toMatchObject({ kind: 'rollback', from: 2, to: 1, differs: [] });
+  await carryOut(back.steps);
+  expect(await imageNow()).toBe(first);
+  await carryOut(back.undo);
+  expect(await imageNow()).toBe(image);
+  await worker.stop();
+});
 
 it('finds what is broken in a real cluster, and nothing where nothing is', async () => {
   const worker = r.worker([agent()], model);

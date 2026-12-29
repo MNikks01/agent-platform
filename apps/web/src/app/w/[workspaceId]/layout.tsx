@@ -19,6 +19,8 @@ const SECTIONS = [
   ['runs', 'Runs'],
   ['approvals', 'Approvals'],
   ['usage', 'Usage'],
+  ['performance', 'Performance'],
+  ['feedback', 'Feedback'],
   ['evaluations', 'Test results'],
   ['audit', 'Audit log'],
   ['members', 'Members'],

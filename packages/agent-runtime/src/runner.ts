@@ -34,10 +34,11 @@ const tracer = trace.getTracer('agent-runtime');
 const meter = metrics.getMeter('agent-runtime');
 const duration = meter.createHistogram('agent.execution.active_time', { unit: 'ms' });
 const tokens = meter.createCounter('agent.model.tokens');
+const modelTime = meter.createHistogram('agent.model.duration', { unit: 'ms' });
 
 export interface Notifier {
   /** Asks a worker to pick the run up. Best effort: the sweeper finds runs this misses. */
-  enqueue(ref: ExecutionRef, generation: number): Promise<void>;
+  enqueue(run: Execution): Promise<void>;
   /** Tells open event streams to look again. Best effort: they also look on a timer. */
   changed(executionId: string): Promise<void>;
 }
@@ -417,14 +418,24 @@ class Run {
       async (span) => {
         try {
           const { signal } = controller;
+          const startedAt = performance.now();
+          const took = () => Math.round(performance.now() - startedAt);
           const answer = this.deps.model.generate(
             { ...request, maxOutputTokens },
             { signal, maxRetries },
           );
-          const response = await untilAborted(answer, signal).catch((cause: unknown) => {
-            if (cause instanceof RunError || signal.aborted) throw cause;
-            throw new RunError('MODEL_FAILED', 'The model provider did not answer', { cause });
+          const response = await untilAborted(answer, signal).catch(async (cause: unknown) => {
+            // Stopped from here, which says nothing about the provider.
+            if (signal.aborted) throw cause;
+            const error =
+              cause instanceof RunError
+                ? cause
+                : new RunError('MODEL_FAILED', 'The model provider did not answer', { cause });
+            await this.recordFailedCall(request.model, error.code, took());
+            throw error;
           });
+          const durationMs = took();
+          modelTime.record(durationMs, { 'gen_ai.request.model': request.model });
           const { inputTokens, outputTokens, costMicroUsd } = response;
           span.setAttributes({
             'gen_ai.usage.input_tokens': inputTokens,
@@ -442,6 +453,7 @@ class Run {
               inputTokens,
               outputTokens,
               costMicroUsd,
+              durationMs,
             });
             return updateExecution(tx, ref, {
               from: ['RUNNING'],
@@ -463,6 +475,17 @@ class Run {
           span.end();
         }
       },
+    );
+  }
+
+  private async recordFailedCall(model: string, error: string, durationMs: number) {
+    modelTime.record(durationMs, { 'gen_ai.request.model': model, 'error.type': error });
+    const { workspaceId, executionId } = this.ref;
+    const none = { inputTokens: 0, outputTokens: 0, costMicroUsd: 0 };
+    await this.transaction((tx) =>
+      tx
+        .insert(usageRecord)
+        .values({ workspaceId, executionId, model, durationMs, error, ...none }),
     );
   }
 
@@ -596,8 +619,7 @@ class Run {
     if (row?.status === 'QUEUED') await this.requeue(row);
     if (row?.status === 'CANCELLED') await enqueueParent(this.deps, this.ref, row);
     if (child?.status === 'QUEUED') {
-      const ref = { ...this.ref, executionId: child.id };
-      await notify(this.deps, this.deps.notifier.enqueue(ref, child.queueGeneration));
+      await notify(this.deps, this.deps.notifier.enqueue(child));
     }
   }
 
@@ -616,7 +638,7 @@ class Run {
   }
 
   private requeue(row: Execution) {
-    return notify(this.deps, this.deps.notifier.enqueue(this.ref, row.queueGeneration));
+    return notify(this.deps, this.deps.notifier.enqueue(row));
   }
 
   private changed(): void {
@@ -652,7 +674,7 @@ async function enqueueParent(
     const [row] = await withContext(deps.db, parent, (tx) =>
       tx.select().from(agentExecution).where(eq(agentExecution.id, parentExecutionId)),
     );
-    if (row?.status === 'QUEUED') await deps.notifier.enqueue(parent, row.queueGeneration);
+    if (row?.status === 'QUEUED') await deps.notifier.enqueue(row);
     await deps.notifier.changed(parentExecutionId);
   };
   await notify(deps, wake());
@@ -685,7 +707,7 @@ export async function recoverExecutions(
     };
     const recovered = await withContext(deps.db, ref, (tx) => recover(tx, ref));
     if (recovered?.status === 'QUEUED') {
-      await notify(deps, deps.notifier.enqueue(ref, recovered.queueGeneration));
+      await notify(deps, deps.notifier.enqueue(recovered));
     }
     if (recovered && isFinished(recovered.status)) await enqueueParent(deps, ref, recovered);
     await notify(deps, deps.notifier.changed(ref.executionId));

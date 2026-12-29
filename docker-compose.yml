@@ -92,10 +92,13 @@ services:
       ENCRYPTION_KEYS: *encryption-keys
       INTEGRATION_NETWORKS: *integration-networks
       WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-5}
+      WORKER_AGENTS: ${WORKER_AGENTS:-}
       # From .env or the shell. Empty means that provider is not configured.
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      NVIDIA_API_KEY: ${NVIDIA_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       TAVILY_API_KEY: ${TAVILY_API_KEY:-}
       E2B_API_KEY: ${E2B_API_KEY:-}
     healthcheck:

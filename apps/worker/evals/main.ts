@@ -1,13 +1,15 @@
 import { evaluationRun } from '@platform/contracts';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { z } from 'zod';
 import { loadConfig } from '../src/config.ts';
 import { configuredProviders, createLanguageModel } from '../src/model.ts';
-import { evaluate, type Case } from './evaluate.ts';
+import { datasetOf, evaluate, type Case } from './evaluate.ts';
 
 const RESULTS = new URL('../../../packages/agents/src/evaluation-results.json', import.meta.url);
+const CASES = new URL('../../../packages/agents/evals/', import.meta.url);
 const print = (line: string) => process.stdout.write(`${line}\n`);
 
 /**
@@ -68,7 +70,13 @@ export async function main(
       }).trim();
       const finishedAt = new Date().toISOString();
       const kept = z.array(evaluationRun).parse(JSON.parse(readFileSync(RESULTS, 'utf8')));
-      kept.push(evaluationRun.parse({ ...outcome, model: values.model, finishedAt, commit }));
+      const dataset = datasetOf(
+        [new URL(`${outcome.agentId}/`, CASES), new URL('shared/', CASES)],
+        [pathToFileURL(process.argv[1]!)],
+      );
+      kept.push(
+        evaluationRun.parse({ ...outcome, dataset, model: values.model, finishedAt, commit }),
+      );
       writeFileSync(RESULTS, `${JSON.stringify(kept, null, 2)}\n`);
       print('Added to packages/agents/src/evaluation-results.json. Commit it to show it.');
     }

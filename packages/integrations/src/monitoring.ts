@@ -1,5 +1,5 @@
 import { ToolError } from '@platform/agent-runtime';
-import type { LogQuery, MetricQuery, Monitoring, Point, Span } from '@platform/agents';
+import type { LogQuery, MetricQuery, Monitoring, Point, Span } from '@platform/agents/shared';
 import type { IntegrationKind } from '@platform/contracts';
 import { z } from 'zod';
 import type { Connection, Connections } from './connections.ts';
