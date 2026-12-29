@@ -8,6 +8,7 @@ import {
 import { supervisorReport, type SupervisorReport } from '@platform/contracts';
 import { z } from 'zod';
 import { ask } from '../shared/ask.ts';
+import { cautionsOf, gradeOf, weakest } from './grades.ts';
 import {
   checkPlan,
   inputSchemaOf,
@@ -151,7 +152,7 @@ export function createSupervisor(helpers: Helper[]) {
 
   return defineAgent({
     id: 'supervisor',
-    version: '2',
+    version: '3',
     name: 'Supervisor',
     description:
       'Splits a larger task over up to three of the other agents, one after another, and puts their reports together. Every finding quotes a report. It asks back when the task leaves something important open.',
@@ -310,7 +311,15 @@ adding only facts from the earlier reports that it needs. Keep what it should do
           ({ agentName, task, failure }) =>
             `${agentName} gave no report on "${task}"${failure ? `: ${failure}` : '.'}`,
         );
-        const base = { task: state.input.task, questions: [], subtasks: done };
+        const base = {
+          task: state.input.task,
+          questions: [],
+          subtasks: done,
+          cautions: cautionsOf(
+            done.map(({ id, agentName }) => ({ agentName, report: reports[id] })),
+          ),
+        };
+        const agentOf = new Map(done.map(({ id, agentId }) => [id, agentId]));
         if (unfinished.length === done.length) {
           const summary = 'None of the agents could finish its part, so there is no answer.';
           return {
@@ -338,7 +347,8 @@ adding only facts from the earlier reports that it needs. Keep what it should do
           model: state.input.model,
           system: `Put the reports of several agents together into one answer to the task. Use only what \
 the reports say. For each finding quote the passages it rests on. Keep their caution: a guess stays a \
-guess. Where reports say different things, list it under "conflicts" and do not decide who is right. \
+guess, in the summary too. A cause that its report calls "weak" and a claim that is "unverified" or \
+"disputed" are guesses: say so in the same sentence, with a word such as "may". Where reports say different things, list it under "conflicts" and do not decide who is right. \
 ${UNTRUSTED}`,
           messages: [
             {
@@ -378,10 +388,15 @@ ${UNTRUSTED}`,
         const { summary, findings, conflicts, open } = written;
         const isReport = (id: string) => Object.hasOwn(reports, id);
         const proved = findings.flatMap(({ text, evidence }) => {
-          const found = evidence.filter(
-            ({ subtask, quote }) => isReport(subtask) && standsIn(reports[subtask], quote),
-          );
-          return found.length ? [{ text, evidence: found }] : [];
+          const found = evidence
+            .filter(({ subtask, quote }) => isReport(subtask) && standsIn(reports[subtask], quote))
+            .map(({ subtask, quote }) => ({
+              subtask,
+              quote,
+              grade: gradeOf(agentOf.get(subtask)!, reports[subtask], quote),
+            }));
+          if (!found.length) return [];
+          return [{ text, grade: weakest(found.map(({ grade }) => grade)), evidence: found }];
         });
         const dropped = findings.length - proved.length;
         return {

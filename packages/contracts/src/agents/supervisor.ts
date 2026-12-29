@@ -2,6 +2,10 @@ import { z } from 'zod';
 
 /** What the Supervisor returns. The web app shows it. */
 
+/** How certain a report is of a passage. Set by code. `conflicting`: its sources contradict each other. */
+export const grade = z.enum(['verified', 'probable', 'unverified', 'conflicting']);
+export type Grade = z.output<typeof grade>;
+
 export const supervisorReport = z.object({
   task: z.string(),
   /** `needs_answer`: it asked back and started nothing. `partly`: some of the work has no result. */
@@ -24,11 +28,17 @@ export const supervisorReport = z.object({
     }),
   ),
   summary: z.string(),
+  /** What the reports themselves call a guess or disputed, collected by code. Absent in older reports. */
+  cautions: z.array(z.string()).optional(),
   /** Each rests on a passage that code found in the report of the subtask named. */
   findings: z.array(
     z.object({
       text: z.string(),
-      evidence: z.array(z.object({ subtask: z.string(), quote: z.string() })),
+      /** The weakest grade of its passages. Absent in older reports. */
+      grade: grade.optional(),
+      evidence: z.array(
+        z.object({ subtask: z.string(), quote: z.string(), grade: grade.optional() }),
+      ),
     }),
   ),
   /** Where the reports say different things. It is shown, not settled. `between` can be empty. */

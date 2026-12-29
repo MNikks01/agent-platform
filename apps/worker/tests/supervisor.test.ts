@@ -146,6 +146,9 @@ it('asks one agent after the other, hands on what is known, and quotes their rep
   ]);
   expect(report.findings).toHaveLength(1);
   expect(report.findings[0]!.evidence).toHaveLength(2);
+  // Nothing is known about how these two agents grade themselves.
+  expect(report.findings[0]!.grade).toBe('unverified');
+  expect(report.cautions).toEqual([]);
   // A conflict is never lost, even if the model does not say between whom.
   expect(report.conflicts).toEqual([
     { about: 'The cause', between: ['cluster', 'code'] },

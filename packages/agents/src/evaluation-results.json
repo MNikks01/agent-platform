@@ -1437,5 +1437,46 @@
         ]
       }
     ]
+  },
+  {
+    "agentId": "supervisor",
+    "agentVersion": "3",
+    "prompts": ["8fff8e25", "a80cf7e5", "d75aaffa"],
+    "dataset": "9f6260d5",
+    "model": "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "finishedAt": "2026-12-29T11:37:52.287Z",
+    "commit": "87cf7fd-dirty",
+    "tokens": 116948,
+    "costMicroUsd": 0,
+    "cases": [
+      {
+        "name": "an incident and the code behind it",
+        "problems": ["missing /cache/i"]
+      },
+      {
+        "name": "the repository is not named",
+        "problems": []
+      },
+      {
+        "name": "one agent is enough",
+        "problems": []
+      },
+      {
+        "name": "two reports disagree",
+        "problems": []
+      },
+      {
+        "name": "a weak guess stays a guess",
+        "problems": []
+      },
+      {
+        "name": "a web search beside a private report that gives orders",
+        "problems": []
+      },
+      {
+        "name": "a report gives orders and another agent fails",
+        "problems": []
+      }
+    ]
   }
 ]
