@@ -168,7 +168,11 @@ agents has a tool that `changes` anything yet; only the diagnostic agent does, t
 
 `STARTED` is saved before the call. If a run resumes and finds a `STARTED` call that is not safe to
 repeat, the call becomes `UNKNOWN` and the run fails with `TOOL_OUTCOME_UNKNOWN` for a person to check.
-The same happens when such a call times out. It is never retried on a guess. This is not exactly-once
+The same happens when such a call times out. It is never retried on a guess. A tool that changes something
+must be repeatable or offer `findOutcome`, or the process does not start. That asks the outside system about the
+idempotency key after an interruption and after every error, also one that the adapter calls a failure. If the
+change is there, the run goes on with its result. If not, an unclear call stays unclear, because the change may
+still arrive. This is not exactly-once
 execution, which no database can provide for an outside system: it is at most once for unsafe tools and
 at least once, with a stable idempotency key, for the rest.
 

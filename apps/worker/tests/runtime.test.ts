@@ -1,4 +1,5 @@
 import {
+  createRegistry,
   defineAgent,
   defineHandoff,
   defineTool,
@@ -963,7 +964,7 @@ describe('execution modes', () => {
   const versatile = (defaultMode?: Mode) => {
     const effects: string[] = [];
     const tools = (['reads', 'prepares', 'changes'] as const).map((effect) =>
-      testTool({ name: effect, effect }, async () => {
+      testTool({ name: effect, effect, repeatable: true }, async () => {
         effects.push(effect);
         return effect;
       }),
@@ -1058,7 +1059,9 @@ describe('execution modes', () => {
     const agent = testAgent(
       [
         testTool({ name: 'read' }, async () => page),
-        testTool({ name: 'changes', effect: 'changes' }, async () => effects.push('changes')),
+        testTool({ name: 'changes', effect: 'changes', repeatable: true }, async () =>
+          effects.push('changes'),
+        ),
         testTool({ name: 'guarded', risk: 'high' }, async () => effects.push('guarded')),
       ],
       {
@@ -1117,10 +1120,14 @@ describe('crash recovery', () => {
     });
 
   /** A run whose worker vanished during its first tool call. */
-  const interrupted = async (repeatable: boolean) => {
+  const interrupted = async (
+    repeatable: boolean,
+    findOutcome?: NonNullable<ToolDefinition['findOutcome']>,
+  ) => {
     const keys: string[] = [];
     let hang = true;
-    const tool = testTool({ repeatable, timeoutMs: 60_000 }, async (_input, context) => {
+    const more = { repeatable, timeoutMs: 60_000, ...(findOutcome && { findOutcome }) };
+    const tool = testTool(more, async (_input, context) => {
       keys.push(context.idempotencyKey);
       if (hang) await new Promise(() => {});
       return 'ok';
@@ -1163,6 +1170,88 @@ describe('crash recovery', () => {
     expect(run.error?.code).toBe('TOOL_OUTCOME_UNKNOWN');
     expect(calls[0]?.status).toBe('UNKNOWN');
     expect(keys).toHaveLength(1);
+  });
+
+  it('asks the outside system how an interrupted call ended, and goes on if it was done', async () => {
+    const asked: string[] = [];
+    const { id, keys } = await interrupted(false, async (_input, { idempotencyKey }) => {
+      asked.push(idempotencyKey);
+      return { output: 'found' };
+    });
+    const { run, calls } = await r.waitFor(id, 'COMPLETED');
+    expect(run.output).toBe('found');
+    expect(calls).toMatchObject([{ status: 'SUCCEEDED', output: 'found' }]);
+    expect(keys).toHaveLength(1);
+    expect(asked).toEqual(keys);
+  });
+
+  it.each([
+    ['finds nothing, because it may still come', async () => undefined],
+    ['does not answer', () => Promise.reject(new ToolError('UNREACHABLE', 'No answer'))],
+  ])('leaves an interrupted call to a person if the outside system %s', async (_, findOutcome) => {
+    const { id, keys } = await interrupted(false, findOutcome);
+    const { run, calls } = await r.waitFor(id, 'FAILED');
+    expect(run.error?.code).toBe('TOOL_OUTCOME_UNKNOWN');
+    expect(calls[0]?.status).toBe('UNKNOWN');
+    expect(keys).toHaveLength(1);
+  });
+
+  /** An adapter that makes its change, and then ends in some other way than by answering. */
+  const acting = (end: () => Promise<unknown>, more: Partial<ToolDefinition> = {}) => {
+    const done = new Map<string, unknown>();
+    const change = testTool(
+      {
+        findOutcome: async (_input, { idempotencyKey }) =>
+          done.has(idempotencyKey) ? { output: done.get(idempotencyKey) } : undefined,
+        ...more,
+      },
+      (_input, { idempotencyKey }) => {
+        done.set(idempotencyKey, 'changed');
+        return end();
+      },
+    );
+    // Tries again when it is told that nothing happened, as a model would.
+    const agent = testAgent([change], {
+      async first({ callByName }) {
+        const once = () => callByName('test.tool', { target: 'x' });
+        return { done: await once().catch(once) };
+      },
+    });
+    return { agent, done };
+  };
+
+  it.each([
+    ['never answers', () => new Promise(() => {}), { timeoutMs: 300 }],
+    [
+      'calls its timeout a failure',
+      () => Promise.reject(new ToolError('TIMEOUT', 'It took too long')),
+      {},
+    ],
+  ])('does not make a change twice when the adapter %s', async (_, end, more) => {
+    const { agent, done } = acting(end, more);
+    work([agent]);
+    const { run, calls } = await r.waitFor(await r.start(agent, {}), 'COMPLETED');
+    expect(run.output).toBe('changed');
+    expect(done.size).toBe(1);
+    expect(calls).toHaveLength(1);
+  });
+
+  it('believes a failure only if the outside system could be asked', async () => {
+    const end = () => Promise.reject(new ToolError('TIMEOUT', 'It took too long'));
+    const findOutcome = () => Promise.reject(new Error('No answer'));
+    const { agent, done } = acting(end, { findOutcome });
+    work([agent]);
+    const { run } = await r.waitFor(await r.start(agent, {}), 'FAILED');
+    expect(run.error?.code).toBe('TOOL_OUTCOME_UNKNOWN');
+    expect(done.size).toBe(1);
+  });
+
+  it('refuses at the start a tool that makes changes and cannot be asked about them', () => {
+    const change = (more: Partial<ToolDefinition>) =>
+      createRegistry([testAgent([testTool({ effect: 'changes', ...more }, async () => null)], {})]);
+    expect(() => change({})).toThrow('cannot say whether it did');
+    expect(change({ repeatable: true }).size).toBe(1);
+    expect(change({ findOutcome: async () => undefined }).size).toBe(1);
   });
 
   it('does not record a failure for a call it stopped only because the worker froze', async () => {

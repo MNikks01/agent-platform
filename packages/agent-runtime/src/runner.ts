@@ -244,6 +244,9 @@ class Run {
         throw error;
       }
     };
+    const goOn = () => {
+      if (stopped) throw stopped as Error;
+    };
     const { signal } = this.controller;
     const callTool = createToolCaller({
       ref: this.ref,
@@ -254,6 +257,7 @@ class Run {
       maxCostUsd: this.maxCostUsd,
       stepNumber: stepsUsed,
       signal,
+      goOn,
       transaction: (work) => this.transaction(work),
     });
     let usedModel = false;
@@ -282,7 +286,10 @@ class Run {
           callByName: call,
           generate: (request) => {
             usedModel = true;
-            return track(() => this.generate(request, limits.maxTokens, limits.maxModelRetries));
+            return track(async () => {
+              goOn();
+              return this.generate(request, limits.maxTokens, limits.maxModelRetries);
+            });
           },
         });
         return await untilAborted(work, signal);

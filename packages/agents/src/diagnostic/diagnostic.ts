@@ -36,7 +36,7 @@ const echo = defineTool({
 
 const guarded = defineTool({
   name: 'diagnostic.guarded',
-  version: '1',
+  version: '2',
   description: 'Changes nothing. It is marked high risk so that it always needs approval.',
   input: z.object({ note }),
   output: z.object({ note }),
@@ -44,7 +44,7 @@ const guarded = defineTool({
   risk: 'high',
   // It stands in for a real change, to try out modes and approvals.
   effect: 'changes',
-  repeatable: false,
+  repeatable: true,
   timeoutMs: 5_000,
   maxOutputBytes: 10_000,
   maxPerMinute: 60,

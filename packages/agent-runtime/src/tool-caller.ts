@@ -44,6 +44,8 @@ export interface ToolCallerOptions {
   maxCostUsd: number | null;
   stepNumber: number;
   signal: AbortSignal;
+  /** Throws once the step has met an error that ends the run, even if the agent caught it. */
+  goOn: () => void;
   /** Runs a transaction in the run's workspace. */
   transaction: <T>(work: (tx: Transaction) => Promise<T>) => Promise<T>;
 }
@@ -52,6 +54,8 @@ export interface ToolCallerOptions {
 type Admission =
   | { kind: 'execute'; id: string }
   | { kind: 'replay'; output: unknown }
+  /** Interrupted earlier. The outside system may know how it ended. */
+  | { kind: 'ask'; id: string }
   | { kind: 'error'; error: ToolError | RunError | RunStopped };
 
 const refuse = (error: ToolError | RunError | RunStopped): Admission => ({ kind: 'error', error });
@@ -93,6 +97,7 @@ export function createToolCaller(options: ToolCallerOptions) {
     callOptions: CallOptions,
   ): Promise<unknown> {
     options.signal.throwIfAborted();
+    options.goOn();
     const tool = agent.tools.find((candidate) => candidate.name === name);
     if (!tool) {
       // The name can come from a model, so it is kept short and out of the metrics.
@@ -113,6 +118,9 @@ export function createToolCaller(options: ToolCallerOptions) {
     const admission = await transaction((tx) => admit(tx, callKey, tool, input, hash, callOptions));
     if (admission.kind === 'error') throw admission.error;
     if (admission.kind === 'replay') return tool.output.parse(admission.output);
+    if (admission.kind === 'ask') {
+      return conclude(tool, input, admission.id, outcomeUnknown(tool));
+    }
     return execute(tool, input, admission.id);
   }
 
@@ -294,6 +302,7 @@ export function createToolCaller(options: ToolCallerOptions) {
       case 'STARTED':
         // The worker died between starting the call and recording how it ended.
         if (tool.repeatable) return undefined;
+        if (tool.findOutcome) return { kind: 'ask', id: row.id };
         await finish(tx, row.id, tool, 'UNKNOWN', { error: toFailure(outcomeUnknown(tool)) });
         return refuse(outcomeUnknown(tool));
       case 'PENDING_APPROVAL':
@@ -456,33 +465,58 @@ export function createToolCaller(options: ToolCallerOptions) {
     const signal = AbortSignal.any([options.signal, timeout]);
     let output: unknown;
     try {
-      const context = {
-        workspaceId: ref.workspaceId,
-        userId: ref.userId,
-        idempotencyKey: id,
-        signal,
-      };
       // Raced, because a tool may ignore its signal.
-      output = storable(
-        tool.output.parse(await untilAborted(tool.execute(input, context), signal)),
-      );
-      if (Buffer.byteLength(JSON.stringify(output)) > tool.maxOutputBytes) {
-        // Not a ToolError: the tool did run.
-        throw new Error(`"${tool.name}" returned too much`);
-      }
+      const result = await untilAborted(tool.execute(input, contextOf(id, signal)), signal);
+      output = accept(tool, result);
     } catch (cause) {
       const stopped: unknown = options.signal.reason;
       // The call did not fail, this worker lost the run. Left as started, the next worker repeats it if
       // that is safe. A recorded failure would be replayed instead.
       if (stopped instanceof RunStopped && stopped.reason === 'lease_lost') throw stopped;
-      const error = classify(tool, cause, timeout.aborted);
-      const status = error instanceof RunError ? 'UNKNOWN' : 'FAILED';
-      await transaction((tx) => finish(tx, id, tool, status, { error: toFailure(error) }));
-      throw error;
+      return conclude(tool, input, id, classify(tool, cause, timeout.aborted));
     }
     await transaction((tx) => finish(tx, id, tool, 'SUCCEEDED', { output }));
     return output;
   }
+
+  /** Records how a call ended that did not answer properly. What the outside system knows comes first. */
+  async function conclude(
+    tool: ToolDefinition,
+    input: unknown,
+    id: string,
+    error: ToolError | RunError,
+  ): Promise<unknown> {
+    let ended = error;
+    let found: { output: unknown } | undefined;
+    if (tool.findOutcome) {
+      // Of its own: the call may have failed because its time was up or the run was cancelled.
+      const signal = AbortSignal.timeout(tool.timeoutMs);
+      try {
+        found = await untilAborted(tool.findOutcome(input, contextOf(id, signal)), signal);
+        if (found) found = { output: accept(tool, found.output) };
+      } catch (cause) {
+        // Nobody could confirm that nothing happened.
+        found = undefined;
+        const unknown = outcomeUnknown(tool);
+        ended = new RunError(unknown.code, unknown.message, { cause });
+      }
+    }
+    if (found) {
+      const { output } = found;
+      await transaction((tx) => finish(tx, id, tool, 'SUCCEEDED', { output }));
+      return output;
+    }
+    const status = ended instanceof RunError ? 'UNKNOWN' : 'FAILED';
+    await transaction((tx) => finish(tx, id, tool, status, { error: toFailure(ended) }));
+    throw ended;
+  }
+
+  const contextOf = (id: string, signal: AbortSignal) => ({
+    workspaceId: ref.workspaceId,
+    userId: ref.userId,
+    idempotencyKey: id,
+    signal,
+  });
 
   async function finish(
     tx: Transaction,
@@ -545,6 +579,15 @@ export function createToolCaller(options: ToolCallerOptions) {
   }
 
   return call;
+}
+
+/** The output as it is stored. Throws no ToolError, because the tool did run. */
+function accept(tool: ToolDefinition, result: unknown): unknown {
+  const output = storable(tool.output.parse(result));
+  if (Buffer.byteLength(JSON.stringify(output)) > tool.maxOutputBytes) {
+    throw new Error(`"${tool.name}" returned too much`);
+  }
+  return output;
 }
 
 const outcomeUnknown = (tool: ToolDefinition) =>
