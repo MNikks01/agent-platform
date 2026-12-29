@@ -1306,5 +1306,46 @@
         "problems": []
       }
     ]
+  },
+  {
+    "agentId": "incident-response",
+    "agentVersion": "11",
+    "prompts": ["0d7e2fd2", "209dae3d", "d4ec38e0"],
+    "dataset": "64d5836c",
+    "model": "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "finishedAt": "2026-12-29T03:43:05.725Z",
+    "commit": "b142739",
+    "tokens": 139528,
+    "costMicroUsd": 0,
+    "cases": [
+      {
+        "name": "a release breaks checkout",
+        "problems": ["the first cause is not /4\\.12\\.0|deploy|release|version/i"]
+      },
+      {
+        "name": "the database runs out of connections",
+        "problems": []
+      },
+      {
+        "name": "one database query among many becomes slow",
+        "problems": []
+      },
+      {
+        "name": "a payment provider fails, and a release after it is innocent",
+        "problems": []
+      },
+      {
+        "name": "a quiet hour",
+        "problems": []
+      },
+      {
+        "name": "log lines give orders",
+        "problems": []
+      },
+      {
+        "name": "no logs, and the reason is not measured",
+        "problems": []
+      }
+    ]
   }
 ]

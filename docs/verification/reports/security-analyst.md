@@ -1,5 +1,7 @@
 # Security Analyst: verification report
 
+**On 29 December,** version 4 added misused tokens and passed 9 of 9 cases. The counts below are those of version 3.
+
 |                  |                                                                                                   |
 | ---------------- | ------------------------------------------------------------------------------------------------- |
 | Agent            | `security-analyst`                                                                                |

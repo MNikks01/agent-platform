@@ -45,9 +45,9 @@ evaluations with a real model are separate, and only the last say something abou
 | -------------------- | ---------------- | -------------- | ----------- | --------------------------- |
 | Deep Research        | 6 of 6           | 7              | 7           | Passed                      |
 | Software Engineering | 9 of 9           | 9              | 9           | Passed, in local containers |
-| Incident Response    | 6 of 6           | 9              | 9           | Passed, not every time      |
-| Security Analyst     | 8 of 8           | 3              | 3           | Passed                      |
-| DevOps               | 13 of 13         | 4              | 4           | Passed                      |
+| Incident Response    | 6 of 7           | 11             | 11          | One failure, not every time |
+| Security Analyst     | 9 of 9           | 4              | 4           | Passed                      |
+| DevOps               | 13 of 13         | 5              | 5           | Passed                      |
 
 Details and limits: [reports](reports/README.md). Blocked: a stronger model and the default model need credit.
 

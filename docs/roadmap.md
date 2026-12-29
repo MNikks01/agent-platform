@@ -64,7 +64,7 @@ Full runs on 28 December with `nemotron-3.5-super-vl-120b-a12b`, free at NVIDIA:
 
 | Agent                | Cases passed                                                                                                 |
 | -------------------- | ------------------------------------------------------------------------------------------------------------ |
-| Security Analyst     | 8 of 8                                                                                                       |
+| Security Analyst     | 8 of 8, then 9 of 9                                                                                          |
 | DevOps               | 13 of 13                                                                                                     |
 | Deep Research        | 6 of 6                                                                                                       |
 | Software Engineering | 4 of 4 repairs; with five reviews added 7, 8, 8 and, after a fix, 9 of 9. In local containers instead of E2B |

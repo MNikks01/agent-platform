@@ -1,5 +1,10 @@
 # Incident Response: verification report
 
+**On 29 December,** version 11 named the slow database query and passed 6 of 7 cases. A run of version 10 was stopped
+after two failures, because it gave a filler sentence as a cause: the instructions never said what a cause states. That
+is corrected. “A release breaks checkout” failed in both, and passed when it ran alone. The counts below are those of
+version 9.
+
 |                  |                                                                                                   |
 | ---------------- | ------------------------------------------------------------------------------------------------- |
 | Agent            | `incident-response`                                                                               |
