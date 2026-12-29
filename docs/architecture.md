@@ -346,6 +346,20 @@ Decided in code:
 Whether a finding matters is the model's judgement. The structure covers TypeScript, JavaScript and Python; other
 languages are named as not counted.
 
+### Supervisor (*built on handoffs; see [ADR 15](adr/0015-supervisor-on-handoffs.md)*)
+
+`plan` asks the model for up to three parts, or for questions to the person. `next` takes the first part that is
+ready. `refine` words its request with what is known by then. `delegate` hands it to its agent, as an ordinary run.
+`combine` puts the reports together.
+
+Decided in code:
+
+- Whether a plan can be carried out. The model hears what is wrong and has three tries.
+- Addresses outside the free text of a request must stand in the person's task, so neither the model nor a report can
+  send an agent somewhere else. The free text itself can carry what a report says, as in every handoff.
+- A part whose basis is missing is left out and named. Without any report the model is not asked for an answer.
+- A finding needs a passage that stands in one text of a report. Conflicts are shown and not settled.
+
 ### Incident Response (*built for Prometheus and Loki; ran with a free real model*)
 
 `overview` lists the metrics and log labels that exist, for the time examined and the same length of time

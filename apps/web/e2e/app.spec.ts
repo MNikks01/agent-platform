@@ -7,6 +7,7 @@ import type {
   IncidentReport,
   ResearchReport,
   SecurityReport,
+  SupervisorReport,
 } from '@platform/contracts';
 import { expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
@@ -398,6 +399,73 @@ test('an architecture review shows findings, decisions and the measured structur
   await page.reload();
   await expect(page.getByText('No weakness was found.')).toBeVisible();
   await expect(page.getByText('No circles between files')).toBeVisible();
+});
+
+test('a joint report links every run behind it, and shows what is missing', async ({ page }) => {
+  await signIn(page, await signUp(page, 'Sol'));
+  await newWorkspace(page);
+  await startRun(page, 'ok');
+  await expect(page.getByText('Finished').first()).toBeVisible();
+  const executionId = '00000000-0000-4000-8000-000000000001';
+  const report: SupervisorReport = {
+    task: 'Why do the pods restart?',
+    outcome: 'partly',
+    questions: [],
+    subtasks: [
+      {
+        id: 'cluster',
+        agentId: 'devops',
+        agentName: 'DevOps',
+        task: 'Look at the cluster.',
+        reason: 'The pods run there.',
+        needs: [],
+        status: 'completed',
+        executionId,
+        failure: null,
+      },
+      {
+        id: 'code',
+        agentId: 'software-engineering',
+        agentName: 'Software Engineering',
+        task: 'Find the cause in the code.',
+        reason: 'It may be a leak.',
+        needs: ['cluster'],
+        status: 'failed',
+        executionId: null,
+        failure: 'Software Engineering is turned off in this workspace',
+      },
+    ],
+    summary: 'The pods use more memory than allowed.',
+    findings: [
+      {
+        text: 'The limit is too low.',
+        evidence: [{ subtask: 'cluster', quote: 'limit of 128Mi' }],
+      },
+    ],
+    conflicts: [{ about: 'When it began', between: ['cluster', 'code'] }],
+    open: ['Which part of the program needs the memory'],
+    gaps: ['Software Engineering gave no report.'],
+  };
+  await showInstead(page, 'supervisor', report);
+  await page.reload();
+  await expect(page.getByText('Some of the work has no result.')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'DevOps (cluster)' }).first()).toHaveAttribute(
+    'href',
+    new RegExp(`/w/[^/]+/runs/${executionId}$`),
+  );
+  await expect(page.getByRole('link', { name: 'Software Engineering (code)' })).toHaveCount(0);
+  await expect(page.getByText('is turned off in this workspace')).toBeVisible();
+  await inspect(page, 'supervisor');
+  await showInstead(page, 'supervisor', {
+    ...report,
+    outcome: 'needs_answer',
+    questions: ['Which repository?'],
+    subtasks: [],
+    findings: [],
+    conflicts: [],
+  });
+  await page.reload();
+  await expect(page.getByText('Which repository?')).toBeVisible();
 });
 
 test('an incident report shows causes, the evidence behind them and a postmortem', async ({

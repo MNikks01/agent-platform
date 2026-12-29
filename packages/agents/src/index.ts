@@ -6,6 +6,7 @@ import { diagnosticAgent } from './diagnostic/index.ts';
 import { createIncidentAgent, type IncidentAdapters } from './incident-response/index.ts';
 import { createSecurityAgent, type SecuritySources } from './security-analyst/index.ts';
 import { createEngineeringAgent, type EngineeringAdapters } from './software-engineering/index.ts';
+import { createSupervisor } from './supervisor/index.ts';
 
 /** What each agent needs from outside, by the agent's id. */
 export interface AgentAdapters {
@@ -22,15 +23,29 @@ export interface AgentAdapters {
  * them. The worker runs them and passes the adapters it has credentials for; a tool without its
  * adapter fails and says so.
  */
-export const createAgents = (adapters: AgentAdapters = {}) =>
-  createRegistry([
+export function createAgents(adapters: AgentAdapters = {}) {
+  const research = createResearchAgent(adapters['deep-research']);
+  const engineering = createEngineeringAgent(adapters['software-engineering']);
+  const incident = createIncidentAgent(adapters['incident-response']);
+  const devops = createDevopsAgent(adapters.devops);
+  const architecture = createArchitectureAgent(adapters['architecture-review']);
+  return createRegistry([
     diagnosticAgent,
-    createResearchAgent(adapters['deep-research']),
-    createEngineeringAgent(adapters['software-engineering']),
-    createIncidentAgent(adapters['incident-response']),
+    research,
+    engineering,
+    incident,
     createSecurityAgent(adapters['security-analyst']),
-    createDevopsAgent(adapters.devops),
-    createArchitectureAgent(adapters['architecture-review']),
+    devops,
+    architecture,
+    // Not the Security Analyst: whoever may read a run of the supervisor could read its results there.
+    createSupervisor([
+      { agent: research, textField: 'question' },
+      { agent: engineering, textField: 'task' },
+      { agent: incident, textField: 'description' },
+      { agent: devops, textField: 'request' },
+      { agent: architecture, textField: 'focus' },
+    ]),
   ]);
+}
 
 export { evaluationResults } from './evaluation-results.ts';

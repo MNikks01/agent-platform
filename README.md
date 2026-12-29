@@ -2,8 +2,9 @@
 
 A platform for running AI agents on engineering work, with tenant isolation, audit and human
 approval underneath. **Today it contains the foundation (accounts, workspaces, roles, audit), the
-runtime that executes agents safely, a web app, and six agents: Deep Research, Software Engineering,
-Incident Response, Security Analyst, DevOps and Architecture Review. It is not ready for production.** The agents
+runtime that executes agents safely, a web app, six agents, and a supervisor that
+lets several of them work on one task. The agents are Deep Research, Software Engineering, Incident Response, Security
+Analyst, DevOps and Architecture Review. It is not ready for production.** The agents
 have been evaluated with one free model, and not with a strong one. [docs/verification](docs/verification) lists what is proven and what is missing.
 [docs/roadmap.md](docs/roadmap.md) tracks what exists and what is next.
 
@@ -62,6 +63,10 @@ Open http://localhost:3100, sign up, follow the link in Mailpit, create a worksp
   and which decisions are open. It only reads a copy in the same sandbox, and runs nothing of it. It needs the same
   two keys. Parts of the code are sent to the model provider, without what looks like a secret.
 
+- **Supervisor** splits a larger task over up to three of the other agents, one after another, and puts their reports
+  together, with links to each run. It asks back when something important is missing. It has no rights of its own. The
+  limits you set for it cover all parts together.
+
 - **Incident Response** investigates what went wrong from your Prometheus metrics and Loki logs. It only
   reads. It needs a model key, and an owner or admin connects the two systems under Settings. Your
   description, metric names, measurements and log lines, with secrets removed, are sent to the model
@@ -116,6 +121,7 @@ pnpm eval:incident
 pnpm eval:security
 pnpm eval:devops
 pnpm eval:architecture
+pnpm eval:supervisor
 ```
 
 These give a real model the questions, broken repositories and incidents in `packages/agents/evals` and grade the

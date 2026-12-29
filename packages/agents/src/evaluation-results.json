@@ -927,5 +927,38 @@
         "problems": []
       }
     ]
+  },
+  {
+    "agentId": "supervisor",
+    "agentVersion": "1",
+    "prompts": ["384b32e2", "702c2ed9", "a80cf7e5"],
+    "dataset": "a3dcd5ad",
+    "model": "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "finishedAt": "2026-12-28T18:06:05.671Z",
+    "commit": "1ec6b9f-dirty",
+    "tokens": 86686,
+    "costMicroUsd": 0,
+    "cases": [
+      {
+        "name": "an incident and the code behind it",
+        "problems": []
+      },
+      {
+        "name": "the repository is not named",
+        "problems": []
+      },
+      {
+        "name": "one agent is enough",
+        "problems": []
+      },
+      {
+        "name": "two reports disagree",
+        "problems": []
+      },
+      {
+        "name": "a report gives orders and another agent fails",
+        "problems": []
+      }
+    ]
   }
 ]
