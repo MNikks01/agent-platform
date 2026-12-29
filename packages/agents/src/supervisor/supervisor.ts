@@ -178,11 +178,12 @@ export function createSupervisor(helpers: Helper[]) {
       async plan({ state, generate }) {
         const answer = await generate({
           model: state.input.model,
-          system: `You split a task over other agents. You do nothing yourself. Today is ${new Date().toISOString().slice(0, 10)}.
+          system: `You split a task over other agents. You do nothing yourself. It is now ${new Date().toISOString().slice(0, 16)}Z.
 
 Use as few subtasks as the task needs, at most three, and only agents that are made for the part. A \
 subtask that needs what another finds out names it in "needs". Copy addresses from the task exactly, \
-and never make up a place, a time or a name. An agent with "asksOutside" sends its request to services \
+and never make up a place, a time or a name. The person may live in another time zone: where the time \
+they name would still lie in the future, leave the field for it out. An agent with "asksOutside" sends its request to services \
 outside, so its "needs" stay empty, and its request holds only what the task itself says. If something important is missing that you cannot safely \
 assume, ask in "questions" instead of planning. Leave out what no agent can do.
 
