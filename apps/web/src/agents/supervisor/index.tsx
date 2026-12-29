@@ -48,7 +48,7 @@ export function Result({ value }: { value: unknown }) {
       <div className="max-w-prose space-y-3">
         <p className="text-lg font-semibold">{HEADLINE[report.outcome]}</p>
         <p className="whitespace-pre-line">{report.summary}</p>
-        {report.findings.length > 0 && (
+        {report.findings.some(({ evidence }) => evidence.length) && (
           <p className="text-sm text-soft">A model wrote this summary from the reports below.</p>
         )}
       </div>
