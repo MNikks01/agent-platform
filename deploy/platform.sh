@@ -55,6 +55,8 @@ MAIL_FROM="Agent Platform <no-reply@$1>"
 ANTHROPIC_API_KEY=
 OPENAI_API_KEY=
 OPENROUTER_API_KEY=
+# Prices of further models: <provider>/<model>=<dollars per million tokens in>:<out>, with commas.
+MODEL_PRICES=
 TAVILY_API_KEY=
 E2B_API_KEY=
 # A bucket with object lock, for copies of the audit log that nobody can change.

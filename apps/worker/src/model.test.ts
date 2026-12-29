@@ -3,7 +3,7 @@ import { MockLanguageModelV4 } from 'ai/test';
 import { expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { configuredProviders, createLanguageModel } from './model.ts';
-import { costMicroUsd } from './prices.ts';
+import { costMicroUsd, modelPrices, priceOf } from './prices.ts';
 
 // The provider is a test double. No test here talks to a real model.
 
@@ -92,13 +92,31 @@ it('says so when a provider has no key', async () => {
   });
 });
 
-it('prices long prompts and unknown models honestly', () => {
+it('prices long prompts, free models and models from the configuration', () => {
   const tokens = { input: 100_000, cacheRead: 0, cacheWrite: 0, output: 1_000 };
-  expect(costMicroUsd('anthropic/claude-haiku-5-5', tokens)).toBe(10_500);
-  expect(costMicroUsd('anthropic/claude-haiku-5-5', { ...tokens, cacheRead: 1 })).toBe(52_500);
-  expect(costMicroUsd('openai/anything', tokens)).toBeNull();
-  expect(costMicroUsd('openrouter/some/model:free', tokens)).toBe(0);
-  expect(costMicroUsd('openrouter/some/model', tokens)).toBeNull();
+  const cost = (model: string, prices = '', extra = {}) => {
+    const price = priceOf(model, modelPrices.parse(prices));
+    return price && costMicroUsd(price, { ...tokens, ...extra });
+  };
+  expect(cost('anthropic/claude-haiku-5-5')).toBe(10_500);
+  expect(cost('anthropic/claude-haiku-5-5', '', { cacheRead: 1 })).toBe(52_500);
+  expect(cost('openrouter/some/model:free')).toBe(0);
+  expect(cost('openrouter/some/model')).toBeUndefined();
+  const configured = 'openai/any=1.25:10, openrouter/some/model=0:0';
+  expect(cost('openai/any', configured)).toBe(135_000);
+  expect(cost('openrouter/some/model', configured)).toBe(0);
+  for (const wrong of ['openai/any', 'any=1:2', 'openai/any=1', 'openai/any=-1:2']) {
+    expect(modelPrices.safeParse(wrong).success, wrong).toBe(false);
+  }
+});
+
+it('does not call a model whose price is unknown', async () => {
+  const doGenerate = vi.fn(async () => answer([]));
+  const { run } = setup(doGenerate);
+  await expect(run({ model: 'anthropic/unheard-of' })).rejects.toMatchObject({
+    code: 'MODEL_PRICE_UNKNOWN',
+  });
+  expect(doGenerate).not.toHaveBeenCalled();
 });
 
 it.each([
@@ -130,7 +148,7 @@ it.each([
     'https://generativelanguage.googleapis.com/v1beta/openai',
     'GEMINI_API_KEY',
     'some-model',
-    null,
+    11,
   ],
 ])('asks %s for the model behind its own name, with its key', async (name, base, key, id, cost) => {
   const fetch = vi.fn<typeof globalThis.fetch>(async () =>
@@ -149,7 +167,8 @@ it.each([
       GEMINI_API_KEY: undefined,
       [key]: 'test-key',
     };
-    const model = createLanguageModel(configuredProviders(keys));
+    const prices = modelPrices.parse('gemini/some-model=1:6');
+    const model = createLanguageModel(configuredProviders(keys), prices);
     const result = await model.generate(
       { ...request, model: `${name}/${id}` },
       { signal: new AbortController().signal, maxRetries: 0 },

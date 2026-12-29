@@ -195,7 +195,7 @@ model retries, parallel tools and state size, plus output size and calls per min
 Reaching one ends the run with that reason, even if the step catches the error. The token limit is
 checked before each model call and caps that call's output, so a run can pass it only by the size of its
 last prompt. Each workspace also has a monthly budget in US dollars, checked before each model call against
-the recorded cost estimates. Models without a known price do not count towards it.
+the recorded cost estimates. A model without a known price is not called, because nothing could limit it.
 
 Owners and admins can set each agent for their workspace: on or off, one model for every run, and lower
 limits for tokens, minutes and dollars, and its mode. Apart from the mode, settings never widen what an agent may do. Each change is a new row
@@ -205,7 +205,7 @@ get one mail a month when 80% of the budget is used.
 
 **Models.** The runtime knows one small interface. The adapter supports Anthropic and OpenAI; a provider
 without a key is unavailable and says so. Usage is recorded per call. Cost is an estimate from the price
-table in `apps/worker/src/prices.ts`; a model missing there shows an unknown cost, not zero. **Real calls have only gone to a
+table in `apps/worker/src/prices.ts`; `MODEL_PRICES` adds more, and a model in neither is refused. **Real calls have only gone to a
 free model through OpenRouter.** Anthropic and OpenAI have not been tried.
 
 **Streaming** uses Server-Sent Events ([ADR 6](adr/0006-server-sent-events.md)). Events carry a

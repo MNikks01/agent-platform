@@ -64,7 +64,7 @@ const worker = startWorker({
   redisUrl: config.REDIS_URL,
   agents,
   runs,
-  model: createLanguageModel(providers),
+  model: createLanguageModel(providers, config.MODEL_PRICES),
   mailer: createSmtpMailer(config.SMTP_URL, config.MAIL_FROM),
   log,
   concurrency: config.WORKER_CONCURRENCY,

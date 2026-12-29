@@ -20,7 +20,7 @@ import {
   type LanguageModel as SdkModel,
 } from 'ai';
 import type { Config } from './config.ts';
-import { costMicroUsd } from './prices.ts';
+import { costMicroUsd, priceOf, type ModelPrice } from './prices.ts';
 
 type Provider = (modelId: string) => SdkModel;
 
@@ -58,13 +58,24 @@ export function configuredProviders(config: Keys): Map<string, Provider> {
 }
 
 /** The only file that knows the vendor library. */
-export function createLanguageModel(providers: ReadonlyMap<string, Provider>): LanguageModel {
+export function createLanguageModel(
+  providers: ReadonlyMap<string, Provider>,
+  prices: ReadonlyMap<string, ModelPrice> = new Map(),
+): LanguageModel {
   return {
     async generate(request, { signal, maxRetries }) {
       const slash = request.model.indexOf('/');
       const provider = providers.get(request.model.slice(0, slash));
       if (!provider) {
         throw new RunError('MODEL_UNAVAILABLE', `No API key is set up for "${request.model}"`);
+      }
+      // Every workspace has a budget in dollars, and this call could not count towards it.
+      const price = priceOf(request.model, prices);
+      if (!price) {
+        throw new RunError(
+          'MODEL_PRICE_UNKNOWN',
+          `The price of "${request.model}" is not known, so no budget could limit it`,
+        );
       }
       try {
         const result = await generateText({
@@ -77,7 +88,7 @@ export function createLanguageModel(providers: ReadonlyMap<string, Provider>): L
           ...(request.tools && { tools: toSdkTools(request.tools) }),
           ...(request.schema && { output: Output.object({ schema: request.schema }) }),
         });
-        return respond(request.model, result, {
+        return respond(price, result, {
           // A model may call tools instead of answering; reading `output` would then throw.
           object: request.schema && result.finishReason === 'stop' ? result.output : undefined,
           toolCalls: result.toolCalls.map((call) => ({
@@ -91,7 +102,7 @@ export function createLanguageModel(providers: ReadonlyMap<string, Provider>): L
         // The model answered, and was paid for, but not in the shape asked. The step decides.
         if (NoObjectGeneratedError.isInstance(error) && error.usage) {
           const { text = '', finishReason = 'other', usage } = error;
-          return respond(request.model, { text, finishReason, usage }, {});
+          return respond(price, { text, finishReason, usage }, {});
         }
         throw describeFailure(error);
       }
@@ -100,7 +111,7 @@ export function createLanguageModel(providers: ReadonlyMap<string, Provider>): L
 }
 
 function respond(
-  model: string,
+  price: ModelPrice,
   result: { text: string; finishReason: string; usage: LanguageModelUsage },
   rest: Partial<Pick<ModelResponse, 'object' | 'toolCalls'>>,
 ): ModelResponse {
@@ -116,7 +127,7 @@ function respond(
     finishReason: result.finishReason,
     inputTokens,
     outputTokens,
-    costMicroUsd: costMicroUsd(model, { input, cacheRead, cacheWrite, output: outputTokens }),
+    costMicroUsd: costMicroUsd(price, { input, cacheRead, cacheWrite, output: outputTokens }),
   };
 }
 
