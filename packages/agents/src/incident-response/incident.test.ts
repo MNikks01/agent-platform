@@ -158,19 +158,27 @@ describe('an investigation', () => {
     expect(report.unknowns).toContain('errors by route changed in 4 more places than are listed.');
   });
 
-  it('leaves out a cause without words', async () => {
+  it('sends back causes that only fill the form, and leaves them out if they stay', async () => {
     const { monitoring } = fake({ errors: jumpAt(0.75), queue: jumpAt(0.7) });
-    const { report } = await investigate(monitoring, {
+    const filler = { ...cause(['e2']), statement: 'Hypothesis about the root cause.' };
+    const answers = [
+      [filler, filler, filler],
+      [{ ...cause(['e2']), statement: '...' }, cause(['e2', 'e9']), cause(['e2'])],
+    ];
+    let tries = 0;
+    const { report, requests } = await investigate(monitoring, {
       queries: [() => ({ metrics: [metric('errors'), metric('queue')], logs: [] })],
-      conclusion: conclusion({
-        causes: [
-          { ...cause(['e2']), statement: '...' },
-          { ...cause(['e2']), statement: '' },
-          cause(['e2']),
-        ],
-      }),
+      conclusion: () => conclusion({ causes: answers[Math.min(tries++, 1)] })(),
     });
-    expect(report.causes.map(({ statement }) => statement)).toEqual(['The queue filled up']);
+    expect(tries).toBe(3);
+    const complaint = (request: ModelRequest) => JSON.stringify(request.messages.at(-1));
+    expect(complaint(requests.at(-2)!)).toContain('must be a sentence of its own');
+    expect(complaint(requests.at(-1)!)).toContain('no evidence e9');
+    expect(report.causes).toHaveLength(1);
+    expect(report.causes[0]).toMatchObject({
+      statement: 'The queue filled up',
+      supports: ['e2'],
+    });
   });
 
   it('asks the model for no explanation when nothing changed', async () => {

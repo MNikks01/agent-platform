@@ -303,7 +303,9 @@ const conclusion = z.object({
   symptom: z.string(),
   causes: z.array(
     z.object({
-      statement: z.string(),
+      statement: z
+        .string()
+        .describe('One sentence that names what broke or changed, and what it did to users'),
       supports: z.array(z.string()),
       contradicts: z.array(z.string()),
       recommendation: z.string(),
@@ -312,6 +314,39 @@ const conclusion = z.object({
   unknowns: z.array(z.string()),
   followUps: z.array(z.string()),
 });
+
+const plain = (text: string) =>
+  text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+/** Without what only fills the form: causes without words, and the same one again. */
+export const statedCauses = (causes: z.output<typeof conclusion>['causes']) =>
+  causes.filter(
+    ({ statement }, index) =>
+      /\p{L}{3}/u.test(statement) &&
+      causes.findIndex((other) => plain(other.statement) === plain(statement)) === index,
+  );
+/** What the model can still put right in its conclusion. */
+function mistakesIn(
+  { causes, symptom }: z.output<typeof conclusion>,
+  evidence: IncidentEvidence[],
+): string[] {
+  const ids = evidence.map(({ id }) => id);
+  const unknown = [symptom, ...causes.flatMap((c) => [...c.supports, ...c.contradicts])].filter(
+    (id) => !ids.includes(id),
+  );
+  return [
+    ...(statedCauses(causes).length < causes.length
+      ? [
+          'Each "statement" must be a sentence of its own about this incident, naming what broke or changed. Give fewer causes rather than an empty or repeated one.',
+        ]
+      : []),
+    ...(unknown.length
+      ? [`There is no evidence ${unknown.slice(0, 5).join(', ')}. The ids are: ${ids.join(', ')}.`]
+      : []),
+  ];
+}
 
 const QUERY_HELP = `Metrics: use "rate" for counters (names ending in _total or _count), "p50", "p95" \
 or "p99" for histograms (give the name without _bucket), "value" for everything else. "by" splits the \
@@ -618,13 +653,21 @@ async function askFor<T extends z.ZodType>(
   task: string,
   schema: T,
   material: object,
+  mistakes: (answer: z.output<T>) => string[] = () => [],
 ): Promise<z.output<T>> {
-  const answer = await ask(generate, {
+  // Mistakes send the answer back. If they stay, what is right in it still counts.
+  let latest: z.output<T> | undefined;
+  const strict = schema.superRefine((value, issues) => {
+    latest = value;
+    for (const message of mistakes(value)) issues.addIssue({ code: 'custom', message });
+  });
+  const asked = await ask(generate, {
     model: state.input.model,
     system: system(task),
     messages: [{ role: 'user', content: JSON.stringify(material) }],
-    schema,
+    schema: strict,
   });
+  const answer = asked ?? latest;
   if (answer !== undefined) return answer;
   throw new RunError('MODEL_OUTPUT_INVALID', 'The model did not answer in the form asked for');
 }
@@ -667,7 +710,7 @@ export function createIncidentAgent(adapters: Partial<IncidentAdapters> = {}) {
 
   return defineAgent({
     id: 'incident-response',
-    version: '10',
+    version: '11',
     name: 'Incident Response',
     description:
       'Investigates an incident from your metrics and logs: what changed, when, and the likely cause. It only reads, and recommends what to do.',
@@ -982,7 +1025,8 @@ ${QUERY_HELP}`,
 - "impact": what users or other systems noticed, as far as the evidence shows it. Empty if unknown.
 - "symptom": the id of the evidence that best shows what users noticed, such as failed or slow requests. \
 Evidence that already names what is broken belongs under "supports" instead, unless nothing else shows it.
-- "causes": up to three possible causes, the most likely first. "supports" and "contradicts" list \
+- "causes": up to three different possible causes, the most likely first. "statement" is one sentence that names \
+what broke or changed, such as a release, a service or a resource, and what it led to. "supports" and "contradicts" list \
 evidence ids. Evidence contradicts a cause only if it could hardly be as it is with that cause. \
 So a measurement that did not change contradicts only a cause that would have had to change it. \
 Another change that is unrelated or came later does not. A cause comes before its effect. Do not list a consequence as a cause. If the evidence \
@@ -1000,24 +1044,25 @@ Do not put ids in the text, and do not state numbers that are not in the evidenc
             ...(state.consulted?.checkedAt && { cluster: state.consulted }),
             problems: gaps,
           },
+          (written) => mistakesIn(written, evidence),
         );
         const ids = new Set(evidence.map((item) => item.id));
         const existing = (list: string[]) => [...new Set(list)].filter((id) => ids.has(id));
-        // A model now and then fills the form with dots or nothing.
-        const stated = answer.causes.filter(({ statement }) => /\p{L}{3}/u.test(statement));
-        const causes = stated.slice(0, 3).map((cause) => {
-          const checked = {
-            ...cause,
-            supports: existing(cause.supports),
-            contradicts: speaksAgainst(
-              existing(cause.contradicts),
-              evidence,
-              answer.symptom,
-              window.step,
-            ),
-          };
-          return { ...checked, ...weigh(checked, evidence, answer.symptom, window.step) };
-        });
+        const causes = statedCauses(answer.causes)
+          .slice(0, 3)
+          .map((cause) => {
+            const checked = {
+              ...cause,
+              supports: existing(cause.supports),
+              contradicts: speaksAgainst(
+                existing(cause.contradicts),
+                evidence,
+                answer.symptom,
+                window.step,
+              ),
+            };
+            return { ...checked, ...weigh(checked, evidence, answer.symptom, window.step) };
+          });
         return {
           done: {
             ...base,
