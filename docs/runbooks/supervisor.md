@@ -57,7 +57,8 @@ Reports that are finished stay.
 ## Known limitations
 
 It works one step at a time and cannot change its plan when a report brings a surprise. Each finding is checked for
-its quotation, not for whether the quotation supports it. It has been tried with scripted replies on the real runtime,
+its quotation, not for whether the quotation supports it. A weaker model can fail three times to write a plan in the form asked for; the run then ends with `PLAN_INVALID` before
+anything was started. It has been tried with scripted replies on the real runtime,
 and with a real model only on six written cases, with written reports in place of the other agents.
 
 ## Monitoring
