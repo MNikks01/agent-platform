@@ -145,6 +145,7 @@ old_run=$(database "insert into agent_execution (workspace_id, initiated_by, age
 [ -n "$old_run" ] || bad 'no run of an older version'
 platform deploy v2 | tee "$work/log"
 grep -q '^platform: 1 unfinished runs' "$work/log" || bad 'does not say which runs an update ends'
+grep -qE '^platform: [0-9]+ runs are open\. ' "$work/log" || bad 'does not say what is in progress'
 finished || bad 'the run is gone after an update'
 platform check
 grep -q '^/server$' "$work/alerts" || bad 'the good check was not reported'
@@ -182,6 +183,7 @@ grep -q "$email" "$newest" && bad 'the backup is readable'
 docker ps --all --quiet --filter "label=com.docker.compose.project=$PROJECT" | xargs docker rm --force >/dev/null
 docker volume rm "${PROJECT}_postgres" >/dev/null
 # The folder is gone with the server. Only .env was kept elsewhere.
+lost_at=$SECONDS
 rm -r -- "$work/backups" "$work/.version" "$work/.previous"
 platform deploy v1 || bad 'cannot start on an empty disk'
 sign_in 2>/dev/null >&2 && bad 'the data should be gone here'
@@ -192,7 +194,7 @@ echo replace | platform restore "$newest" "$work/key"
 sign_in
 finished || bad 'the run is not in the restored data'
 platform check
-ok 'the server was lost and restored from the encrypted backup in the bucket'
+ok "the server was lost and restored from the encrypted backup in the bucket, in $((SECONDS - lost_at)) seconds"
 
 old=$(sed -n 's/^ENCRYPTION_KEYS=//p' "$work/.env")
 sed -i.bak "s|^ENCRYPTION_KEYS=.*|ENCRYPTION_KEYS=$(openssl rand -base64 32),$old|" "$work/.env"

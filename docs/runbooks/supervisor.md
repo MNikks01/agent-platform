@@ -27,7 +27,9 @@ Security Analyst is not among them. Its results are only for some roles, and eve
 them in the joint report.
 
 Deep Research sends what it is asked to a web search. So its part never gets the report of another part: a plan that
-wants this is refused. To look up what an incident found, start Deep Research yourself and choose the words.
+wants this is refused. It also works before the parts that read private data,
+and the runtime refuses it afterwards (`PRIVATE_DATA`). To look up what an incident found, start Deep Research yourself and
+choose the words.
 
 ## Configuration
 
@@ -56,8 +58,8 @@ Reports that are finished stay.
 
 ## Known limitations
 
-It works one step at a time and cannot change its plan when a report brings a surprise. Each finding is checked for
-its quotation, not for whether the quotation supports it. A weaker model can fail three times to write a plan in the form asked for; the run then ends with `PLAN_INVALID` before
+It works one step at a time and cannot change its plan when a report brings a surprise. Code puts in the
+passages of each finding, but does not check whether they support it. A weaker model can fail three times to write a plan in the form asked for; the run then ends with `PLAN_INVALID` before
 anything was started. It has been tried with scripted replies on the real runtime,
 and with a real model only on six written cases, with written reports in place of the other agents.
 

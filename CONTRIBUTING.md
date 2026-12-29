@@ -82,3 +82,12 @@ commit a new result with it: CI refuses an agent whose newest result is of anoth
 GitHub protects `main` and `development`, for the owner too: changes come through a pull request, `4. Everything needed
 has passed` has to be green, and nobody can force a push or delete the branch. It asks for no review, because one person
 cannot approve their own work.
+
+**In an emergency** use a `hotfix/` branch. It goes through the same checks, which take about ten minutes. Only when the
+checks themselves cannot run, for example because GitHub Actions is down, may an owner turn off the rule for administrators
+(Settings, Branches, `main`). Then run `pnpm check` by hand, merge, turn the rule on again at once, and write into the
+pull request why, when, and the result of the checks. A failing check is never a reason. This shows whether the rule is on:
+
+```bash
+gh api repos/{owner}/{repo}/branches/main/protection --jq '.enforce_admins.enabled, .required_status_checks.contexts, .allow_force_pushes.enabled'
+```

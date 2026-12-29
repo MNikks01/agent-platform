@@ -53,7 +53,8 @@ Merging into `main` publishes images under a version that never changes. `platfo
 fetches them, backs up, migrates and starts them, and asks the site over HTTPS whether it works. If it
 does not, the old version starts again. The site is away for some seconds, and runs in progress continue
 on the new worker. Runs of an agent whose version changes cannot continue. `deploy` says how many there are and waits ten
-seconds, so that you can stop and wait for them.
+seconds, so that you can stop and wait for them. Before that it says how many runs are open, how many approvals wait for a
+person, and how many calls to models have no known cost yet. An approval stays valid until its own time limit.
 
 `platform.sh rollback` starts the previous version. The database keeps its newer shape, which the previous
 version understands, because migrations only add. So go back by one version, not by several.
@@ -71,7 +72,7 @@ Without a bucket, copy them nightly from another machine:
 rsync --archive server:/opt/platform/backups/ platform-backups/
 ```
 
-At most a day of work is lost. To restore, bring the key file to the server, and take it away afterwards:
+To restore, bring the key file to the server, and take it away afterwards:
 
 ```bash
 /opt/platform/platform.sh restore backups/FILE.dump.age platform-backup.key
@@ -79,7 +80,21 @@ At most a day of work is lost. To restore, bring the key file to the server, and
 
 It decrypts first, asks, backs up what is there, and then replaces the database. On a new server: `init`,
 put the old `.env` in place, `deploy` the same version, bring the newest backup back with `platform.sh fetch NAME`, whose
-name the console of the bucket shows, and `restore`. Try this every few months.
+name the console of the bucket shows, and `restore`. Try this every month, with the newest backup of the real bucket.
+
+**What to expect.** At most a day of work is lost, because backups are made at night and before each update. For less,
+run `platform.sh backup` more often in the cron file. The aim is to be back within an hour of having a new server.
+`deploy/rehearse.sh` deletes everything, brings the backup back from a bucket, restores it, and checks that a person can sign
+in, that a finished run is there and that the audit log verifies. CI does this on each pull request and once a week, and prints
+how long it took. A real database is larger, and a new server and new DNS records take longer than the restore itself, so
+write down the time of your own monthly try.
+
+| Needed to come back        | Where it must be                                  | Without it                               |
+| -------------------------- | ------------------------------------------------- | ---------------------------------------- |
+| The newest backup          | In the bucket, not only on the server             | The data is gone                         |
+| `platform-backup.key`      | With you, in two places, never on the server      | No backup can be opened                  |
+| `.env`                     | In a password manager, renewed after every change | Connections, authenticator apps are lost |
+| Public half of signing key | On the machine that verifies                      | Old signatures cannot be checked         |
 
 If the audit log is copied to a bucket, restoring needs two more steps, because new entries would take numbers that
 already have copies. Add a new folder to the end of `AUDIT_ARCHIVE_URL`, such as `/after-2027-01-31`, and
@@ -105,6 +120,21 @@ Keep the public half on another machine. This prints it:
 ```bash
 sed -n 's/^AUDIT_SIGNING_KEY=//p' .env | openssl base64 -d -A | openssl pkey -inform DER -pubout
 ```
+
+**What can be shown, and what not.** Three things are often mixed up:
+
+- _Changes can be noticed:_ every seal holds a fingerprint of its entries and of the seal before it. This works without
+  any setting, but only against someone who does not compute the fingerprints again.
+- _Changes are hard to make:_ the platform's database role cannot change or delete entries, and the signing key is only in
+  the signer. The owner of the database and whoever has the whole server stand above both.
+- _Someone else can check:_ copies in a bucket with object lock, in an account that the people who run the server cannot
+  use, compared every day on another machine. Only this shows what the operator changed. **It is off until you set it up.**
+
+None of this makes the log unchangeable. It cannot show an entry that was never written, or what happened after the newest
+copy, and the account of the bucket can still be closed by its owner.
+
+To replace the signing key, first keep its public half, then put a new key into `.env` and `deploy` the same version. Old
+seals stay valid with the old public half. If the key has leaked, trust only seals whose copies are older than the leak.
 
 **Signatures do not protect against whoever runs the server.** That person can remove entries and have the rest sealed and
 signed again. Only copies elsewhere show it. So `deploy` refuses to start without them, unless `.env` says
@@ -142,6 +172,27 @@ its own, start another worker from the same image with the same settings and, fo
 `WORKER_AGENTS=deep-research`. Several names are separated by commas. A wrong name stops the start. Every agent
 needs at least one worker: without one its runs wait, and nothing else tells you. The setup for one server
 starts one worker for all agents.
+
+## Metrics
+
+With `OTEL_EXPORTER_OTLP_ENDPOINT` set, both services send metrics and traces. None of them carries an id of a run, a person or
+a workspace.
+
+| Metric                                                         | Tells                                                                               |
+| -------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `redis.available`                                              | 0 while Redis does not answer                                                       |
+| `redis.calls.duration`, `redis.calls.failed`                   | How slow it is, and how often it fails (`asked`: whether it was asked at all)       |
+| `limits.degraded`                                              | Requests that were counted in the API itself (`local`) or turned away (`refused`)   |
+| `agent.notification.failed`                                    | Workers or pages that hear later of a change, from recovery or a timer              |
+| `agent.executions.open`, `agent.executions.oldest`             | Runs by status, and the age of the oldest. Take the highest over the workers        |
+| `agent.queue.depth`                                            | Jobs by agent                                                                       |
+| `agent.recovery.runs`                                          | Lost or expired runs, by outcome. `failed` ones rest from 5 seconds up to 5 minutes |
+| `agent.lease.lost`                                             | A worker found that another one has its run                                         |
+| `agent.execution.active_time`, `agent.model.*`, `agent.tool.*` | Work, models and tools                                                              |
+
+**Limits without Redis are weaker.** Each API process then counts alone and from zero, so a client can get as many times the
+limit as there are processes, and once more when Redis is back. Signing in and other sensitive routes do not count alone: they
+answer 503 until Redis is back.
 
 ## When something is wrong
 

@@ -38,7 +38,7 @@ const noModel: LanguageModel = {
 };
 
 /** A database and Redis of its own: workers recover every run they can see. */
-export async function startRuntime(redisDb: number) {
+export async function startRuntime(redisDb: number, maxConnections = 10) {
   const name = `runtime_${randomUUID().replaceAll('-', '')}`;
   const admin = new pg.Client(inject('adminUrl'));
   await admin.connect();
@@ -50,7 +50,7 @@ export async function startRuntime(redisDb: number) {
   const redisUrl = `${inject('redisUrl')}/${redisDb}`;
   const database = createDatabase({
     url: databaseUrl.href,
-    maxConnections: 10,
+    maxConnections,
     onIdleError: () => {},
   });
   const { db } = database;
