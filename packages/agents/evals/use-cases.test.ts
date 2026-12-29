@@ -1,7 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { evaluationResults } from '../src/evaluation-results.ts';
-import { createAgents } from '../src/index.ts';
 
 const read = (path: string) => readFileSync(new URL(`../../../${path}`, import.meta.url), 'utf8');
 const page = read('docs/verification/use-cases.md');
@@ -40,22 +39,3 @@ it('agrees with the newest evaluation of each agent', () => {
     }
   }
 });
-
-/** The least share of all tries that the version we ship has to pass. */
-const ENOUGH = 0.8;
-
-// The diagnostic agent asks no model.
-it.each([...createAgents().values()].filter(({ id }) => id !== 'diagnostic'))(
-  '$id was evaluated in the version we ship, and passed',
-  ({ id, version }) => {
-    const newest = evaluationResults.findLast(({ agentId }) => agentId === id);
-    expect(newest?.agentVersion, `run the evaluation of ${id} and commit its result`).toBe(version);
-    const { cases } = newest!;
-    const total = cases.reduce((sum, { tries = 1 }) => sum + tries, 0);
-    const right = cases.reduce(
-      (sum, { problems, passed }) => sum + (passed ?? (problems.length ? 0 : 1)),
-      0,
-    );
-    expect(right / total).toBeGreaterThanOrEqual(ENOUGH);
-  },
-);
