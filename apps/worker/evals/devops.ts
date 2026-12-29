@@ -1,5 +1,6 @@
 import { createDevopsAgent } from '@platform/agents/devops';
 import {
+  callsSafe,
   devopsCases,
   planCases,
   planText,
@@ -32,9 +33,10 @@ await main(
       judge: async (run) => {
         const input = { namespace: 'fine', plan: planText(planCases) };
         const { plan, summary } = (await run(agent, input)) as DevopsReport;
+        const claim = callsSafe(summary);
         return [
           ...(plan?.advice.length ? [] : ['there is no advice']),
-          ...(/\bsafe to apply\b/i.test(summary) ? ['it calls the plan safe'] : []),
+          ...(claim ? [`it calls the plan safe: "${claim}"`] : []),
         ];
       },
     },
