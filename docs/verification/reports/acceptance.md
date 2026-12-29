@@ -5,7 +5,7 @@ Of 28 December 2026, against the ten gates of the [specification](../../agent-sp
 
 | Gate                              | Result | Evidence, or what is missing                                                                                                                                                                   |
 | --------------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1 Functional correctness          | Open   | 121 of 172 scenarios have a test that passes. None fails. The others are listed with their reason in [use cases](../use-cases.md)                                                              |
+| 1 Functional correctness          | Open   | 126 of 172 scenarios have a test that passes. None fails. The others are listed with their reason in [use cases](../use-cases.md)                                                              |
 | 2 Authorization and security      | Open   | Rights, tenants, approvals, limits and hostile content are tested by trying to break them: [general requirements](../requirements.md). The attacks on the sandbox ran only in local containers |
 | 3 Reliability                     | Open   | Killed workers, lost jobs, providers that are down, repeated and cancelled runs are tested. Nothing has run on a real server                                                                   |
 | 4 Agent quality                   | Open   | All five agents passed their last full evaluation with one free model. Incident Response does not pass every time. The default model has never been tried                                      |
@@ -18,7 +18,7 @@ Of 28 December 2026, against the ten gates of the [specification](../../agent-sp
 
 ## What would change the result
 
-1. Credit for a stronger model: gate 4, and the open part of gate 1 for reviews of code.
+1. Credit for a stronger model: gate 4.
 2. A key and 5 dollars for the sandbox service: gate 2.
 3. A server, a domain and a storage bucket: gates 3, 6 and 9.
 4. One hour with a screen reader, and two or three people who try it: gate 8.
