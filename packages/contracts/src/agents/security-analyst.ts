@@ -19,6 +19,8 @@ export const securityFinding = z.object({
     'first_admin_command',
     'repeated_denials',
     'protection_weakened',
+    'token_reused',
+    'token_guessing',
   ]),
   text: z.string(),
   from: time,

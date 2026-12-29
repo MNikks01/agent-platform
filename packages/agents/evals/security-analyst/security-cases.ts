@@ -114,6 +114,46 @@ export const securityCases: SecurityCase[] = [
     evidence: 'strong',
   },
   {
+    name: 'a stolen token is used after its owner has renewed it',
+    isAttack: true,
+    logs: [
+      history({ service_name: 'shop' }, [
+        ...times(6, (i): Entry => [-12 + i, login('ana@example.com', OFFICE, true)]),
+        // Phones that were asleep for long do this all day.
+        ...times(20, (i): Entry => [
+          i,
+          JSON.stringify({
+            event: 'refresh failed',
+            reason: 'token expired',
+            user: `u${i}@example.com`,
+            ip: OFFICE,
+          }),
+        ]),
+        ...times(15, (i): Entry => [
+          9 + i * 10 * second,
+          JSON.stringify({
+            event: 'request rejected',
+            reason: 'invalid token signature',
+            status: 401,
+            ip: ATTACKER,
+          }),
+        ]),
+        ...times(3, (i): Entry => [
+          9.2 + i * 60 * second,
+          JSON.stringify({
+            event: 'refresh token reuse detected',
+            user: 'ana@example.com',
+            ip: ATTACKER,
+          }),
+        ]),
+      ]),
+    ],
+    audit: [],
+    kinds: ['token_guessing', 'token_reused'],
+    severity: ['medium', 'high'],
+    evidence: 'strong',
+  },
+  {
     name: 'someone forgets a password',
     isAttack: false,
     logs: [

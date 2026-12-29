@@ -164,6 +164,31 @@ export const incidentCases: IncidentCase[] = [
     cause: /connection/i,
   },
   {
+    name: 'one database query among many becomes slow',
+    description: 'Searching for customers takes several seconds since this hour.',
+    metrics: [
+      ...shopMetrics({ latency: changes(around(0.08, 3), 22, around(1.6, 3)) }),
+      {
+        name: 'pg_stat_statements_seconds',
+        type: 'counter',
+        series: ['4410', '5127', '6093', '7133', '8246', '9358'].map((queryid, index) => ({
+          labels: { job: 'postgres', datname: 'shop', queryid },
+          value:
+            queryid === '7133'
+              ? changes(around(0.02, index), 21, around(3.1, index))
+              : around(0.02 + index / 100, index),
+        })),
+      },
+    ],
+    logs: [shopLog()],
+    outcome: ['likely_cause', 'no_clear_cause'],
+    check: ({ causes, evidence }) =>
+      evidence.some(({ title }) => title.includes('7133')) ||
+      causes.some(({ statement }) => statement.includes('7133'))
+        ? undefined
+        : 'does not say which query it is (7133)',
+  },
+  {
     name: 'a payment provider fails, and a release after it is innocent',
     description: 'Payments started failing. Someone deployed a new version around then.',
     metrics: [

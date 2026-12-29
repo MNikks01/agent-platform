@@ -463,6 +463,35 @@ describe('kinds of incidents', () => {
     expect(report.timeline.at(-1)!.text).toContain(symptom);
   });
 
+  it('names the database query that became slow', async () => {
+    const name = 'pg_stat_statements_seconds_total';
+    const { monitoring } = fake(
+      { [name]: jumpAt(1) },
+      {
+        series: (_, span) =>
+          Promise.resolve({
+            query: name,
+            series: [
+              { labels: { queryid: '4410' }, points: jumpAt(1)(span) },
+              { labels: { queryid: '7133' }, points: jumpAt(0.4)(span) },
+            ],
+          }),
+      },
+    );
+    const { report, requests } = await investigate(monitoring, {
+      queries: [
+        () => ({
+          metrics: [metric(name, { by: ['queryid'] })],
+          logs: [],
+        }),
+      ],
+      conclusion: conclusion({ causes: [cause(['e1'])] }),
+    });
+    expect(report.evidence.map(({ title }) => title).join()).toContain('7133');
+    expect(report.evidence.map(({ title }) => title).join()).not.toContain('4410');
+    expect(requests[0]!.system).toContain('queryid');
+  });
+
   it('shows in which order a failure spread, and does not blame what failed last', async () => {
     const series = {
       database_errors: jumpAt(0.3),

@@ -315,7 +315,9 @@ const conclusion = z.object({
 
 const QUERY_HELP = `Metrics: use "rate" for counters (names ending in _total or _count), "p50", "p95" \
 or "p99" for histograms (give the name without _bucket), "value" for everything else. "by" splits the \
-result by labels, such as status, instance or route. Logs: "where" needs labels from the list; \
+result by labels, such as status, instance or route. Metrics about single statements of a database, such as \
+pg_stat_statements_seconds_total, need "queryid" (PostgreSQL) or "digest" (MySQL) there, or nobody learns which \
+statement it is. Logs: "where" needs labels from the list; \
 "contains" is plain text to look for, or empty.`;
 
 const CLUSTER_HELP = `- "cluster" is what another agent found there at "checkedAt", which is after the incident \
@@ -665,7 +667,7 @@ export function createIncidentAgent(adapters: Partial<IncidentAdapters> = {}) {
 
   return defineAgent({
     id: 'incident-response',
-    version: '9',
+    version: '10',
     name: 'Incident Response',
     description:
       'Investigates an incident from your metrics and logs: what changed, when, and the likely cause. It only reads, and recommends what to do.',

@@ -48,10 +48,10 @@ export function busiest(events: SecurityEvent[], length: number): SecurityEvent[
   return events.slice(...best);
 }
 
-export function detect(all: SecurityEvent[], from: number): Finding[] {
+export function detect(all: SecurityEvent[], begin: number): Finding[] {
   const events = [...all].sort((a, b) => a.time - b.time);
-  const old = events.filter(({ time }) => time < from);
-  const recent = events.filter(({ time }) => time >= from);
+  const old = events.filter(({ time }) => time < begin);
+  const recent = events.filter(({ time }) => time >= begin);
   const is =
     (category: SecurityEvent['category'], outcome: SecurityEvent['outcome']) =>
     (event: SecurityEvent) =>
@@ -160,6 +160,39 @@ export function detect(all: SecurityEvent[], from: number): Finding[] {
       `${denials.length} requests were refused, up to ${burst.length} within an hour`,
     );
   }
+  const whose = (event: SecurityEvent) => event.identity ?? event.address;
+  const earlierOf = (category: SecurityEvent['category'], keyOf: typeof whose, key: string) =>
+    old.filter((event) => event.category === category && keyOf(event) === key).length;
+  for (const [key, uses] of groupBy(
+    recent.filter(({ category }) => category === 'token_reuse'),
+    whose,
+  )) {
+    // An app that asks twice at once does this every day.
+    if (uses.length < TIMES_MORE * earlierOf('token_reuse', whose, key)) continue;
+    add(
+      'token_reused',
+      uses,
+      `A token that had been used up or taken back was presented again, ${uses.length} times`,
+    );
+  }
+  const from = ({ address }: SecurityEvent) => address;
+  for (const [address, tries] of groupBy(
+    recent.filter(({ category }) => category === 'token_invalid'),
+    from,
+  )) {
+    const burst = busiest(tries, GUESS_WINDOW);
+    if (
+      burst.length < GUESSES ||
+      tries.length < TIMES_MORE * earlierOf('token_invalid', from, address)
+    ) {
+      continue;
+    }
+    add(
+      'token_guessing',
+      tries,
+      `${tries.length} invalid tokens from one address, up to ${burst.length} within ten minutes`,
+    );
+  }
   for (const change of recent.filter(({ category }) => category === 'protection')) {
     add('protection_weakened', [change], change.text);
   }
@@ -188,10 +221,12 @@ export function correlate(findings: Finding[]): Finding[][] {
 /** The scoring model. It is documented in docs/architecture.md; change both together. */
 const POINTS: Record<Kind, number> = {
   sign_in_after_failures: 65,
+  token_reused: 45,
   password_spraying: 40,
   protection_weakened: 35,
   privilege_granted: 30,
   password_guessing: 30,
+  token_guessing: 30,
   repeated_denials: 30,
   first_admin_command: 25,
   new_address: 20,
@@ -203,6 +238,8 @@ export const TITLES: Record<Kind, string> = {
   password_spraying: 'One address tried many identities',
   protection_weakened: 'A safeguard was removed',
   privilege_granted: 'Rights were given',
+  token_reused: 'A token was used again',
+  token_guessing: 'Many invalid tokens from one address',
   password_guessing: 'Many failed sign-ins for one identity',
   repeated_denials: 'Many refused requests',
   first_admin_command: 'First administrator commands',

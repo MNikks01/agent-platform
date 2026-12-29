@@ -29,6 +29,26 @@ export const planReview = z.object({
 });
 export type PlanReview = z.output<typeof planReview>;
 
+const advised = z.object({ text: z.string(), command: z.string().nullable() });
+/** How to bring out a new image, or go back. Written by code. Nothing of it was carried out. */
+export const rollout = z.object({
+  kind: z.enum(['deploy', 'rollback']),
+  resource: z.string(),
+  /** The present revision, and the one to go back to. */
+  from: z.number().nullable(),
+  to: z.number().nullable(),
+  changes: z.array(z.object({ container: z.string(), before: z.string(), after: z.string() })),
+  /** Names of what else differs from the earlier revision. Never values. */
+  differs: z.array(z.string()),
+  checks: z.array(
+    z.object({ state: z.enum(['blocked', 'warning', 'unknown', 'ok']), text: z.string() }),
+  ),
+  /** Empty if something blocks it. */
+  steps: z.array(advised),
+  undo: z.array(advised),
+});
+export type Rollout = z.output<typeof rollout>;
+
 export const devopsReport = z.object({
   request: z.string(),
   summary: z.string(),
@@ -42,6 +62,8 @@ export const devopsReport = z.object({
     })
     .nullable(),
   plan: planReview.extend({ advice: z.array(z.string()) }).nullable(),
+  /** Only when one was asked for. */
+  rollout: rollout.optional(),
   /** Only when an earlier run was checked again. Code compares, by kind and resource. */
   since: z
     .object({

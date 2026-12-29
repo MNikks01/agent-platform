@@ -6,7 +6,8 @@ Reads a Kubernetes cluster and rates a Terraform plan. It applies nothing. What 
 ## Operate
 
 Give a namespace to look at, a Terraform plan as JSON, or both. The form shows
-the command that prints the plan. After a fix, use
+the command that prints the plan. With a deployment such as `shop/web` it also plans the way back to the revision
+before, or the way to a new image. A person carries the commands out. After a fix, use
 the button "Check which are gone" on the report: it compares the problems of the same namespace.
 
 ## Integrations
@@ -31,6 +32,7 @@ server.
 | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- | ---------------------------------------------------------------- |
 | `NOTHING_TO_REVIEW`                                                                               | No cluster is connected and no plan was given                 | Connect one, or give a plan                                      |
 | `NOTHING_TO_COMPARE`, `NOT_REPEATABLE`                                                            | The earlier run did not look at a cluster                     | Start a new run                                                  |
+| `DEPLOYMENT_NOT_FOUND`                                                                            | No such deployment, or it could not be read                   | Check the name, written as `namespace/name`                      |
 | `NOT_PERMITTED`                                                                                   | The account may not read a kind of object                     | Give it the role `view`. The run goes on and names the gap       |
 | `SIGN_IN_REJECTED`                                                                                | The token has expired or is wrong                             | Make a new token and replace the connection                      |
 | `ADDRESS_REFUSED`, `CERTIFICATE_REJECTED`                                                         | The address or certificate is not accepted                    | As for [Incident Response](incident-response.md#common-failures) |

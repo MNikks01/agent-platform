@@ -245,6 +245,18 @@ describe('reading lines', () => {
       'level=warn event=login outcome=failure username=bob ip=1.2.3.4',
       ['sign_in', 'failure', 'bob', '1.2.3.4'],
     ],
+    [
+      '{"event":"refresh_token_reuse","user":"bob","ip":"1.2.3.4"}',
+      ['token_reuse', 'failure', 'bob', '1.2.3.4'],
+    ],
+    [
+      'event="authentication failed" reason="token is revoked" status=401 user=bob',
+      ['token_reuse', 'failure', 'bob', null],
+    ],
+    [
+      '{"msg":"JWT rejected: bad signature","ip":"1.2.3.4"}',
+      ['token_invalid', 'failure', null, '1.2.3.4'],
+    ],
     ['{"event":"login","success":false,"username":"bob"}', ['sign_in', 'failure', 'bob', null]],
     ['{"action":"GET /admin","status":403,"user":"bob"}', ['denied', 'failure', 'bob', null]],
     [
@@ -261,10 +273,18 @@ describe('reading lines', () => {
     ],
   ])('understands %s', (line, expected) => expect(read(line)).toEqual(expected));
 
-  it.each(['', '{', '{"msg":"rendering login page"}', 'GET /login', 'null', '{"a":null}'])(
-    'makes nothing of %s',
-    (line) => expect(read(line)).toBeUndefined(),
-  );
+  it.each([
+    '{"event":"token revoked","user":"bob"}',
+    '{"event":"refresh failed","reason":"token expired"}',
+    '{"msg":"invalid CSRF token"}',
+    '{"msg":"Invalid token in JSON at position 4"}',
+    '',
+    '{',
+    '{"msg":"rendering login page"}',
+    'GET /login',
+    'null',
+    '{"a":null}',
+  ])('makes nothing of %s', (line) => expect(read(line)).toBeUndefined());
 
   it('keeps no secret and no token from an address', () => {
     const event = eventFromLine(
@@ -382,6 +402,30 @@ describe('patterns', () => {
         0,
       ),
     ).toHaveLength(1);
+  });
+
+  it('leaves alone what an app does with its tokens every day', () => {
+    const event = (time: number, category: SecurityEvent['category']): SecurityEvent => ({
+      time,
+      source: 'logs',
+      category,
+      outcome: 'failure',
+      identity: 'app',
+      address: '10.0.0.1',
+      resource: null,
+      text: '',
+    });
+    const many = (start: number, category: SecurityEvent['category']) =>
+      Array.from({ length: 12 }, (_, i) => event(start + i, category));
+    const kinds = (events: SecurityEvent[]) => detect(events, 1_000).map(({ kind }) => kind);
+    for (const [category, kind] of [
+      ['token_reuse', 'token_reused'],
+      ['token_invalid', 'token_guessing'],
+    ] as const) {
+      expect(kinds(many(2_000, category))).toEqual([kind]);
+      expect(kinds([...many(10, category), ...many(2_000, category)])).toEqual([]);
+    }
+    expect(kinds(many(2_000, 'token_invalid').slice(0, 9))).toEqual([]);
   });
 
   it('joins what shares an identity or an address, and nothing else', () => {
