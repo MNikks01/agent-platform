@@ -20,6 +20,14 @@ const cluster = agent(
 const helpers = new Map<string, Helper>([
   ['code', { agent: code, textField: 'task' }],
   ['cluster', { agent: cluster, textField: 'request' }],
+  [
+    'web',
+    {
+      agent: agent('web', z.object({ question: z.string(), model })),
+      textField: 'question',
+      asksOutside: true,
+    },
+  ],
 ]);
 const asked = {
   task: 'Pods of https://github.com/acme/shop.git restart. Look at the cluster, then at the code.',
@@ -71,8 +79,13 @@ describe('a plan', () => {
   it.each([
     ['an unknown agent', [item('x', 'root', {})], 'no agent "root"'],
     ['input that does not fit', [item('x', 'code', { repository, task: 'a' })], 'does not accept'],
-    ['input that is no JSON', [{ ...look, input: '{' }], 'look:'],
+    ['input that is no JSON', [{ ...look, input: '{' }], 'look: "input" must be the text'],
     ['a need that is not there', [{ ...look, needs: ['gone'] }], 'unknown subtasks gone'],
+    [
+      'a web search that would get a private report',
+      [look, item('search', 'web', { question: 'What does it mean?' }, ['look'])],
+      'cannot get reports',
+    ],
     ['a circle', [{ ...look, needs: ['read'] }, read], 'circle'],
     ['a need of itself', [{ ...look, needs: ['look'] }], 'circle'],
     ['the same id twice', [look, look], 'same id'],

@@ -126,7 +126,8 @@ web page, a log line or a code comment. What limits the damage is not the prompt
 - **A run that has read untrusted content does not also hold a way to send data out.** Private data,
   untrusted content and an outbound channel together allow theft; each agent may have at most two
   without approval. For example, the research agent can fetch pages but cannot read private
-  repositories, and its fetches carry no workspace data beyond the query.
+  repositories, and its fetches carry no workspace data beyond the query. The supervisor never gives it
+  the report of another agent, which code checks before a plan runs.
 - Links and images in reports are not loaded automatically, since a URL can carry data out.
 
 **Generated and repository code.** Tests in a hostile repository are hostile code. They run in a managed

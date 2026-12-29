@@ -69,7 +69,7 @@ Full runs on 28 December with `nemotron-3.5-super-vl-120b-a12b`, free at NVIDIA:
 | Deep Research        | 6 of 6                                                                                                       |
 | Software Engineering | 4 of 4 repairs; with five reviews added 7, 8, 8 and, after a fix, 9 of 9. In local containers instead of E2B |
 | Architecture Review  | 4 of 4, in local containers instead of E2B                                                                   |
-| Supervisor           | 5 of 5, with written reports in place of the other agents                                                    |
+| Supervisor           | 5 of 5, then version 2 on 29 December 5 of 6, with written reports in place of the other agents              |
 | Incident Response    | 3 of 6 at first; after corrections 6, 4, 6, 3, 5 and 6 of 6, then 6 and 7 of 7                               |
 
 Incident Response solves every case, but not every time. Since its second try is told what was wrong, it passed 6 of 6 once. Its failures ended in "no clear cause", never in a
@@ -138,6 +138,13 @@ The owner's third document, of 28 December 2026: [next evolution](next-evolution
 - [x] 8h4 Scenarios that needed no new account: plans for a new version and for going back (DO-16, DO-17), misused tokens (SA-05), which database query is slow (IR-04), and reviews by a real model, also of how a database is used (SE-01, SE-06, SE-07, SE-08, SE-16). _The plans were carried out in a real cluster._
 - [ ] 8h3 Costs in DevOps. Waits for an AWS account.
 - [x] 8i A supervisor on top of handoffs ([ADR 15](adr/0015-supervisor-on-handoffs.md)): up to three agents, one after the other, then one report that quotes theirs and shows where they disagree. _Tested on the real runtime and in the browser. 5 of 5 cases with a free real model, which had written reports in place of the other agents._
+
+## Phase 9: Closing gaps
+
+From a review of the architecture on 29 December 2026.
+
+- [x] 9a `main` and `development` are protected on GitHub. The supervisor never hands a report to an agent that asks a service outside. Models without a known price are refused. CI refuses an agent that was not evaluated in its current version.
+- [x] 9b The platform keeps working while Redis is away: starting, claiming, recovering and stopping never wait for it, and limits are counted in each process. _Tested against a Redis that is cut off, and in CI with a restarted API._
 
 ## Risks
 
