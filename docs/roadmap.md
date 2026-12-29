@@ -56,7 +56,7 @@ Each step is usable and tested before the next.
 - [x] 3.5a DevOps for Kubernetes and Terraform plans: read-only adapter, diagnosis, plan review, report view, evaluation set. _Tested with scripted model replies, a real cluster (k3s) and the real Terraform in containers._
 - [x] 3.5b The same with a real model: `pnpm eval:devops` passes. _With a free model, one full run._
 - [ ] 3.5c GitHub Actions: failed workflows and deployments. Shares the GitHub App of 3.2c.
-- [ ] 3.5d Changes after approval, such as restarting a workload
+- [x] 3.5d The first change after approval: DevOps restarts a workload that a person named, with a connection of its own, and checks before and after. _Tested in a real cluster (k3s) with an account that may only get and patch workloads._
 
 The owner decided on 27 December 2026 to test all agents with real keys together, after everything is
 built, and on 28 December to use free models for it.

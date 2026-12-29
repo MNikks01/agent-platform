@@ -20,7 +20,8 @@ This page holds what is the same for all of them. The server itself is covered i
 | `ASSISTED`           | Also work in a throw-away copy, such as a sandbox. The default         |
 | `CONTROLLED`         | Also change things outside, each time only after a person has approved |
 
-None of these agents has a tool that changes anything outside today, so `CONTROLLED` adds nothing yet.
+Only DevOps has a tool that changes something outside: it can restart a workload. For the others `CONTROLLED` adds
+nothing yet.
 
 ## Permissions
 

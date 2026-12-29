@@ -49,6 +49,26 @@ export const rollout = z.object({
 });
 export type Rollout = z.output<typeof rollout>;
 
+/** A restart that a person asked for. Code writes all of it. */
+export const restart = z.object({
+  resource: z.string(),
+  /** `not_done` also covers a request that was rejected or that nobody decided in time. */
+  outcome: z.enum(['finished', 'unfinished', 'not_done']),
+  text: z.string(),
+  at: z.iso.datetime().nullable(),
+  checks: rollout.shape.checks,
+  /** Problems in the namespace before and after. Null if nothing was restarted. */
+  problems: z
+    .object({
+      gone: z.array(seenProblem),
+      still: z.array(seenProblem),
+      added: z.array(seenProblem),
+      isCertain: z.boolean(),
+    })
+    .nullable(),
+});
+export type Restart = z.output<typeof restart>;
+
 export const devopsReport = z.object({
   request: z.string(),
   summary: z.string(),
@@ -64,6 +84,8 @@ export const devopsReport = z.object({
   plan: planReview.extend({ advice: z.array(z.string()) }).nullable(),
   /** Only when one was asked for. */
   rollout: rollout.optional(),
+  /** Only when one was asked for. */
+  restart: restart.optional(),
   /** Only when an earlier run was checked again. Code compares, by kind and resource. */
   since: z
     .object({

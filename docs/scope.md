@@ -59,7 +59,10 @@ why each gives equal safety for less work. Any of them can be reversed; the last
 - **Helm charts.** Rendering one runs its templates, which belongs in the sandbox. What a chart installed is
   seen in the cluster.
 - **Cloud costs.** See the proposal below.
-- **Changing anything.** The brief wants read-only access first.
+- **Other changes than a restart.** A restart is the first: it needs little, does the least harm, and its
+  success can be measured. Bringing out an image, going back and scaling stay plans for a person until
+  somebody uses the restart and wants more. The agent does not propose a restart by itself; a person names
+  the workload.
 
 ## Left out of the interface
 

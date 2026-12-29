@@ -2,6 +2,7 @@ import type {
   ClusterProblem,
   DevopsReport as Report,
   PlannedChange,
+  Restart,
   Rollout,
 } from '@platform/contracts';
 import Link from 'next/link';
@@ -43,6 +44,7 @@ export function DevopsReport({ report }: { report: Report }) {
           </CheckAgain>
         )}
       </div>
+      {report.restart && <RestartResult restart={report.restart} />}
       {report.since && <Since since={report.since} />}
       {cluster?.problems.map((problem) => (
         <Problem key={problem.id} problem={problem} />
@@ -74,13 +76,58 @@ function Since({ since }: { since: NonNullable<Report['since']> }) {
           Part of the cluster could not be read, so what is no longer found may only be hidden.
         </p>
       )}
-      {PARTS.filter(([part]) => since[part].length > 0).map(([part, title]) => (
-        <Bullets
-          key={part}
-          title={title}
-          items={since[part].map(({ title: what, resource }) => `${what}: ${resource}`)}
-        />
-      ))}
+      <Compared with={since} />
+    </section>
+  );
+}
+
+function Compared({
+  with: result,
+}: {
+  with: Pick<NonNullable<Report['since']>, 'gone' | 'still' | 'added'>;
+}) {
+  return PARTS.filter(([part]) => result[part].length > 0).map(([part, title]) => (
+    <Bullets
+      key={part}
+      title={title}
+      items={result[part].map(({ title: what, resource }) => `${what}: ${resource}`)}
+    />
+  ));
+}
+
+const OUTCOME: Record<Restart['outcome'], [string, string]> = {
+  finished: ['Restarted', 'text-good'],
+  unfinished: ['Restarted, but not working', 'text-bad'],
+  not_done: ['Not restarted', 'text-wait'],
+};
+
+function RestartResult({ restart }: { restart: Restart }) {
+  const { resource, outcome, text, at, checks, problems } = restart;
+  const [label, color] = OUTCOME[outcome];
+  return (
+    <section aria-labelledby="restart" className="max-w-prose space-y-5 border-t border-line pt-6">
+      <div className="space-y-1">
+        <h3 id="restart" className="break-words">
+          Restart of {resource}
+        </h3>
+        <p>
+          <span className={`font-semibold ${color}`}>{label}</span>
+          {at && `, ${when(at)}`}. {text}
+        </p>
+      </div>
+      <Checks title="Checked before" checks={checks} />
+      {problems && (
+        <>
+          <h4 className="font-semibold">Problems in the namespace, compared with before</h4>
+          {!problems.isCertain && (
+            <p className="text-wait">
+              Part of the cluster could not be read, so what is no longer found may only be hidden.
+            </p>
+          )}
+          <Compared with={problems} />
+          {PARTS.every(([part]) => !problems[part].length) && <p>None before and none after.</p>}
+        </>
+      )}
     </section>
   );
 }
@@ -114,22 +161,28 @@ function RolloutPlan({ rollout }: { rollout: Rollout }) {
         ))}
       </ul>
       {differs.length > 0 && <Bullets title="What else would change back" items={differs} />}
-      <div>
-        <h4 className="mb-2 font-semibold">Before you start</h4>
-        <ul className="list-disc space-y-1 pl-5">
-          {checks.map(({ state, text }) => (
-            <li key={text}>
-              <span className={`font-semibold ${state === 'blocked' ? 'text-bad' : ''}`}>
-                {CHECK[state]}
-              </span>
-              : {text}
-            </li>
-          ))}
-        </ul>
-      </div>
+      <Checks title="Before you start" checks={checks} />
       {steps.length > 0 && <Commands title="Steps" items={steps} />}
       {undo.length > 0 && <Commands title="Way back" items={undo} />}
     </section>
+  );
+}
+
+function Checks({ title, checks }: { title: string; checks: Rollout['checks'] }) {
+  return (
+    <div>
+      <h4 className="mb-2 font-semibold">{title}</h4>
+      <ul className="list-disc space-y-1 pl-5">
+        {checks.map(({ state, text }) => (
+          <li key={text}>
+            <span className={`font-semibold ${state === 'blocked' ? 'text-bad' : ''}`}>
+              {CHECK[state]}
+            </span>
+            : {text}
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

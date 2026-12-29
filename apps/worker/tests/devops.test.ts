@@ -2,10 +2,11 @@ import type { LanguageModel } from '@platform/agent-runtime';
 import { createDevopsAgent } from '@platform/agents/devops';
 import { devopsCases, scoreDevops, startCluster } from '@platform/agents/evals/devops';
 import type { DevopsReport } from '@platform/contracts';
-import { withContext } from '@platform/database';
+import { schema, withContext } from '@platform/database';
 import {
   checkConnection,
   createCluster,
+  createClusterChanges,
   createSecretBox,
   loadConnections,
   parseNetworks,
@@ -32,12 +33,14 @@ beforeAll(async () => {
 afterAll(() => Promise.all([r.stop(), cluster.stop()]));
 
 const agent = () => {
+  const systems = {
+    connections: (context: { workspaceId: string; userId: string }) =>
+      withContext(r.db, context, (tx) => loadConnections(tx, box, context.workspaceId)),
+    isInternal,
+  };
   const devops = createDevopsAgent({
-    cluster: createCluster({
-      connections: (context) =>
-        withContext(r.db, context, (tx) => loadConnections(tx, box, context.workspaceId)),
-      isInternal,
-    }),
+    cluster: createCluster(systems),
+    changes: createClusterChanges(systems),
     earlierReport: createReportSource(r.db).devops,
   });
   // These tests look far more often than a person. The limit itself is tested in runtime.test.ts.
@@ -198,3 +201,84 @@ it('reviews a plan that the real Terraform wrote, and stores no value of it', as
   ]);
   await worker.stop();
 });
+
+it('restarts a workload in a real cluster, only after approval and only as it was checked', async () => {
+  const connect = (credential: typeof cluster.restarter) =>
+    withContext(r.db, r.owner, (tx) =>
+      saveConnection(tx, box, r.owner.workspaceId, 'kubernetes_changes', {
+        url: cluster.url,
+        credential,
+      }),
+    );
+  const pods = async () =>
+    (await cluster.kubectl('get', 'pods', '-n', 'fine', '-l', 'app=api', '-o', 'name')).trim();
+  const ask = () => r.start(agent(), agent().input.parse({ restart: 'deployment/fine/api' }));
+  const resultOf = async (id: string) =>
+    ((await r.waitFor(id, 'COMPLETED')).run.output as DevopsReport).restart!;
+  const worker = r.worker([agent()], model);
+  // The mode that every workspace starts with changes nothing, whoever asks.
+  await connect(cluster.restarter);
+  expect(await resultOf(await ask())).toMatchObject({
+    outcome: 'not_done',
+    text: expect.stringContaining('leaves them to a person') as string,
+  });
+  await withContext(r.db, r.owner, (tx) =>
+    tx.insert(schema.agentSettings).values({
+      workspaceId: r.owner.workspaceId,
+      agentId: 'devops',
+      version: 1,
+      enabled: true,
+      mode: 'CONTROLLED',
+      changedBy: r.owner.userId,
+    }),
+  );
+
+  // Rejected.
+  const rejected = await ask();
+  const { approvals } = await r.waitFor(rejected, 'WAITING_FOR_APPROVAL');
+  expect(approvals[0]).toMatchObject({
+    tool: 'cluster.restart',
+    target: 'Deployment fine/api',
+    risk: 'high',
+  });
+  await r.decide(approvals[0]!.id, 'reject');
+  expect(await resultOf(rejected)).toMatchObject({ outcome: 'not_done' });
+
+  // Changed by somebody after it was checked.
+  const stale = await ask();
+  const waiting = await r.waitFor(stale, 'WAITING_FOR_APPROVAL');
+  await cluster.kubectl('scale', 'deployment/api', '-n', 'fine', '--replicas=2');
+  await r.decide(waiting.approvals[0]!.id, 'approve');
+  expect(await resultOf(stale)).toMatchObject({
+    outcome: 'not_done',
+    text: expect.stringContaining('changed after it was checked') as string,
+  });
+  await cluster.kubectl('scale', 'deployment/api', '-n', 'fine', '--replicas=1');
+  await cluster.kubectl('rollout', 'status', 'deployment/api', '-n', 'fine');
+
+  // The key for reading must not do for changing.
+  await connect(cluster.credential);
+  const same = await r.waitFor(await ask(), 'FAILED');
+  expect(same.run.error).toMatchObject({ code: 'SAME_CREDENTIAL' });
+  await connect(cluster.restarter);
+
+  // Approved. The pod that is left over from scaling has to be gone first.
+  await expect.poll(pods, { timeout: 15_000 }).toMatch(/^\S+$/);
+  const first = await pods();
+  const id = await ask();
+  const request = await r.waitFor(id, 'WAITING_FOR_APPROVAL');
+  expect(await pods()).toBe(first);
+  await r.decide(request.approvals[0]!.id, 'approve');
+  expect(await resultOf(id)).toMatchObject({
+    outcome: 'finished',
+    problems: { gone: [], still: [], added: [] },
+  });
+  await expect.poll(pods, { timeout: 10_000 }).not.toContain(first);
+  await worker.stop();
+
+  const can = (...what: string[]) =>
+    cluster.kubectl('auth', 'can-i', ...what, '--as=system:serviceaccount:default:restarter');
+  await expect(can('delete', 'pods', '-n', 'fine')).rejects.toThrow();
+  await expect(can('get', 'secrets', '-n', 'fine')).rejects.toThrow();
+  await expect(can('delete', 'deployments', '-n', 'fine')).rejects.toThrow();
+}, 90_000);

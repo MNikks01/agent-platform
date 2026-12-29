@@ -4,6 +4,7 @@ import {
   createAuditSource,
   createReportSource,
   createCluster,
+  createClusterChanges,
   createMonitoring,
   createSecretBox,
   loadConnections,
@@ -52,7 +53,11 @@ const agents = createAgents({
   'architecture-review': { ...sandbox },
   'incident-response': { monitoring, reports },
   'security-analyst': { monitoring, audit: createAuditSource(database.db), past: reports.reviews },
-  devops: { cluster: createCluster(systems), earlierReport: reports.devops },
+  devops: {
+    cluster: createCluster(systems),
+    changes: createClusterChanges(systems),
+    earlierReport: reports.devops,
+  },
 });
 const runs = chooseAgents(config.WORKER_AGENTS, [...agents.keys()]);
 const worker = startWorker({

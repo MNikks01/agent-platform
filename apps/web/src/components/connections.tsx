@@ -15,6 +15,11 @@ const SYSTEMS: Record<IntegrationKind, { name: string; what: string; example: st
     what: 'pods and deployments',
     example: 'https://203.0.113.10:6443',
   },
+  kubernetes_changes: {
+    name: 'Kubernetes restarts',
+    what: 'restarts',
+    example: 'https://203.0.113.10:6443',
+  },
 };
 type State = Integration['states'][number];
 const inWords = ({ ok, problem }: State) => (ok ? 'Works' : `Does not work: ${problem}`);
@@ -32,7 +37,9 @@ export function Connections() {
         <h2 id="connections">Connected systems</h2>
         <p className="text-soft">
           Incident Response reads metrics and logs from here, Security Analyst reads logs, and
-          DevOps reads the cluster. They never change anything in them.
+          DevOps reads the cluster. The connection for restarts is the only one through which
+          something can change: DevOps restarts a workload with it, and only after somebody
+          approved.
         </p>
       </div>
       <Failure error={error} />
@@ -179,7 +186,7 @@ function ConnectForm({
   onSaved: () => Promise<void>;
 }) {
   const { name, example } = SYSTEMS[kind];
-  const isCluster = kind === 'kubernetes';
+  const isCluster = kind.startsWith('kubernetes');
   const [type, setType] = useState<Integration['credentialType']>(isCluster ? 'bearer' : 'none');
   const save = useMutation({
     mutationFn: (body: object) => api('PUT', `${path}/${kind}`, body),
@@ -225,9 +232,11 @@ function ConnectForm({
       <Field
         label="Sign-in"
         hint={
-          isCluster
-            ? 'Use the token of a service account with the role “view”, which cannot read secrets. It is stored encrypted.'
-            : 'Use an account that can only read. It is stored encrypted.'
+          kind === 'kubernetes_changes'
+            ? 'Use the token of a service account of its own that may only get and patch deployments, stateful sets and daemon sets. The runbook of DevOps shows how to make one. It is stored encrypted.'
+            : isCluster
+              ? 'Use the token of a service account with the role “view”, which cannot read secrets. It is stored encrypted.'
+              : 'Use an account that can only read. It is stored encrypted.'
         }
       >
         {(ids) => (

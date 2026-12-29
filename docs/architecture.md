@@ -163,8 +163,8 @@ executor enforces it and the web app shows it. No model takes part.
 | Controlled | yes, with approval from high risk | yes, with approval from high risk | only with approval |
 
 Owners and admins choose the mode per agent and workspace. A run is held to the stricter of the mode it
-started with and the mode now, so tightening works at once and loosening only for new runs. None of the five
-agents has a tool that `changes` anything yet; only the diagnostic agent does, to prove the path.
+started with and the mode now, so tightening works at once and loosening only for new runs. The first tool
+of the five that `changes` something is the restart of DevOps. The diagnostic agent has one to prove the path.
 
 `STARTED` is saved before the call. If a run resumes and finds a `STARTED` call that is not safe to
 repeat, the call becomes `UNKNOWN` and the run fails with `TOOL_OUTCOME_UNKNOWN` for a person to check.
@@ -498,7 +498,7 @@ Decided in code:
 - How dangerous a planned change is. Deleting, replacing, and changing permissions or network rules is
   critical, as the brief classifies them. Removing a safeguard is high.
 
-The adapter can send GET requests to eleven kinds of object and to pod logs, and to nothing else. It never
+The adapter for reading can send GET requests to eleven kinds of object and to pod logs, and to nothing else. It never
 asks for secrets or config maps. Of each object only named fields are kept, so values of environment
 variables are dropped. Log lines of failing containers go to the model after a filter for secrets.
 
@@ -513,6 +513,11 @@ report says that something no longer found may only be hidden.
 that Kubernetes kept before, or with a new image. It names what differs, checks what would interrupt the service or
 stand in the way, and writes the steps with the way back. Of other settings only the names are reported, because
 values can be secrets. If something blocks the plan, no steps are given. Nothing is carried out.
+
+**Restarting a workload** ([ADR 17](adr/0017-restart-as-the-first-change.md)). A person names it, never a model. Code
+checks what speaks against it and asks for approval of this workload as it is now: its uid and generation are part of the
+approved values. Kubernetes gets one patch that sets two annotations, over a connection of its own. Then code follows
+the new pods for up to 4 minutes, reads the namespace again and compares the problems. No model takes part.
 
 It cannot see a fault that Kubernetes does not report, such as a wrong answer from a healthy pod. It knows
 the resource types of a plan by name, so an unknown provider's database counts as an ordinary resource,

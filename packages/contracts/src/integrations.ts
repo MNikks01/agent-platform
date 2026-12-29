@@ -1,7 +1,12 @@
 import { z } from 'zod';
 import { workspaceParams } from './api.ts';
 
-export const INTEGRATION_KINDS = ['prometheus', 'loki', 'kubernetes'] as const;
+export const INTEGRATION_KINDS = [
+  'prometheus',
+  'loki',
+  'kubernetes',
+  'kubernetes_changes',
+] as const;
 export type IntegrationKind = (typeof INTEGRATION_KINDS)[number];
 
 const secret = z.string().min(1).max(4_000);
