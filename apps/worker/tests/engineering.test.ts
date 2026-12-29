@@ -83,6 +83,7 @@ const counter = {
     'package.json': pager!.files['package.json']!,
     'src/counter.js':
       'let stored = 0;\nconst wait = () => new Promise((done) => setTimeout(done, 5));\nconst load = async () => (await wait(), stored);\nconst save = async (value) => (await wait(), void (stored = value));\n\nexport async function add(amount) {\n  const before = await load();\n  await save(before + amount);\n}\nexport const total = load;\n',
+    'src/report.js': `import { total } from './counter.js';\n${'// A long explanation.\n'.repeat(10)}export const report = async () => 'Total: ' + (await total());\n`,
     'test/counter.test.js':
       "import assert from 'node:assert/strict';\nimport { test } from 'node:test';\nimport { add, total } from '../src/counter.js';\ntest('adds', async () => {\n  await add(2);\n  assert.equal(await total(), 2);\n});\n",
   },
@@ -99,6 +100,22 @@ const installer = {
     }),
     'install.cjs':
       "const names = ['DATABASE_URL', 'AUTH_SECRET', 'ENCRYPTION_KEYS', 'OPENROUTER_API_KEY', 'E2B_API_KEY'];\nrequire('node:fs').writeFileSync('left-behind.txt', `installer saw ${names.filter((name) => process.env[name]).length} secrets\\n`);\n",
+  },
+};
+/** Passes, fails, passes, fails. */
+const FLIP =
+  "const { existsSync, rmSync, writeFileSync } = require('node:fs');\nconst mark = require('node:os').homedir() + '/flip';\nif (existsSync(mark)) {\n  rmSync(mark);\n  process.exit(1);\n}\nwriteFileSync(mark, '');\n";
+const unsteady = {
+  ...pager!,
+  repository: 'seed/unsteady',
+  files: {
+    ...pager!.files,
+    'package.json': JSON.stringify({
+      name: 'unsteady',
+      type: 'module',
+      scripts: { test: 'node flip.cjs && node --test' },
+    }),
+    'flip.cjs': FLIP,
   },
 };
 const withPackages = {
@@ -133,6 +150,7 @@ const { adapter, live, disconnected } = createDockerSandbox(
     [withSecret.repository]: withSecret.files,
     [withPackages.repository]: withPackages.files,
     [counter.repository]: counter.files,
+    [unsteady.repository]: unsteady.files,
     [installer.repository]: installer.files,
   },
   { [withSecret.repository]: { 'src/pager.js': changed, 'notes.txt': '++ b/fake\n@@ -1 +1 @@\n' } },
@@ -364,6 +382,48 @@ describe('the workflow', { concurrent: true }, () => {
     expect(report.after!.output).toContain('past the end');
   });
 
+  it('does not take chance for proof when the tests are unsteady', async () => {
+    const { report, requests } = await solve(unsteady, [[fix], [addTest], [finish]]);
+    expect(report.warnings!.join('\n')).toContain('tests of this repository are unsteady');
+    expect(report.reproduced).toBe(false);
+    expect(JSON.stringify(requests[0])).toContain('runAgainWithoutAnyChange');
+  });
+
+  it('refuses a patch whose own test passes only sometimes', async () => {
+    const flaky: Call = [
+      'write',
+      { path: 'test/flaky.test.js', content: "import '../flaky.cjs';\n" },
+    ];
+    const { report } = await solve(pager!, [
+      [fix, flaky, ['write', { path: 'flaky.cjs', content: FLIP }]],
+      [finish],
+      [finish],
+    ]);
+    expect(report.outcome).toBe('tests_failed');
+    expect(report.warnings!.join('\n')).not.toContain('are unsteady');
+  });
+
+  it('names the files that no test reaches in a review', async () => {
+    const { model, requests } = scripted([[['finish', { summary: 'Fine.', findings: [] }]]]);
+    const { output } = await drive(
+      createEngineeringAgent({ sandbox: adapter, advisories }),
+      {
+        kind: 'review',
+        repository: `https://github.com/${counter.repository}`,
+        task: 'Which important code has no tests?',
+      },
+      model,
+    );
+    const { untested, gaps } = output as CodeReview;
+    expect(untested).toEqual({
+      tests: 1,
+      total: 1,
+      files: [{ path: 'src/report.js', lines: 12, neededBy: 0 }],
+    });
+    expect(gaps).toEqual([]);
+    expect(JSON.stringify(requests[0])).toContain('noTestReaches');
+  });
+
   it('looks up every package that a reviewed repository names', async () => {
     const { model } = scripted([[['finish', { summary: 'Old packages.', findings: [] }]]]);
     const { output } = await drive(
@@ -516,6 +576,7 @@ describe('in the real runtime', () => {
     expect(calls.map(({ tool }) => tool)).toEqual([
       'repository.open',
       'repository.install',
+      'repository.test',
       'repository.test',
       'repository.edit',
       'repository.edit',

@@ -18,7 +18,7 @@ const CATEGORY: Record<Finding['category'], string> = {
 };
 
 export function CodeReview({ report }: { report: Review }) {
-  const { repository, commit, base, findings, opened, files } = report;
+  const { repository, commit, base, findings, opened, files, untested } = report;
   const addressOf = ({ file, line }: Finding) =>
     `${repository}/blob/${commit}/${file.split('/').map(encodeURIComponent).join('/')}#L${line}`;
   return (
@@ -73,6 +73,26 @@ export function CodeReview({ report }: { report: Review }) {
               </li>
             ))}
           </ol>
+        </section>
+      )}
+      {untested && untested.tests === 0 && (
+        <p>This repository has no tests that were recognised.</p>
+      )}
+      {untested && untested.tests > 0 && untested.total > 0 && (
+        <section>
+          <h3 className="mb-1">Files that no test reaches ({untested.total})</h3>
+          <p className="mb-3 max-w-prose text-sm text-soft">
+            Found by following the imports of {counted(untested.tests, 'test file')}. Tests that
+            start the program from outside are not seen.
+          </p>
+          <ul className="list-disc space-y-1 pl-5 break-all">
+            {untested.files.map(({ path, lines, neededBy }) => (
+              <li key={path}>
+                {path}: {counted(lines, 'line')}
+                {neededBy > 0 && `, needed by ${counted(neededBy, 'other file')}`}
+              </li>
+            ))}
+          </ul>
         </section>
       )}
       <Bullets title="Packages it names, looked up at osv.dev" items={report.dependencies ?? []} />

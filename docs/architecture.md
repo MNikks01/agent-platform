@@ -299,6 +299,10 @@ Decided in code:
 - A review uses `isolate`, which only cuts the network, so it also works in the advisory mode.
 - The model never writes a command. Install and test commands come from the person who starts the run or
   from the project's lock file.
+- The tests run twice before any change and twice with the patch. If the same code passes once and fails once, the
+  report says so and never claims that the fault was reproduced. A patch has to pass both times.
+- A review of a whole repository lists the files that no test reaches, by following the imports of the tests. In doubt
+  a file counts as reached. Coverage is not measured, because that would mean running the code.
 - After the network is cut, code tries addresses out from inside. If one answers, the sandbox is removed and the
   run stops. Programs that the installation left running are ended.
 - The patch holds only files the agent edited, so whatever the tests leave behind stays out.

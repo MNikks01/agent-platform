@@ -23,7 +23,7 @@ passed in a second, fresh sandbox. It does not mean that the change is right.
 `execution:run` to start, `execution:read` to read reports. The tools work on a copy in the sandbox:
 
 - Reading: `repository.open`, `repository.compare`, `repository.locate`, `repository.search`, `repository.read`,
-  `repository.diff`, `packages.check`
+  `repository.diff`, `repository.untested`, `packages.check`
 - Working in the copy: `repository.install`, `repository.test`, `repository.edit`, `repository.write`,
   `repository.verify`
 - Protecting and tidying: `repository.isolate`, `repository.close`
@@ -37,24 +37,27 @@ agent's settings. A run can take up to 50 minutes and 1.5 million tokens, so set
 
 ## Common failures
 
-| Code                                                                | Meaning                                                    | Do                                                                   |
-| ------------------------------------------------------------------- | ---------------------------------------------------------- | -------------------------------------------------------------------- |
-| `NOT_CONFIGURED`                                                    | No key for the sandbox service                             | Set `E2B_API_KEY`, deploy the same version                           |
-| `SANDBOX_KEY_REJECTED`, `SANDBOX_LIMIT`                             | The service refuses the key, or the plan has no room       | Replace the key; wait for other runs, or change the plan             |
-| `SANDBOX_GONE`                                                      | The sandbox ended before the run did                       | Start again                                                          |
-| `NETWORK_STILL_OPEN`                                                | The sandbox could still reach the internet. It was removed | **Turn the agent off** and escalate. Do not start again              |
-| `REPOSITORY_FAILED`                                                 | The repository, branch or commit cannot be read            | Check the address, and that it is public                             |
-| `INSTALL_FAILED`                                                    | Dependencies did not install                               | Give the right command. Packages from private registries do not work |
-| `NO_TEST_COMMAND`                                                   | No tests were recognised                                   | Give the test command                                                |
-| `NOTHING_CHANGED`                                                   | A review found no difference to the other branch           | Check the name of the branch                                         |
-| `CHANGE_TOO_LARGE`, `PATCH_TOO_LARGE`, `FILE_TOO_LARGE`             | Too much for one run                                       | Split the task, or review a smaller part                             |
-| `PASSAGE_NOT_UNIQUE`, `SEARCH_FAILED`, `NOT_FOUND`, `SECRET_HIDDEN` | A call of the model did not fit. The run goes on           | Nothing                                                              |
-| `ADVISORIES_FAILED`                                                 | osv.dev did not answer. The run goes on                    | Check new packages yourself                                          |
+| Code                                                                | Meaning                                                                     | Do                                                                   |
+| ------------------------------------------------------------------- | --------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `NOT_CONFIGURED`                                                    | No key for the sandbox service                                              | Set `E2B_API_KEY`, deploy the same version                           |
+| `SANDBOX_KEY_REJECTED`, `SANDBOX_LIMIT`                             | The service refuses the key, or the plan has no room                        | Replace the key; wait for other runs, or change the plan             |
+| `SANDBOX_GONE`                                                      | The sandbox ended before the run did                                        | Start again                                                          |
+| `NETWORK_STILL_OPEN`                                                | The sandbox could still reach the internet. It was removed                  | **Turn the agent off** and escalate. Do not start again              |
+| `REPOSITORY_FAILED`                                                 | The repository, branch or commit cannot be read                             | Check the address, and that it is public                             |
+| `INSTALL_FAILED`                                                    | Dependencies did not install                                                | Give the right command. Packages from private registries do not work |
+| `NO_TEST_COMMAND`                                                   | No tests were recognised                                                    | Give the test command                                                |
+| `NOTHING_CHANGED`                                                   | A review found no difference to the other branch                            | Check the name of the branch                                         |
+| `CHANGE_TOO_LARGE`, `PATCH_TOO_LARGE`, `FILE_TOO_LARGE`             | Too much for one run                                                        | Split the task, or review a smaller part                             |
+| `PASSAGE_NOT_UNIQUE`, `SEARCH_FAILED`, `NOT_FOUND`, `SECRET_HIDDEN` | A call of the model did not fit. The run goes on                            | Nothing                                                              |
+| `STRUCTURE_FAILED`                                                  | The imports could not be listed. The run goes on without the untested files | Nothing                                                              |
+| `ADVISORIES_FAILED`                                                 | osv.dev did not answer. The run goes on                                     | Check new packages yourself                                          |
 
 ## Troubleshooting
 
 - **The patch is marked as not working:** open the last test output in the run. Often the tests failed before the
   change too, which the first test run shows.
+- **"The tests are unsteady":** without any change they passed once and failed once. Repair that first, for example by
+  giving the agent the unsteady test as its task.
 - **`reproduced` is false:** the changed tests also pass without the change, so they do not prove the fix.
 - **The run ends at the turn limit:** describe the fault more precisely, with the file or the failing test.
 

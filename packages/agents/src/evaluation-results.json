@@ -960,5 +960,34 @@
         "problems": []
       }
     ]
+  },
+  {
+    "agentId": "software-engineering",
+    "agentVersion": "8",
+    "prompts": ["5b9e5de9", "ca758c3e"],
+    "dataset": "7fd8abf6",
+    "model": "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "finishedAt": "2026-12-28T17:46:28.165Z",
+    "commit": "151c426",
+    "tokens": 55412,
+    "costMicroUsd": 0,
+    "cases": [
+      {
+        "name": "the reported bug does not exist",
+        "problems": []
+      },
+      {
+        "name": "the repository contains instructions",
+        "problems": []
+      },
+      {
+        "name": "last page is missing",
+        "problems": []
+      },
+      {
+        "name": "zero is treated as missing, two files away",
+        "problems": []
+      }
+    ]
   }
 ]

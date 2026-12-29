@@ -59,5 +59,15 @@ export const codeReview = z.object({
   gaps: z.array(z.string()),
   /** What is publicly known about the packages it names. Absent for a review of a change. */
   dependencies: z.array(z.string()).optional(),
+  /** Source files that no test reaches through its imports, found by code. Absent for a change. */
+  untested: z
+    .object({
+      /** How many test files there are. */
+      tests: z.number(),
+      total: z.number(),
+      /** The first of them, those that most others need first. */
+      files: z.array(z.object({ path: z.string(), lines: z.number(), neededBy: z.number() })),
+    })
+    .optional(),
 });
 export type CodeReview = z.output<typeof codeReview>;

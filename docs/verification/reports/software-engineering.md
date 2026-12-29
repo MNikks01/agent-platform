@@ -1,5 +1,8 @@
 # Software Engineering: verification report
 
+**Later the same day,** version 8 added the files that no test reaches and the second test run. Its container tests
+and its evaluation passed as well, 4 of 4. The counts below are those of version 7.
+
 |                  |                                                                                                   |
 | ---------------- | ------------------------------------------------------------------------------------------------- |
 | Agent            | `software-engineering`                                                                            |
