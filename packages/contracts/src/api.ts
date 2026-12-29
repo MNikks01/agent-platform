@@ -49,6 +49,8 @@ export const workspacePatch = z
   .object({
     name,
     allowSelfApproval: z.boolean(),
+    /** Changing it needs a second factor on the own account. */
+    approvalNeedsSecondFactor: z.boolean(),
     monthlyBudgetUsd: z.number().int().min(0).max(100_000),
     /** At least a month, because the costs of this month count towards the budget. Null: never. */
     runRetentionDays: z.number().int().min(31).max(3_650).nullable(),
@@ -61,6 +63,8 @@ export const workspace = z.object({
   role,
   /** Whether people may approve operations their own runs asked for. */
   allowSelfApproval: z.boolean(),
+  /** Whether only accounts with a second factor may approve. */
+  approvalNeedsSecondFactor: z.boolean(),
   monthlyBudgetUsd: z.number(),
   /** Days after which finished runs are erased. Null: never. */
   runRetentionDays: z.number().nullable(),

@@ -332,3 +332,41 @@ describe('deleting a workspace', () => {
     expect((await owner.call('GET', `/workspaces/${id}`)).statusCode).toBe(200);
   });
 });
+
+it('lets only a person with a second factor change whether approvals need one', async () => {
+  const person = await t.createUser('strict');
+  const id = await t.createWorkspace(person);
+  const save = (cookie: string, payload: object) =>
+    t.app.inject({
+      method: 'PATCH',
+      url: `/api/v1/workspaces/${id}`,
+      headers: { origin: WEB_ORIGIN, cookie },
+      payload,
+    });
+  const refused = await save(person.cookie, { approvalNeedsSecondFactor: true });
+  expect(refused.statusCode).toBe(403);
+  expect(refused.body).toContain('turn on your own');
+  // The form sends every setting, so an unchanged one must not stop the others.
+  const named = { name: 'Strict', approvalNeedsSecondFactor: false };
+  expect((await save(person.cookie, named)).statusCode).toBe(200);
+
+  const { cookie } = await turnOn(person);
+  const saved = await save(cookie, { name: 'Strict', approvalNeedsSecondFactor: true });
+  expect(saved.statusCode, saved.body).toBe(200);
+  expect(saved.json()).toMatchObject({ data: { approvalNeedsSecondFactor: true } });
+  const logged = await withContext(t.db, { userId: person.id, workspaceId: id }, (tx) =>
+    tx
+      .select({ metadata: schema.auditLog.metadata })
+      .from(schema.auditLog)
+      .where(eq(schema.auditLog.action, 'workspace.updated'))
+      .orderBy(schema.auditLog.id),
+  );
+  expect(logged.map(({ metadata }) => metadata)).toEqual([
+    { name: 'Strict' },
+    { approvalNeedsSecondFactor: true },
+  ]);
+
+  expect((await auth('/two-factor/disable', cookie, { password: PASSWORD })).statusCode).toBe(200);
+  const { cookie: weaker } = await t.signIn(person.email);
+  expect((await save(weaker, { approvalNeedsSecondFactor: false })).statusCode).toBe(403);
+});

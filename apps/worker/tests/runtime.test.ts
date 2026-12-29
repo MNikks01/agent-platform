@@ -811,6 +811,46 @@ describe('approval', () => {
     expect(test.effects).toEqual([]);
   });
 
+  it('can require a second factor, also after the approval', async () => {
+    const test = risky();
+    const first = work([test.agent]);
+    const need = (approvalNeedsSecondFactor: boolean) =>
+      withContext(r.db, r.owner, (tx) =>
+        tx.update(schema.workspace).set({ approvalNeedsSecondFactor }),
+      );
+    const protect = (userId: string, twoFactorEnabled: boolean) =>
+      r.db.update(schema.user).set({ twoFactorEnabled }).where(eq(schema.user.id, userId));
+    const admin = await r.addMember('ADMIN');
+    await need(true);
+    try {
+      const { id, request } = await pause(test);
+      await expect(r.decide(request.id, 'approve', admin)).rejects.toThrow('second factor');
+      await protect(admin.userId, true);
+      await r.decide(request.id, 'approve', admin);
+      await r.waitFor(id, 'COMPLETED');
+      expect(test.effects).toHaveLength(1);
+      await first.stop();
+
+      const again = risky();
+      const second = work([again.agent]);
+      const later = await pause(again);
+      await second.stop();
+      await r.decide(later.request.id, 'approve', admin);
+      await protect(admin.userId, false);
+      work([again.agent]);
+      const { run } = await r.waitFor(later.id, 'FAILED');
+      expect(run.error?.code).toBe('APPROVAL_INVALID');
+      expect(again.effects).toEqual([]);
+
+      // Saying no never needs one.
+      const refused = await pause(again);
+      await r.decide(refused.request.id, 'reject', admin);
+      await r.cancel(refused.id);
+    } finally {
+      await need(false);
+    }
+  });
+
   it('counts one of several answers that arrive together', async () => {
     const test = risky();
     const first = work([test.agent]);

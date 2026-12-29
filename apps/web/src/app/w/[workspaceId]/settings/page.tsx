@@ -108,6 +108,7 @@ function General() {
         save.mutate({
           name: form.get('name'),
           allowSelfApproval: form.get('allowSelfApproval') === 'on',
+          approvalNeedsSecondFactor: form.get('approvalNeedsSecondFactor') === 'on',
           monthlyBudgetUsd: Number(form.get('monthlyBudgetUsd')),
           runRetentionDays: Number(form.get('runRetentionDays')) || null,
         });
@@ -137,6 +138,20 @@ function General() {
               name="allowSelfApproval"
               type="checkbox"
               defaultChecked={data.allowSelfApproval}
+              className="block size-5"
+            />
+          )}
+        </Field>
+        <Field
+          label="Approving needs a second factor"
+          hint="Only people who protect their account with an app can approve. You need it yourself to change this."
+        >
+          {(ids) => (
+            <input
+              {...ids}
+              name="approvalNeedsSecondFactor"
+              type="checkbox"
+              defaultChecked={data.approvalNeedsSecondFactor}
               className="block size-5"
             />
           )}

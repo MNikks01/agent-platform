@@ -162,6 +162,8 @@ export const workspace = pgTable(
     id: id(),
     name: text('name').notNull(),
     allowSelfApproval: boolean('allow_self_approval').notNull().default(true),
+    /** Only people whose account has a second factor may approve. */
+    approvalNeedsSecondFactor: boolean('approval_needs_second_factor').notNull().default(false),
     /** Whole US dollars of estimated model cost per calendar month, UTC. */
     monthlyBudgetUsd: integer('monthly_budget_usd').notNull().default(50),
     /** Finished runs are erased this many days after their end. Null: never. */
