@@ -70,10 +70,14 @@ receivers:
       await post();
       await vi.waitFor(
         async () =>
-          expect(await incident()).toMatchObject({ title: 'HighErrorRate', problem: null }),
+          expect(await incident()).toMatchObject({
+            title: 'HighErrorRate',
+            problem: null,
+            // The run is started a moment after the incident is there.
+            executionId: expect.any(String) as string,
+          }),
         { timeout: 20_000, interval: 300 },
       );
-      expect((await incident())!.executionId).not.toBeNull();
       await post(new Date().toISOString());
       await vi.waitFor(async () => expect((await incident())!.resolvedAt).not.toBeNull(), {
         timeout: 20_000,
