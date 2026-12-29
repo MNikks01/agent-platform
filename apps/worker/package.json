@@ -28,6 +28,7 @@
   },
   "scripts": {
     "dev": "node --env-file=../../.env --watch --import ../../packages/observability/src/telemetry.ts src/main.ts",
+    "signer": "node --env-file=../../.env src/signer.ts",
     "start": "node --import ../../packages/observability/src/telemetry.ts src/main.ts"
   },
   "devDependencies": {

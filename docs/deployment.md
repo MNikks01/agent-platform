@@ -8,7 +8,7 @@ real outgoing mail, and fetching the images from the registry.
 ## What is needed
 
 - A Linux server with 4 GB of memory, 2 processor cores and 40 GB of disk. The limits in
-  `deploy/compose.yml` add up to 3.5 GB; under the load of [the load tests](load-tests.md) the
+  `deploy/compose.yml` add up to 3.8 GB; under the load of [the load tests](load-tests.md) the
   services used about 0.5 GB.
 - Docker, `curl`, `openssl` and `age` on it. The firewall opens ports 80 and 443, and SSH for you only.
 - Two names, such as `app.example.com` and `api.example.com`, under one domain, with an A record each.
@@ -90,6 +90,9 @@ docker exec --interactive "$(docker ps --quiet --filter name=postgres)" psql -U 
 ```
 
 ## Audit log
+
+The service `signer` signs and copies the log. Only it gets the key and the access to the bucket. Versions up to v0.3.0
+do not have it, so going back to one of them also needs the `deploy/` folder of that version.
 
 `init` creates `AUDIT_SIGNING_KEY`. On a server that was set up earlier, add one to `.env`:
 
