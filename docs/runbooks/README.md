@@ -34,6 +34,7 @@ The run page shows the code and a sentence.
 | Code                                          | Meaning                                             | Do                                                                                         |
 | --------------------------------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------ |
 | `MODEL_UNAVAILABLE`                           | No key for the provider of this model               | Choose another model, or set the key and deploy the same version                           |
+| `MODEL_PRICE_UNKNOWN`                         | No budget could limit this model                    | Choose another model, or add its price to `MODEL_PRICES` and deploy the same version       |
 | `MODEL_KEY_REJECTED`                          | The provider refuses the key                        | Replace the key                                                                            |
 | `MODEL_NO_CREDIT`                             | The account at the provider is empty                | Add credit, or choose another model                                                        |
 | `MODEL_FAILED`                                | The provider did not answer after several tries     | Look at the speed and errors of models under Performance. Start again later                |

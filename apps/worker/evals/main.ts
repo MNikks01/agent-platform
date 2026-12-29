@@ -31,7 +31,8 @@ export async function main(
       case: { type: 'string', default: '' },
     },
   });
-  const providers = configuredProviders(loadConfig(process.env));
+  const config = loadConfig(process.env);
+  const providers = configuredProviders(config);
   if (!providers.has(values.model.split('/')[0]!)) {
     print(`No API key is set up for ${values.model}. Nothing was evaluated.`);
     process.exitCode = 2;
@@ -48,7 +49,11 @@ export async function main(
   try {
     const { stopped, ...outcome } = await evaluate(
       cases,
-      { model: createLanguageModel(providers), modelName: values.model, parallel },
+      {
+        model: createLanguageModel(providers, config.MODEL_PRICES),
+        modelName: values.model,
+        parallel,
+      },
       ({ name, problems }) => {
         print(`${problems.length ? 'FAIL' : 'ok  '} ${name}`);
         for (const problem of problems) print(`       ${problem}`);

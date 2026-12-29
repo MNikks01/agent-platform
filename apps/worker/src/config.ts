@@ -2,6 +2,7 @@ import { parseEnv } from '@platform/contracts';
 import { integrationSettings } from '@platform/integrations';
 import { createPrivateKey } from 'node:crypto';
 import { z } from 'zod';
+import { modelPrices } from './prices.ts';
 
 const optionalKey = z
   .string()
@@ -54,6 +55,8 @@ const schema = z.object({
   NVIDIA_API_KEY: optionalKey,
   /** Its free plan has few requests a day, and Google may use what is sent. */
   GEMINI_API_KEY: optionalKey,
+  /** Models that `prices.ts` does not list. One without a price is not called. */
+  MODEL_PRICES: modelPrices,
   /** Without it, Deep Research stops at its first search with NOT_CONFIGURED. */
   TAVILY_API_KEY: optionalKey,
   /** Without it, Software Engineering stops at its first step with NOT_CONFIGURED. */

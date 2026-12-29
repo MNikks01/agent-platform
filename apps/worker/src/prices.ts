@@ -1,16 +1,19 @@
+import { z } from 'zod';
+
 interface Price {
   input: number;
   cacheWrite: number;
   cacheRead: number;
   output: number;
 }
+export type ModelPrice = Price & { over100k?: Price };
 
 /**
  * US dollars per million tokens, from https://platform.claude.com/docs/en/about-claude/pricing on
- * 2026-12-26. Cache writes are the five-minute kind. A model that is missing has an unknown cost,
- * which is shown as unknown and never as zero.
+ * 2026-12-26. Cache writes are the five-minute kind. A model that is missing is not called, because no
+ * limit in dollars could stop it. `MODEL_PRICES` adds more.
  */
-const PRICES: Record<string, Price & { over100k?: Price }> = {
+const PRICES: Record<string, ModelPrice> = {
   'anthropic/claude-fable-5-2': { input: 8, cacheWrite: 10, cacheRead: 0.2, output: 40 },
   'anthropic/claude-opus-5-6': { input: 4, cacheWrite: 5, cacheRead: 0.2, output: 20 },
   'anthropic/claude-sonnet-5-6': { input: 2, cacheWrite: 2.5, cacheRead: 0.1, output: 10 },
@@ -23,6 +26,31 @@ const PRICES: Record<string, Price & { over100k?: Price }> = {
   },
 };
 
+const FREE: ModelPrice = { input: 0, cacheWrite: 0, cacheRead: 0, output: 0 };
+
+/** `provider/model=input:output`, separated by commas, in dollars per million tokens. */
+export const modelPrices = z
+  .string()
+  .default('')
+  .transform((text, context) => {
+    const prices = new Map<string, ModelPrice>();
+    for (const entry of text.split(',').flatMap((part) => part.trim() || [])) {
+      const [, model, input, output] =
+        /^([^\s=/]+\/[^\s=]+)=(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)$/.exec(entry) ?? [];
+      if (!model) {
+        context.addIssue({
+          code: 'custom',
+          message: 'must look like openai/some-model=1.25:10, separated by commas',
+        });
+        return z.NEVER;
+      }
+      // Without better knowledge, cached tokens cost as much as others.
+      const each = Number(input);
+      prices.set(model, { input: each, cacheWrite: each, cacheRead: each, output: Number(output) });
+    }
+    return prices;
+  });
+
 export interface Tokens {
   input: number;
   cacheWrite: number;
@@ -30,14 +58,21 @@ export interface Tokens {
   output: number;
 }
 
-/** `input` excludes cached tokens. Dollars per million tokens equal micro-dollars per token. */
-export function costMicroUsd(model: string, tokens: Tokens): number | null {
+export function priceOf(
+  model: string,
+  configured: ReadonlyMap<string, ModelPrice>,
+): ModelPrice | undefined {
+  const own = configured.get(model);
+  if (own) return own;
   // OpenRouter marks the models it charges nothing for in their names.
-  if (model.startsWith('openrouter/') && model.endsWith(':free')) return 0;
+  if (model.startsWith('openrouter/') && model.endsWith(':free')) return FREE;
   // Its hosted models are free, with a limit of requests for each minute.
-  if (model.startsWith('nvidia/')) return 0;
-  const entry = Object.hasOwn(PRICES, model) ? PRICES[model] : undefined;
-  if (!entry) return null;
+  if (model.startsWith('nvidia/')) return FREE;
+  return Object.hasOwn(PRICES, model) ? PRICES[model] : undefined;
+}
+
+/** `input` excludes cached tokens. Dollars per million tokens equal micro-dollars per token. */
+export function costMicroUsd(entry: ModelPrice, tokens: Tokens): number {
   const prompt = tokens.input + tokens.cacheWrite + tokens.cacheRead;
   const price = prompt > 100_000 ? (entry.over100k ?? entry) : entry;
   return Math.round(
