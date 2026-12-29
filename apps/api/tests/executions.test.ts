@@ -39,7 +39,10 @@ beforeAll(async () => {
     redisUrl,
     agents: createAgents(),
     runs: [...createAgents().keys()],
-    model: { generate: () => Promise.reject(new Error('This test has no model')) },
+    model: {
+      generate: () => Promise.reject(new Error('This test has no model')),
+      estimate: () => 0,
+    },
     // Mail stays in the outbox, where the harness reads it.
     mailer: { send: () => Promise.reject(new Error('not sent in tests')) },
     log: createLogger('silent'),
@@ -369,7 +372,7 @@ it('sums up how runs, tools and approvals went, without agents the reader may no
       model: 'openrouter/made-up',
       calls: 1,
       failed: 1,
-      error: 'MODEL_FAILED',
+      error: 'MODEL_NO_ANSWER',
       medianMs: null,
       p95Ms: null,
     },
@@ -693,6 +696,7 @@ describe('usage', () => {
       failed: number;
       estimatedCostUsd: number | null;
     }[];
+    models: { calls: number; unanswered: number; outputTokens: number }[];
     days: { day: string; runs: number; failed: number; estimatedCostUsd: number }[];
     executions: Record<string, number>;
     spentThisMonthUsd: number;
@@ -737,7 +741,7 @@ describe('usage', () => {
       });
       await tx
         .insert(schema.usageRecord)
-        .values([call(0, 500_000), call(1, 250_000), call(2, null)]);
+        .values([call(0, 500_000), { ...call(1, 250_000), isEstimate: true }, call(2, null)]);
       return made;
     });
     expect(runs).toHaveLength(3);
@@ -752,6 +756,7 @@ describe('usage', () => {
     expect(seen.days).toMatchObject([{ runs: 0 }, { runs: 3, failed: 1, estimatedCostUsd: 0.75 }]);
     expect(seen.days[1]!.day).toBe(new Date().toISOString().slice(0, 10));
     expect(seen.spentThisMonthUsd).toBe(0.75);
+    expect(seen.models).toMatchObject([{ calls: 3, unanswered: 1, outputTokens: 2 }]);
 
     const viewer = await t.addMember(user, id, 'VIEWER');
     const partly = await usageFor(viewer);

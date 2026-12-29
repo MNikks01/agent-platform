@@ -16,7 +16,7 @@ import {
 import { diagnosticAgent } from '@platform/agents/diagnostic';
 import { EXECUTION_STATUSES, type Mode } from '@platform/contracts';
 import { schema, withContext } from '@platform/database';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -106,6 +106,21 @@ const work = (...args: Parameters<Runtime['worker']>) => (worker = r.worker(...a
 afterEach(async () => {
   await worker?.stop();
   worker = undefined;
+});
+
+const costing = (costMicroUsd: number | null, asked: string[] = []): LanguageModel => ({
+  generate: ({ model }) => {
+    asked.push(model);
+    return Promise.resolve({
+      text: '',
+      object: undefined,
+      toolCalls: [],
+      finishReason: 'stop',
+      inputTokens: 400,
+      outputTokens: 100,
+      costMicroUsd,
+    });
+  },
 });
 
 describe('lifecycle', () => {
@@ -274,7 +289,7 @@ describe('limits', () => {
     expect(usage.every((row) => row.durationMs !== null && row.error === null)).toBe(true);
   });
 
-  it('records a model call without an answer, but not one that a person stopped', async () => {
+  it('records a model call without an answer, and counts the most it can cost if nobody knows', async () => {
     const agent = testAgent([], {
       async first({ generate }) {
         await generate({ model: 'test/slow', system: '', messages: [] });
@@ -299,8 +314,21 @@ describe('limits', () => {
     expect(call!.durationMs).toBeGreaterThanOrEqual(50);
     await failing.stop();
 
+    const estimate = (_model: string, input: number, output: number) => input + output;
+    const silent = work([agent], {
+      estimate,
+      generate: () => Promise.reject(new RunError('MODEL_NO_ANSWER', 'silence')),
+    });
+    const lost = await r.start(agent, {});
+    await r.waitFor(lost, 'FAILED');
+    expect(await calls(lost)).toMatchObject([
+      { error: 'MODEL_NO_ANSWER', isEstimate: true, outputTokens: 8_192, costMicroUsd: 8_193 },
+    ]);
+    await silent.stop();
+
     let asked = false;
     work([agent], {
+      estimate,
       generate: () => {
         asked = true;
         return new Promise(() => {});
@@ -310,7 +338,74 @@ describe('limits', () => {
     await vi.waitFor(() => expect(asked).toBe(true), 10_000);
     await r.cancel(stopped);
     await r.waitFor(stopped, 'CANCELLED');
-    expect(await calls(stopped)).toEqual([]);
+    expect(await calls(stopped)).toMatchObject([
+      { error: null, isEstimate: true, costMicroUsd: 8_193 },
+    ]);
+  });
+
+  it('lets the application settle an estimate once, and change nothing else', async () => {
+    const agent = testAgent([], {
+      async first({ generate }) {
+        await generate({ model: 'test/one', system: '', messages: [] });
+        return { done: null };
+      },
+    });
+    work([agent], costing(7));
+    const id = await r.start(agent, {});
+    await r.waitFor(id, 'COMPLETED');
+    const changed = await withContext(r.db, r.owner, (tx) =>
+      tx
+        .update(schema.usageRecord)
+        .set({ costMicroUsd: 0 })
+        .where(eq(schema.usageRecord.executionId, id))
+        .returning(),
+    );
+    expect(changed).toEqual([]);
+  });
+
+  it('counts the calls in progress, so that runs side by side keep the budget', async () => {
+    const agent = testAgent([], {
+      async first({ generate }) {
+        await generate({ model: 'test/one', system: '', messages: [] });
+        return { done: null };
+      },
+    });
+    const admin = new pg.Client(r.adminUrl);
+    await admin.connect();
+    await admin.query(`update usage_record set created_at = now() - interval '32 days'`);
+    const setBudget = (monthlyBudgetUsd: number) =>
+      withContext(r.db, r.owner, (tx) => tx.update(schema.workspace).set({ monthlyBudgetUsd }));
+    await setBudget(1);
+    let asked = 0;
+    work([agent], {
+      // Room for three of five.
+      estimate: () => 400_000,
+      generate: () => {
+        asked++;
+        return new Promise(() => {});
+      },
+    });
+    const ids = await Promise.all(Array.from({ length: 5 }, () => r.start(agent, {})));
+    await vi.waitFor(async () => {
+      const runs = await withContext(r.db, r.owner, (tx) =>
+        tx
+          .select({ status: schema.agentExecution.status, error: schema.agentExecution.error })
+          .from(schema.agentExecution)
+          .where(inArray(schema.agentExecution.id, ids)),
+      );
+      const refused = runs.filter(({ error }) => error?.code === 'BUDGET_REACHED');
+      expect([asked, refused.length]).toEqual([3, 2]);
+    }, 15_000);
+    await Promise.all(
+      ids.map((id) =>
+        r.cancel(id).catch(() => {
+          // The two that were refused have ended.
+        }),
+      ),
+    );
+    await admin.query(`update usage_record set created_at = now() - interval '32 days'`);
+    await admin.end();
+    await setBudget(50);
   });
 
   it('is on the list of workers until it stops', async () => {
@@ -380,20 +475,6 @@ describe('settings of a workspace', () => {
         return { next: 'first', state };
       },
     });
-  const costing = (costMicroUsd: number | null, asked: string[] = []): LanguageModel => ({
-    generate: ({ model }) => {
-      asked.push(model);
-      return Promise.resolve({
-        text: '',
-        object: undefined,
-        toolCalls: [],
-        finishReason: 'stop',
-        inputTokens: 400,
-        outputTokens: 100,
-        costMicroUsd,
-      });
-    },
-  });
 
   it('stops a run at its own limit in dollars, and uses the model that was set', async () => {
     const agent = asking();

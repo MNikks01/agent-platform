@@ -35,6 +35,8 @@ import {
   lt,
   max,
   notInArray,
+  or,
+  type AnyColumn,
   sql,
   sum,
 } from 'drizzle-orm';
@@ -329,16 +331,26 @@ export const executionRoutes =
             .where(gte(agentExecution.createdAt, since))
             // By position: the same expression written twice would carry two different parameters.
             .groupBy(sql`1, 2, 3`);
+          const answered = (tokens: AnyColumn) =>
+            sql`coalesce(sum(${tokens}) filter (where not ${usageRecord.isEstimate}), 0)`.mapWith(
+              Number,
+            );
           const models = await tx
             .select({
               model: usageRecord.model,
               calls: count(),
-              inputTokens: sum(usageRecord.inputTokens).mapWith(Number),
-              outputTokens: sum(usageRecord.outputTokens).mapWith(Number),
+              inputTokens: answered(usageRecord.inputTokens),
+              outputTokens: answered(usageRecord.outputTokens),
+              unanswered: sql`count(*) filter (where ${usageRecord.isEstimate})`.mapWith(Number),
               cost,
             })
             .from(usageRecord)
-            .where(and(gte(usageRecord.createdAt, since), isNull(usageRecord.error)))
+            .where(
+              and(
+                gte(usageRecord.createdAt, since),
+                or(isNull(usageRecord.error), usageRecord.isEstimate),
+              ),
+            )
             .groupBy(usageRecord.model)
             .orderBy(asc(usageRecord.model));
           const costs = await tx

@@ -207,7 +207,9 @@ model retries, parallel tools and state size, plus output size and calls per min
 Reaching one ends the run with that reason, even if the step catches the error. The token limit is
 checked before each model call and caps that call's output, so a run can pass it only by the size of its
 last prompt. Each workspace also has a monthly budget in US dollars, checked before each model call against
-the recorded cost estimates. A model without a known price is not called, because nothing could limit it.
+the recorded cost estimates. A model without a known price is not called, because nothing could limit it. The most a
+call can cost is recorded before the call, and the real figure replaces it. So runs side by side see each other's calls,
+and a call whose answer is lost still counts, as an estimate.
 
 Owners and admins can set each agent for their workspace: on or off, one model for every run, and lower
 limits for tokens, minutes and dollars, and its mode. Apart from the mode, settings never widen what an agent may do. Each change is a new row

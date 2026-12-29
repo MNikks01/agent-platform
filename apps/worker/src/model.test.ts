@@ -125,6 +125,8 @@ it.each([
   [429, '{"error":{"code":"insufficient_quota"}}', 'MODEL_NO_CREDIT'],
   [401, '{"error":{"type":"authentication_error"}}', 'MODEL_KEY_REJECTED'],
   [429, '{"error":{"type":"rate_limit_error"}}', 'MODEL_FAILED'],
+  [undefined, '', 'MODEL_NO_ANSWER'],
+  [200, 'not JSON', 'MODEL_NO_ANSWER'],
 ])('says why the provider refused: %i %s', async (statusCode, responseBody, code) => {
   const { run } = setup(() =>
     Promise.reject(
@@ -132,7 +134,7 @@ it.each([
         message: 'refused',
         url: 'https://x.test',
         requestBodyValues: {},
-        statusCode,
+        ...(statusCode && { statusCode }),
         responseBody,
       }),
     ),
@@ -186,4 +188,10 @@ it.each([
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+it('estimates a call at the full price, and says when the price is not known', () => {
+  const model = createLanguageModel(new Map());
+  expect(model.estimate?.('anthropic/claude-sonnet-5-6', 1_000, 8_000)).toBe(82_000);
+  expect(model.estimate?.('openai/unheard-of', 1_000, 8_000)).toBeNull();
 });
