@@ -8,9 +8,14 @@ parts of the work, and code decides whether they can be carried out: known agent
 circle, at most three parts, and only addresses that stand in the person's task. The parts run one after another. What
 one agent reports can change the wording of the next request, never where that agent works. An agent that sends its request outside, such
 as Deep Research, gets no report of another part at all, because private data could leave in the wording. Each finding
-of the joint report has to quote one of the reports.
+of the joint report has to point to passages of the reports. Since version 4 code numbers them, the model names the numbers,
+and code puts in the words.
 
-The runtime did not change. Depth, number, circles, repetition, the shared limits in tokens and dollars, deadlines,
+Since version 4 the runtime itself refuses to ask an agent outside once any run of the same request belongs to an agent that
+reads private data. Every agent declares both (`data` in its definition), and code compares them. It goes by the kind of
+agent and not by the text, so it also refuses requests that would have been harmless.
+
+Otherwise the runtime did not change. Depth, number, circles, repetition, the shared limits in tokens and dollars, deadlines,
 cancelling, rights and modes already apply to every handoff, and so to the supervisor.
 
 **Alternatives.** An engine for graphs of work in the runtime would add states, storage and recovery that three parts

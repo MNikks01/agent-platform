@@ -389,7 +389,11 @@ Decided in code:
 - Addresses outside the free text of a request must stand in the person's task, so neither the model nor a report can
   send an agent somewhere else. The free text itself can carry what a report says, as in every handoff.
 - A part whose basis is missing is left out and named. Without any report the model is not asked for an answer.
-- A finding needs a passage that stands in one text of a report. Conflicts are shown and not settled.
+- Code gives every text and number of a report a number, such as `cluster:12`. The model names the numbers a finding rests
+  on, and code puts in the words, their place in the report and the link to its run. Conflicts are shown and not settled.
+- A part without a report becomes a finding that is `missing`, written by code.
+- Whoever asks a service outside works first. Once an agent that reads private data has run, the runtime refuses to ask one
+  outside, for every agent and whatever a plan says (`agent-runtime/handoff.ts`).
 - How certain a finding is: `verified`, `probable`, `unverified` or `conflicting`. Code reads it from the place of the
   passage in the report (`supervisor/grades.ts`), and the weakest passage counts. The model cannot raise it. Whether its
   sentence follows from the passage is not checked, and the page says so.
