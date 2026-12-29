@@ -13,6 +13,8 @@ const meta = z.object({
   name: text,
   namespace: text.default(''),
   labels: names,
+  /** The only one that is kept. Others can hold whole configurations. */
+  annotations: z.object({ 'deployment.kubernetes.io/revision': text.nullish() }).nullish(),
   creationTimestamp: text.nullish(),
   generation: z.number().nullish(),
   deletionTimestamp: text.nullish(),
@@ -53,11 +55,28 @@ const containerStatus = z.object({
     .nullish(),
   lastState: z.object({ terminated }).nullish(),
 });
+/** Kept whole, but only to compare two of them. Nothing but names and images leaves the comparison. */
+const template = z.object({
+  metadata: z.object({ labels: names }).nullish(),
+  spec: z
+    .looseObject({
+      containers: z.array(
+        z.looseObject({
+          name: text,
+          image: text.nullish(),
+          readinessProbe: z.object({}).nullish(),
+        }),
+      ),
+    })
+    .nullish(),
+});
 const workload = z.object({
   metadata: meta,
   spec: z.object({
     replicas: z.number().nullish(),
-    template: z.object({ metadata: z.object({ labels: names }).nullish() }),
+    template,
+    strategy: z.object({ type: text.nullish() }).nullish(),
+    paused: z.boolean().nullish(),
   }),
   status: z
     .object({
@@ -89,7 +108,7 @@ export const clusterObjects = {
   deployments: workload,
   statefulsets: workload,
   daemonsets: workload,
-  replicasets: z.object({ metadata: meta }),
+  replicasets: z.object({ metadata: meta, spec: z.object({ template }).nullish() }),
   services: z.object({
     metadata: meta,
     spec: z.object({ type: text.nullish(), selector: names }),

@@ -6,7 +6,14 @@ export interface SecurityEvent {
   /** In seconds. */
   time: number;
   source: 'logs' | 'audit';
-  category: 'sign_in' | 'denied' | 'privilege' | 'admin_command' | 'protection';
+  category:
+    | 'sign_in'
+    | 'denied'
+    | 'privilege'
+    | 'admin_command'
+    | 'protection'
+    | 'token_reuse'
+    | 'token_invalid';
   outcome: 'success' | 'failure';
   identity: string | null;
   address: string | null;
@@ -16,7 +23,7 @@ export interface SecurityEvent {
 
 /** Asked of the log system, so that only lines that could matter are sent. */
 export const LOG_FILTER =
-  '(?i)(password|publickey|log.?in|logged|sign.?in|signed|authent|sudo|forbidden|denied|unauthori|permission|role|grant|40[13])';
+  '(?i)(password|publickey|log.?in|logged|sign.?in|signed|authent|sudo|forbidden|denied|unauthori|permission|role|grant|40[13]|(token|jwt|api.?key).{0,40}(re-?us|replay|revok|invalid|malformed|signature)|(re-?us|replay|revok|invalid|malformed).{0,40}(token|jwt|api.?key))';
 
 const MAX_LINE = 2_000;
 /** An attacker chooses the names they try, so a name is short and has no line breaks. */
@@ -107,6 +114,15 @@ const DENIED =
 const PRIVILEGE =
   /(?:role|permission|privilege|admin|policy)\w*[\s_.-]+(?:\w+[\s_.-]+)?(?:chang|add|grant|assign|updat|attach|creat)|(?:grant|assign|promot|elevat|add)\w*[\s_.-]+(?:\w+[\s_.-]+){0,3}(?:role|permission|privilege|admin|policy)/i;
 
+const NAMED = '(?:token|jwt|api[\\s_.-]?key)';
+const near = (words: string) =>
+  new RegExp(`${NAMED}.{0,40}(?:${words})|(?:${words}).{0,40}${NAMED}`, 'i');
+const TOKEN_REUSED = near('re-?us(?:e|ed|ing)|replay');
+const TOKEN_REVOKED = near('revoked|blacklisted|blocklisted');
+const TOKEN_INVALID = near('invalid|malformed|bad[\\s_-]signature|signature');
+/** Ordinary trouble of forms and parsers. An expired token is ordinary as well, so it is not looked for. */
+const OTHER_TOKEN = /[cx]srf|unexpected|syntax|json|pars(?:e|ing)/i;
+
 /** Undefined for a line that says nothing about sign-ins or permissions, or that is not understood. */
 export function eventFromLine(time: number, raw: string): SecurityEvent | undefined {
   const line = raw.trim().slice(0, MAX_LINE);
@@ -150,6 +166,16 @@ export function eventFromLine(time: number, raw: string): SecurityEvent | undefi
     resource: name(withoutSecrets(first(FIELDS.resource)?.replace(/[?#].*$/s, '') ?? '')),
   };
   const negative = NEGATIVE.test(`${action} ${result}`) || /\b(?:false|40[13])\b/.test(result);
+  const words = `${action} ${result}`;
+  if (!OTHER_TOKEN.test(words)) {
+    // Taking a token back is ordinary. Using one that was taken back is not.
+    if (TOKEN_REUSED.test(words) || (TOKEN_REVOKED.test(words) && negative)) {
+      return { ...common, category: 'token_reuse', outcome: 'failure' };
+    }
+    if (TOKEN_INVALID.test(words)) {
+      return { ...common, category: 'token_invalid', outcome: 'failure' };
+    }
+  }
   if (SIGN_IN.test(action)) {
     if (negative) return { ...common, category: 'sign_in', outcome: 'failure' };
     const positive = POSITIVE.test(`${action} ${result}`) || /\b(?:true|ok|20\d)\b/i.test(result);

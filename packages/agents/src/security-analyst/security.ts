@@ -226,7 +226,7 @@ const scanTool = ({ monitoring, audit }: SecuritySources) =>
     name: 'security.scan',
     description:
       'Reads sign-in and access logs and the audit log, and looks for known patterns of attack.',
-    version: '2',
+    version: '3',
     permission: 'audit:read',
     risk: 'low',
     effect: 'reads',
@@ -417,7 +417,7 @@ export function createSecurityAgent(adapters: Partial<SecuritySources> = {}) {
 
   return defineAgent({
     id: 'security-analyst',
-    version: '3',
+    version: '4',
     name: 'Security Analyst',
     description:
       'Looks for signs of an attack in your sign-in logs and this workspace’s audit log, rates them and says what to do. It only reads.',

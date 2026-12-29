@@ -1,4 +1,9 @@
-import type { ClusterProblem, DevopsReport as Report, PlannedChange } from '@platform/contracts';
+import type {
+  ClusterProblem,
+  DevopsReport as Report,
+  PlannedChange,
+  Rollout,
+} from '@platform/contracts';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { when } from '../../lib/format.ts';
@@ -42,6 +47,7 @@ export function DevopsReport({ report }: { report: Report }) {
       {cluster?.problems.map((problem) => (
         <Problem key={problem.id} problem={problem} />
       ))}
+      {report.rollout && <RolloutPlan rollout={report.rollout} />}
       {plan && <Plan plan={plan} />}
       <Bullets title="Not known" items={report.unknowns} />
       <Bullets title="Follow-up work" items={report.followUps} />
@@ -76,6 +82,70 @@ function Since({ since }: { since: NonNullable<Report['since']> }) {
         />
       ))}
     </section>
+  );
+}
+
+const CHECK: Record<Rollout['checks'][number]['state'], string> = {
+  blocked: 'In the way',
+  warning: 'Look at this',
+  unknown: 'Not known',
+  ok: 'Fine',
+};
+
+function RolloutPlan({ rollout }: { rollout: Rollout }) {
+  const { kind, resource, from, to, changes, differs, checks, steps, undo } = rollout;
+  return (
+    <section aria-labelledby="rollout" className="max-w-prose space-y-5 border-t border-line pt-6">
+      <div className="space-y-1">
+        <h3 id="rollout">
+          {kind === 'deploy' ? 'Plan for the new version' : 'Plan for going back'}
+        </h3>
+        <p className="break-words">
+          {resource}
+          {from && `, now at revision ${from}`}
+          {to && `, back to revision ${to}`}. Nothing was carried out.
+        </p>
+      </div>
+      <ul className="space-y-1">
+        {changes.map(({ container, before, after }) => (
+          <li key={container} className="break-all">
+            {container}: from <code>{before}</code> to <code>{after}</code>
+          </li>
+        ))}
+      </ul>
+      {differs.length > 0 && <Bullets title="What else would change back" items={differs} />}
+      <div>
+        <h4 className="mb-2 font-semibold">Before you start</h4>
+        <ul className="list-disc space-y-1 pl-5">
+          {checks.map(({ state, text }) => (
+            <li key={text}>
+              <span className={`font-semibold ${state === 'blocked' ? 'text-bad' : ''}`}>
+                {CHECK[state]}
+              </span>
+              : {text}
+            </li>
+          ))}
+        </ul>
+      </div>
+      {steps.length > 0 && <Commands title="Steps" items={steps} />}
+      {undo.length > 0 && <Commands title="Way back" items={undo} />}
+    </section>
+  );
+}
+
+function Commands({ title, items }: { title: string; items: Rollout['steps'] }) {
+  return (
+    <div>
+      <h4 className="mb-2 font-semibold">{title}</h4>
+      <ol className="list-decimal space-y-2 pl-5">
+        {items.map(({ text, command }) => (
+          <li key={text}>
+            {text}
+            {command && <code className="mt-1 block break-words">{command}</code>}
+          </li>
+        ))}
+      </ol>
+    </div>
   );
 }
 

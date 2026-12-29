@@ -419,9 +419,10 @@ Decided in code:
 
 - Lines from OpenSSH and sudo, and JSON or `key=value` lines with common field names, become events of one
   shape. Other lines are ignored, and the report says how many were understood.
-- Eight patterns are found by counting: guessing, one address trying many accounts, a sign-in after
-  failures, a sign-in from a new address, new rights, first administrator commands, repeated refusals, and
-  a safeguard removed. Trouble that was as frequent the day before does not count.
+- Ten patterns are found by counting: guessing, one address trying many accounts, a sign-in after
+  failures, a sign-in from a new address, new rights, first administrator commands, repeated refusals,
+  a safeguard removed, a token used again after it was used up or taken back, and many invalid tokens from one
+  address. Trouble that was as frequent the day before does not count.
 - Findings that share an identity or an address become one incident.
 - The model never sees a log line, a name or an address. They are numbered before it is asked and put back
   afterwards. An attacker's text cannot reach it, and a name that is a sentence is not put back.
@@ -433,9 +434,10 @@ from 60 high, from 85 critical.
 | Pattern | Points |
 | --- | --- |
 | Sign-in after many failures | 65 |
+| A token was used again | 45 |
 | One address tried many accounts | 40 |
 | A safeguard was removed | 35 |
-| Rights were given, many failures for one identity, many refused requests | 30 |
+| Rights were given, many failures for one identity, many refused requests, many invalid tokens | 30 |
 | First administrator commands | 25 |
 | Sign-in from a new address | 20 |
 
@@ -476,6 +478,11 @@ what changes stay, and a few switches and network ranges that the rating needs.
 **Checking after a fix.** With the id of an earlier run, the same namespace is read again and code compares the
 problems by kind and resource: still there, new, or no longer found. If part of the cluster cannot be read, the
 report says that something no longer found may only be hidden.
+
+**Plans for a new version or for going back.** Asked for a deployment, code compares its present revision with the one
+that Kubernetes kept before, or with a new image. It names what differs, checks what would interrupt the service or
+stand in the way, and writes the steps with the way back. Of other settings only the names are reported, because
+values can be secrets. If something blocks the plan, no steps are given. Nothing is carried out.
 
 It cannot see a fault that Kubernetes does not report, such as a wrong answer from a healthy pod. It knows
 the resource types of a plan by name, so an unknown provider's database counts as an ordinary resource,

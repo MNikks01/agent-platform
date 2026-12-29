@@ -1,5 +1,8 @@
 # DevOps: verification report
 
+**On 29 December,** version 5 added plans for a new version and for going back. Their commands were carried out in a
+real cluster, and the evaluation passed 13 of 13. The counts below are those of version 4.
+
 |                  |                                                                                                   |
 | ---------------- | ------------------------------------------------------------------------------------------------- |
 | Agent            | `devops`                                                                                          |

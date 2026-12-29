@@ -78,7 +78,7 @@ Open http://localhost:3100, sign up, follow the link in Mailpit, create a worksp
   patterns found are sent to the model provider, without names, addresses or log lines.
 
 - **DevOps** finds out why workloads in your Kubernetes cluster fail, and points out what is dangerous in a
-  Terraform plan. It only reads. Your request, the problems found and the last log lines of failing
+  Terraform plan. It also plans the way to a new version and back. It only reads. Your request, the problems found and the last log lines of failing
   containers are sent to the model provider; what looks like a secret is removed first.
 
   Create an account for it that can read, but not see secrets, then connect the cluster in Settings:
