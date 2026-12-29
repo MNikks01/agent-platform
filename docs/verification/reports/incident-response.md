@@ -2,7 +2,10 @@
 
 **On 29 December,** version 11 named the slow database query and passed 6 of 7 cases. A run of version 10 was stopped
 after two failures, because it gave a filler sentence as a cause: the instructions never said what a cause states. That
-is corrected. “A release breaks checkout” failed in both, and passed when it ran alone. The counts below are those of
+is corrected. “A release breaks checkout” failed in both.
+In 12 later runs alone it passed, but several reports named the restart as a second strong cause, beside the release
+that caused it. That is the likely reason; no failing answer was kept to prove it. Version 12 counts both as one event.
+It passed 7 of 7, and this case four more times. The counts below are those of
 version 9.
 
 |                  |                                                                                                   |
