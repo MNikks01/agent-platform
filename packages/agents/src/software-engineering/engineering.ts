@@ -236,7 +236,7 @@ export function createEngineeringAgent(adapters: Partial<EngineeringAdapters> = 
 
   return defineAgent({
     id: 'software-engineering',
-    version: '8',
+    version: '9',
     name: 'Software Engineering',
     description:
       'Fixes a bug or makes another small change in a public repository, and returns a patch that was tested in a fresh copy. It also reviews a repository or a change. It does not push anything.',
@@ -501,7 +501,7 @@ export function createEngineeringAgent(adapters: Partial<EngineeringAdapters> = 
             };
       },
 
-      /** Looks up every quotation in its file. What is not there is not reported. */
+      /** Looks up every quotation in its file. What is still not there after a correction is no finding. */
       async report({ state, call }) {
         const { sandboxId, proposed } = state;
         const known = proposed.filter(
@@ -512,6 +512,26 @@ export function createEngineeringAgent(adapters: Partial<EngineeringAdapters> = 
           quotes: known.map(({ file, quote }) => ({ path: file, quote })),
         });
         const places = proposed.map((item) => lines[known.indexOf(item)] ?? null);
+        const wrong = proposed.filter((_, index) => !places[index]);
+        // A slip in copying must not cost the reader a real finding.
+        if (wrong.length && state.attempts < MAX_ATTEMPTS && state.turns < MAX_TURNS) {
+          const correction: Message = {
+            role: 'user',
+            content: JSON.stringify({
+              problem:
+                'These quotations do not stand in the files they name. Copy the lines exactly, indentation included, or leave the finding out if it was wrong. Then call "finish" with the whole review again.',
+              quotations: wrong.map(({ file, quote }) => ({ file, quote })),
+            }),
+          };
+          return {
+            next: 'think',
+            state: {
+              ...state,
+              attempts: state.attempts + 1,
+              messages: [...state.messages, correction],
+            },
+          };
+        }
         await closeQuietly(call, sandboxId);
         const { findings, gaps } = settle(proposed, places, state.added);
         return {

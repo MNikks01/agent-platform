@@ -451,12 +451,9 @@ describe('the workflow', { concurrent: true }, () => {
       problem: 'The first page is skipped.',
       suggestion: 'Count pages from one.',
     };
-    const findings = [
-      { ...finding, severity: 'low', quote: 'return Math.floor(total / size);' },
-      finding,
-      { ...finding, quote: 'return items.slice(everything);' },
-      { ...finding, file: '../../etc/passwd', quote: 'root:x:0:0' },
-    ];
+    const small = { ...finding, severity: 'low', quote: 'return Math.floor(total / size);' };
+    const invented = { ...finding, quote: 'return items.slice(everything);' };
+    const outside = { ...finding, file: '../../etc/passwd', quote: 'root:x:0:0' };
     const { model, requests } = scripted([
       [
         ['read', { path: 'src/pager.js' }],
@@ -465,7 +462,10 @@ describe('the workflow', { concurrent: true }, () => {
         ['test', {}],
       ],
       [['finish', { summary: 'No findings given.' }]],
-      [['finish', { summary: 'A small pager.', findings }]],
+      [['finish', { summary: 'A small pager.', findings: [finding, invented, outside] }]],
+      // One slip is put right. What was invented stays wrong, however often it is handed in.
+      [['finish', { summary: 'A small pager.', findings: [small, finding, invented, outside] }]],
+      [['finish', { summary: 'A small pager.', findings: [small, finding, invented, outside] }]],
     ]);
     const { output } = await drive(
       createEngineeringAgent({ sandbox: adapter, advisories }),
@@ -483,8 +483,14 @@ describe('the workflow', { concurrent: true }, () => {
       summary: 'A small pager.',
       files: 6,
       opened: ['src/pager.js', 'src/config.js'],
-      gaps: ['2 of 4 findings quoted code that is not in the file, and were left out.'],
     });
+    expect(report.gaps).toHaveLength(2);
+    expect(report.gaps[0]).toContain(
+      'Not confirmed, because the code quoted for it is not in src/pager.js (high)',
+    );
+    const correction = JSON.stringify(requests.at(-1)!.messages.at(-1));
+    expect(correction).toContain('items.slice(everything)');
+    expect(correction).not.toContain('(number + 1) * size');
     expect(report.base).toMatch(/^[0-9a-f]{40}$/);
     expect(
       report.findings.map(({ severity, line, inChange }) => [severity, line, inChange]),

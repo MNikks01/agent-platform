@@ -299,6 +299,8 @@ Decided in code:
 - A review uses `isolate`, which only cuts the network, so it also works in the advisory mode.
 - The model never writes a command. Install and test commands come from the person who starts the run or
   from the project's lock file.
+- A finding of a review counts only if its quoted code stands in the file. The model hears which quotations are wrong
+  and may correct them, at most twice. What still does not match is named as not confirmed.
 - The tests run twice before any change and twice with the patch. If the same code passes once and fails once, the
   report says so and never claims that the fault was reproduced. A patch has to pass both times.
 - A review of a whole repository lists the files that no test reaches, by following the imports of the tests. In doubt

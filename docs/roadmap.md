@@ -62,15 +62,15 @@ built, and on 28 December to use free models for it.
 
 Full runs on 28 December with `nemotron-3.5-super-vl-120b-a12b`, free at NVIDIA:
 
-| Agent                | Cases passed                                                |
-| -------------------- | ----------------------------------------------------------- |
-| Security Analyst     | 8 of 8                                                      |
-| DevOps               | 13 of 13                                                    |
-| Deep Research        | 6 of 6                                                      |
-| Software Engineering | 4 of 4, in local containers instead of E2B                  |
-| Architecture Review  | 4 of 4, in local containers instead of E2B                  |
-| Supervisor           | 5 of 5, with written reports in place of the other agents   |
-| Incident Response    | 3 of 6 at first; after corrections 6, 4, 6, 3, 5 and 6 of 6 |
+| Agent                | Cases passed                                                                                                 |
+| -------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Security Analyst     | 8 of 8                                                                                                       |
+| DevOps               | 13 of 13                                                                                                     |
+| Deep Research        | 6 of 6                                                                                                       |
+| Software Engineering | 4 of 4 repairs; with five reviews added 7, 8, 8 and, after a fix, 9 of 9. In local containers instead of E2B |
+| Architecture Review  | 4 of 4, in local containers instead of E2B                                                                   |
+| Supervisor           | 5 of 5, with written reports in place of the other agents                                                    |
+| Incident Response    | 3 of 6 at first; after corrections 6, 4, 6, 3, 5 and 6 of 6                                                  |
 
 Incident Response solves every case, but not every time. Since its second try is told what was wrong, it passed 6 of 6 once. Its failures ended in "no clear cause", never in a
 wrong cause that looked certain. The model collected too little evidence, or answered with empty or meaningless

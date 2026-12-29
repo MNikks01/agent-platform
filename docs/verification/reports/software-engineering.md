@@ -3,6 +3,11 @@
 **Later the same day,** version 8 added the files that no test reaches and the second test run. Its container tests
 and its evaluation passed as well, 4 of 4. The counts below are those of version 7.
 
+**On 29 December,** five reviews were added to its evaluation. Version 8 passed 7, 8 and 8 of 9 cases. Two of the
+failures were correct reviews in words that the scoring did not know, which was corrected. Two were real: one repair
+missed a case, and one review lost its two severe findings because the quoted code had a slip. Version 9 lets the model
+correct its quotations, and passed 9 of 9.
+
 |                  |                                                                                                   |
 | ---------------- | ------------------------------------------------------------------------------------------------- |
 | Agent            | `software-engineering`                                                                            |
@@ -42,13 +47,13 @@ These cases have passed once in this version. That shows that the agent can solv
 - **Architect:** The model works in turns with a limit, and only inside the sandbox. No finding.
 - **Security engineer:** The sandbox proves that it lost its network, and holds no key of the platform. Never tried in the real service.
 - **SRE:** Fixed: a run that stopped early, because the installation failed or no tests were found, left its sandbox open until it ended by itself.
-- **QA engineer:** The four real-model cases all start from a reported bug. Features, refactorings and reviews have only scripted tests.
+- **QA engineer:** The four real-model cases all start from a reported bug. Features and refactorings have only scripted tests.
 - **Product engineer:** The report says whether the tests prove the fix. No finding.
 
 ## Known limitations
 
 - It has never run in the real sandbox service.
-- Reviews were tried with scripted replies only, not with a real model.
+- Reviews were tried on five very small repositories.
 - It cannot push or open pull requests.
 
 ## Blocked integrations
