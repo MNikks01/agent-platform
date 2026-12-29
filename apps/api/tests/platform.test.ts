@@ -159,21 +159,67 @@ describe('rate limits', () => {
   });
 });
 
-describe('dependency failure', () => {
-  it('is ready only when Postgres and Redis answer, and stays live either way', async () => {
+describe('without Redis', () => {
+  const away = { REDIS_URL: `redis://${DOWN}` };
+
+  it('stays live, and says that it is degraded', async () => {
     t = await startApp();
-    expect((await t.app.inject({ url: '/health/ready' })).statusCode).toBe(200);
-    await restart({ REDIS_URL: `redis://${DOWN}` });
-    expect((await t.app.inject({ url: '/health/ready' })).statusCode).toBe(503);
+    const ready = async () => (await t.app.inject({ url: '/health/ready' })).json<object>();
+    expect(await ready()).toEqual({ status: 'ok' });
+    await restart(away);
+    expect(await ready()).toEqual({ status: 'degraded' });
     expect((await t.app.inject({ url: '/health/live' })).statusCode).toBe(200);
   });
 
-  it('without Redis, serves ordinary requests but refuses sign-in', async () => {
+  it('serves ordinary requests quickly, and refuses sign-in', async () => {
     t = await startApp();
     const { cookie, email } = await t.createUser();
-    await restart({ REDIS_URL: `redis://${DOWN}` });
-    const ordinary = await t.app.inject({ url: '/api/v1/workspaces', headers: { cookie } });
-    expect(ordinary.statusCode).toBe(200);
-    expect((await t.signIn(email)).response.statusCode).toBe(500);
+    await restart(away);
+    const read = () => t.app.inject({ url: '/api/v1/workspaces', headers: { cookie } });
+    // The first ones find out that Redis is away. The others do not wait for it.
+    for (let i = 0; i < 3; i++) expect((await read()).statusCode).toBe(200);
+    const started = performance.now();
+    for (let i = 0; i < 10; i++) expect((await read()).statusCode).toBe(200);
+    expect(performance.now() - started).toBeLessThan(1_000);
+    const { response } = await t.signIn(email);
+    expect(response.statusCode).toBe(503);
+    expect(response.body).toContain('not possible right now');
+  });
+
+  it('still limits what sends mail, and allows no guess of a password', async () => {
+    t = await startApp();
+    const owner = await t.createUser();
+    const id = await t.createWorkspace(owner);
+    await restart({ ...away, AUTH_RATE_LIMIT_PER_MINUTE: '2' });
+    const ask = async (method: 'POST' | 'DELETE', url: string, payload: object) =>
+      (
+        await t.app.inject({
+          method,
+          url: `/api/v1${url}`,
+          headers: { cookie: owner.cookie },
+          payload,
+        })
+      ).statusCode;
+    const invite = (n: number) =>
+      ask('POST', `/workspaces/${id}/invitations`, { email: `x${n}@example.com`, role: 'VIEWER' });
+    expect([await invite(1), await invite(2), await invite(3)]).toEqual([201, 201, 429]);
+    expect(await ask('DELETE', '/account', { password: 'a wrong password' })).toBe(503);
+  });
+
+  it('starts a run at once, although this process never used the queue before', async () => {
+    t = await startApp();
+    const owner = await t.createUser();
+    const id = await t.createWorkspace(owner);
+    await restart(away);
+    const started = performance.now();
+    const response = await t.app.inject({
+      method: 'POST',
+      url: `/api/v1/workspaces/${id}/executions`,
+      headers: { cookie: owner.cookie },
+      payload: { agentId: 'diagnostic', input: { scenario: 'ok' } },
+    });
+    expect(response.statusCode, response.body).toBe(201);
+    // One second each for the limit, the queue and the open streams.
+    expect(performance.now() - started).toBeLessThan(4_500);
   });
 });

@@ -3,6 +3,9 @@ import type { Execution, ExecutionRef, Notifier } from '@platform/agent-runtime'
 import { Queue } from 'bullmq';
 import type { Redis } from 'ioredis';
 import { randomUUID } from 'node:crypto';
+import type { Guard } from './guard.ts';
+
+export { createGuard, type Guard } from './guard.ts';
 
 /** Each agent has a queue of its own, so a busy one holds up no other and each can have its own workers. */
 export const queueOf = (agentId: string) => `executions-${agentId}`;
@@ -35,17 +38,19 @@ export function createQueues(connection: Redis) {
 }
 export type Queues = ReturnType<typeof createQueues>;
 
-export function createNotifier(queues: Queues, redis: Redis): Notifier {
+/** Never keeps anyone waiting for long. What it misses, recovery and the timer of open streams make up for. */
+export function createNotifier(queues: Queues, redis: Redis, guard: Guard): Notifier {
   return {
     async enqueue({ id, workspaceId, initiatedBy, agentId, queueGeneration }: Execution) {
       const ref: ExecutionRef = { executionId: id, workspaceId, userId: initiatedBy };
       const trace: Record<string, string> = {};
       propagation.inject(context.active(), trace);
       // One id per queueing, so asking twice adds one job.
-      await queues.of(agentId).add('run', { ...ref, trace }, { jobId: `${id}_${queueGeneration}` });
+      const jobId = `${id}_${queueGeneration}`;
+      await guard(() => queues.of(agentId).add('run', { ...ref, trace }, { jobId }));
     },
     async changed(executionId) {
-      await redis.publish(CHANGED_CHANNEL, executionId);
+      await guard(() => redis.publish(CHANGED_CHANNEL, executionId));
     },
   };
 }
@@ -55,7 +60,7 @@ const ROSTER = 'workers';
 const ROSTER_MS = 30_000;
 
 /** Which workers are there. Kept in Redis only: it says what is true now, and nothing depends on it. */
-export function createRoster(redis: Redis) {
+export function createRoster(redis: Redis, guard: Guard) {
   return {
     /** To be repeated well within the time after which a worker counts as gone. */
     join(agents: readonly string[], places: number) {
@@ -63,17 +68,21 @@ export function createRoster(redis: Redis) {
       return {
         async here() {
           const now = Date.now();
-          await redis
-            .multi()
-            .zadd(ROSTER, now, entry)
-            .zremrangebyscore(ROSTER, '-inf', now - ROSTER_MS)
-            .exec();
+          await guard(() =>
+            redis
+              .multi()
+              .zadd(ROSTER, now, entry)
+              .zremrangebyscore(ROSTER, '-inf', now - ROSTER_MS)
+              .exec(),
+          );
         },
-        leave: () => redis.zrem(ROSTER, entry),
+        leave: () => guard(() => redis.zrem(ROSTER, entry)),
       };
     },
     async present(): Promise<{ agents: string[]; places: number }[]> {
-      const entries = await redis.zrangebyscore(ROSTER, Date.now() - ROSTER_MS, '+inf');
+      const entries = await guard(() =>
+        redis.zrangebyscore(ROSTER, Date.now() - ROSTER_MS, '+inf'),
+      );
       return entries.map((entry) => JSON.parse(entry) as { agents: string[]; places: number });
     },
   };

@@ -37,7 +37,10 @@ const tokens = meter.createCounter('agent.model.tokens');
 const modelTime = meter.createHistogram('agent.model.duration', { unit: 'ms' });
 
 export interface Notifier {
-  /** Asks a worker to pick the run up. Best effort: the sweeper finds runs this misses. */
+  /**
+   * Asks a worker to pick the run up. Best effort: the sweeper finds runs this misses. Neither method may
+   * keep its caller waiting for more than a second or so.
+   */
   enqueue(run: Execution): Promise<void>;
   /** Tells open event streams to look again. Best effort: they also look on a timer. */
   changed(executionId: string): Promise<void>;
@@ -89,7 +92,8 @@ export async function runExecution(
   );
   // Delivered twice, cancelled meanwhile, or already taken: all normal.
   if (!claimed) return;
-  await notify(deps, deps.notifier.changed(ref.executionId));
+  // Not waited for: the lease is running already, and only the heartbeat below keeps it.
+  void notify(deps, deps.notifier.changed(ref.executionId));
   await tracer.startActiveSpan(
     `agent ${claimed.agentId}`,
     {
@@ -705,12 +709,17 @@ export async function recoverExecutions(
       workspaceId: row.workspace_id,
       userId: row.user_id,
     };
-    const recovered = await withContext(deps.db, ref, (tx) => recover(tx, ref));
-    if (recovered?.status === 'QUEUED') {
-      await notify(deps, deps.notifier.enqueue(recovered));
+    try {
+      const recovered = await withContext(deps.db, ref, (tx) => recover(tx, ref));
+      if (recovered?.status === 'QUEUED') {
+        await notify(deps, deps.notifier.enqueue(recovered));
+      }
+      if (recovered && isFinished(recovered.status)) await enqueueParent(deps, ref, recovered);
+      await notify(deps, deps.notifier.changed(ref.executionId));
+    } catch (err) {
+      // The next round finds it first again, so it must not keep the others from being recovered.
+      deps.log.error({ err, executionId: ref.executionId }, 'could not recover a run');
     }
-    if (recovered && isFinished(recovered.status)) await enqueueParent(deps, ref, recovered);
-    await notify(deps, deps.notifier.changed(ref.executionId));
   }
   return due.rows.length;
 }

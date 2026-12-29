@@ -112,6 +112,18 @@ try {
   const waited = await finish(accepted);
   print(`ok   Redis away: 10 runs accepted, read in ${read.ms} ms, all finished ${waited} s later`);
 
+  compose('stop', 'redis');
+  // A new process has never reached Redis, which once kept its first run waiting for ever.
+  compose('restart', 'api');
+  await until('the API to be ready without Redis', 60, ready);
+  const started = Date.now();
+  const early = await start(3, 0);
+  const took = Date.now() - started;
+  must(took < 5_000, 'a restarted API accepts runs without Redis');
+  compose('start', 'redis');
+  await finish(early);
+  print(`ok   API restarted without Redis: 3 runs accepted in ${took} ms, all finished`);
+
   compose('stop', 'postgres');
   const refused = await ask('GET', runs);
   must(refused.status >= 500 && refused.ms < 10_000, 'without a database the API fails quickly');

@@ -23,7 +23,8 @@ current() { cat .version 2>/dev/null || true; }
 compose() { VERSION=${VERSION:-$(current)} docker compose --env-file .env -f compose.yml "$@"; }
 psql() { compose exec -T postgres psql -U postgres -v ON_ERROR_STOP=1 -q "$@"; }
 is_ready() {
-  curl --silent --fail --max-time 10 --output /dev/null "https://$(setting API_DOMAIN)/health/ready" &&
+  # Without Redis the API answers "degraded". It keeps working, but it is not what a deployment should end with.
+  curl --silent --fail --max-time 10 "https://$(setting API_DOMAIN)/health/ready" | grep -q '"status":"ok"' &&
     curl --silent --fail --max-time 10 --output /dev/null "https://$(setting APP_DOMAIN)/sign-in"
 }
 

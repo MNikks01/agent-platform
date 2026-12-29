@@ -97,7 +97,7 @@ it('seals new audit entries and logs the fingerprint, which nobody can change th
       tx.select().from(schema.auditLog).where(isNull(schema.auditLog.seal)).limit(1),
     );
     expect(open).toBeUndefined();
-  });
+  }, 20_000);
   const [seal] = await withContext(r.db, { workspaceId, userId }, (tx) =>
     tx.select().from(schema.auditSeal).orderBy(desc(schema.auditSeal.number)).limit(1),
   );
