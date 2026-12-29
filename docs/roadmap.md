@@ -135,6 +135,7 @@ The owner's third document, of 28 December 2026: [next evolution](next-evolution
 - [ ] 8g Integrations: GitHub Actions and deployments, then CloudTrail and AWS costs. Waits for the owner's accounts.
 - [x] 8h Architecture review as an agent ([ADR 14](adr/0014-agents-beyond-the-five.md)): code counts how files depend on each other, the model judges, and every finding quotes a file. _Tested in local containers and in the browser. 4 of 4 cases with a free real model; the real sandbox service is still open._
 - [x] 8h2 More test engineering in Software Engineering: a review names files that no test reaches, and tests that pass only sometimes are noticed. _Tested in local containers. 4 of 4 cases with a free real model._
+- [x] 8h4 Scenarios that needed no new account: plans for a new version and for going back (DO-16, DO-17), misused tokens (SA-05), which database query is slow (IR-04), and reviews by a real model, also of how a database is used (SE-01, SE-06, SE-07, SE-08, SE-16). _The plans were carried out in a real cluster._
 - [ ] 8h3 Costs in DevOps. Waits for an AWS account.
 - [x] 8i A supervisor on top of handoffs ([ADR 15](adr/0015-supervisor-on-handoffs.md)): up to three agents, one after the other, then one report that quotes theirs and shows where they disagree. _Tested on the real runtime and in the browser. 5 of 5 cases with a free real model, which had written reports in place of the other agents._
 

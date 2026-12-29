@@ -807,6 +807,30 @@ test('a DevOps report shows problems with their evidence, and a dangerous plan',
       drift: [{ address: 'aws_s3_bucket.logs', changed: ['tags'] }],
       advice: ['Take a snapshot of the database first.'],
     },
+    rollout: {
+      kind: 'rollback',
+      resource: 'Deployment shop/api',
+      from: 5,
+      to: 4,
+      changes: [{ container: 'api', before: 'shop/api:1.5', after: 'shop/api:1.4' }],
+      differs: ['env of container api'],
+      checks: [
+        { state: 'warning', text: 'Helm manages this deployment.' },
+        { state: 'unknown', text: 'The cluster does not keep whether revision 4 worked.' },
+      ],
+      steps: [
+        {
+          text: 'Carry it out.',
+          command: 'kubectl rollout undo deployment/api -n shop --to-revision=4',
+        },
+      ],
+      undo: [
+        {
+          text: 'If it goes wrong, return to what runs now.',
+          command: 'kubectl rollout undo deployment/api -n shop --to-revision=5',
+        },
+      ],
+    },
     unknowns: ['Pipelines were not looked at.'],
     followUps: ['Check settings before a rollout.'],
   };
@@ -819,6 +843,10 @@ test('a DevOps report shows problems with their evidence, and a dangerous plan',
   await expect(page.getByText('1 of 3 planned changes is critical.')).toBeVisible();
   await page.getByText('Last log lines').click();
   await expect(page.getByRole('region', { name: /Log of api/ })).toContainText(hostile);
+  const rollback = page.getByRole('region', { name: 'Plan for going back' });
+  await expect(rollback).toContainText('now at revision 5, back to revision 4. Nothing was');
+  await expect(rollback).toContainText('Look at this: Helm manages');
+  await expect(rollback.getByText('--to-revision=5')).toBeVisible();
   await inspect(page, 'devops');
 });
 
