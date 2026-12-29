@@ -51,11 +51,12 @@ export function withContext<T>(
   db: Database,
   context: { userId: string; workspaceId?: string },
   work: (tx: Transaction) => Promise<T>,
+  config?: Parameters<Database['transaction']>[1],
 ): Promise<T> {
   return db.transaction(async (tx) => {
     await tx.execute(
       sql`select set_config('app.user_id', ${context.userId}, true), set_config('app.workspace_id', ${context.workspaceId ?? ''}, true)`,
     );
     return work(tx);
-  });
+  }, config);
 }

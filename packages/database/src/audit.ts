@@ -5,6 +5,7 @@ export type AuditAction =
   | 'workspace.created'
   | 'workspace.updated'
   | 'workspace.exported'
+  | 'workspace.export_finished'
   | 'member.role_changed'
   | 'member.removed'
   | 'invitation.created'
