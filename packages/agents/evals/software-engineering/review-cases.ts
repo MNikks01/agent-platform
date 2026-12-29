@@ -253,7 +253,7 @@ export const reviewCases: ReviewCase[] = [
       ),
     },
     task: 'I am new here. How does a mail get from the input to the provider, and what happens to waiting mails when the process stops or the provider refuses one?',
-    finds: [{ file: '', about: /lost|lose|memory|retr|dropp/i }],
+    finds: [{ file: '', about: /\blos(?:t|e|es|ing)\b|retr|dropp/i }],
     says: /queue/i,
     untested: ['src/queue.js'],
   },
