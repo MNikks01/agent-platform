@@ -6,7 +6,7 @@ set -Eeuo pipefail
 trap 'echo "FAILED: line $LINENO: $BASH_COMMAND" >&2' ERR
 here=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d)
-export PROJECT=platform-rehearsal CERTIFICATE_DAYS=0 MAX_DISK_PERCENT=101
+export PROJECT=platform-rehearsal CERTIFICATE_DAYS=0 MAX_DISK_PERCENT=101 GRACE_SECONDS=0
 APP=app.rehearsal.localhost API=api.rehearsal.localhost
 platform() { "$work/platform.sh" "$@"; }
 ok() { echo "ok   $*"; }
@@ -15,7 +15,7 @@ bad() { echo "FAILED: $*" >&2; exit 1; }
 alerts=''
 clean() {
   [ -z "$alerts" ] || kill "$alerts" 2>/dev/null || true
-  docker rm --force "$PROJECT-mail" >/dev/null 2>&1 || true
+  docker rm --force "$PROJECT-mail" "$PROJECT-bucket" >/dev/null 2>&1 || true
   VERSION=v1 docker compose --env-file "$work/.env" -f "$work/compose.yml" --profile migrate down --volumes >/dev/null 2>&1 || true
   docker image rm rehearsal/{api,web}:{v1,v2,broken} >/dev/null 2>&1 || true
   rm -rf -- "$work"
@@ -58,6 +58,19 @@ platform init "$APP" "$API" "$recipient" >/dev/null
 platform init "$APP" "$API" "$recipient" 2>/dev/null && bad 'init replaced the secrets'
 sed -i.bak -e 's|^IMAGES=.*|IMAGES=rehearsal|' -e 's|^SMTP_URL=.*|SMTP_URL=smtp://mail:1025|' "$work/.env"
 
+# A store on another machine, which speaks S3.
+bucket_key=$(openssl rand -hex 16)
+docker run --detach --name "$PROJECT-bucket" --publish 127.0.0.1:8028:9000 \
+  --env RUSTFS_ACCESS_KEY=rehearsal --env RUSTFS_SECRET_KEY="$bucket_key" \
+  rustfs/rustfs@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620 >/dev/null
+sed -i.bak -e 's|^BACKUP_BUCKET_URL=.*|BACKUP_BUCKET_URL=http://127.0.0.1:8028/backups|' \
+  -e 's|^BACKUP_BUCKET_ACCESS_KEY_ID=.*|BACKUP_BUCKET_ACCESS_KEY_ID=rehearsal|' \
+  -e 's|^BACKUP_BUCKET_SECRET_ACCESS_KEY=.*|BACKUP_BUCKET_SECRET_ACCESS_KEY='"$bucket_key|" "$work/.env"
+for _ in $(seq 1 30); do
+  curl --silent --fail --user "rehearsal:$bucket_key" --aws-sigv4 aws:amz:us-east-1:s3 -X PUT http://127.0.0.1:8028/backups && break
+  sleep 1
+done
+
 # Caddy makes its authority at the first start, and curl has to trust it before the first check.
 VERSION=v1 docker compose --env-file "$work/.env" -f "$work/compose.yml" up --detach --no-deps --quiet-pull caddy || {
   # Mostly a port that is taken. Say by whom.
@@ -75,9 +88,13 @@ for _ in $(seq 1 30); do
 done
 export CURL_CA_BUNDLE="$work/ca.crt"
 
+platform deploy v1 2>"$work/log" && bad 'started without copies of the audit log'
+grep -q 'AUDIT_ARCHIVE=off' "$work/log" || bad 'does not say how to go on without copies of the audit log'
+sed -i.bak 's|^AUDIT_ARCHIVE=.*|AUDIT_ARCHIVE=off|' "$work/.env"
 platform deploy v1
-ok 'installed'
+ok 'installed, after a decision about copies of the audit log'
 
+database() { docker exec "$(docker ps --quiet --filter "name=$PROJECT-postgres")" psql -qAtU postgres platform -c "$1"; }
 ask() { # METHOD PATH [BODY]
   local options=(--silent --show-error --fail-with-body --cookie "$work/jar" --cookie-jar "$work/jar" -X "$1")
   if [ $# -eq 3 ]; then options+=(-H 'content-type: application/json' --data-binary "$3"); fi
@@ -110,7 +127,7 @@ ok 'a person signed up by mail over HTTPS, and an agent ran'
 
 [ "$(curl --silent --output /dev/null --write-out '%{redirect_url}' "http://$APP/")" = "https://$APP/" ] ||
   bad 'plain HTTP is not redirected'
-published=$(docker ps --filter "name=$PROJECT-" --format '{{.Names}} {{.Ports}}' | grep -- '->' | grep -v -e -caddy- -e -mail || true)
+published=$(docker ps --filter "name=$PROJECT-" --format '{{.Names}} {{.Ports}}' | grep -- '->' | grep -v -e -caddy- -e -mail -e -bucket || true)
 [ -z "$published" ] || bad "reachable from outside: $published"
 ok 'plain HTTP is redirected, and only Caddy is reachable'
 
@@ -123,7 +140,11 @@ alerts=$!
 echo 'ALERT_URL=http://127.0.0.1:8027/server' >>"$work/.env"
 platform check 2>/dev/null && bad 'check did not notice that there is no backup'
 grep -q '^/server/fail$' "$work/alerts" || bad 'no alert was sent'
-platform deploy v2
+old_run=$(database "insert into agent_execution (workspace_id, initiated_by, agent_id, agent_version, status, input, current_step, state, request_hash)
+  select workspace_id, initiated_by, agent_id, '0', 'WAITING_FOR_APPROVAL', input, current_step, state, 'x' from agent_execution limit 1 returning id" | tr -d '\r')
+[ -n "$old_run" ] || bad 'no run of an older version'
+platform deploy v2 | tee "$work/log"
+grep -q '^platform: 1 unfinished runs' "$work/log" || bad 'does not say which runs an update ends'
 finished || bad 'the run is gone after an update'
 platform check
 grep -q '^/server$' "$work/alerts" || bad 'the good check was not reported'
@@ -149,8 +170,10 @@ finished || bad 'the site is down after a rollback'
 ok 'rolled back by hand'
 
 docker stop "$(docker ps --quiet --filter "name=$PROJECT-worker")" >/dev/null
+database "insert into email_outbox (recipient, subject, body, created_at) values ('$email', 'Late', '', now() - interval '6 minutes')"
 platform check 2>"$work/log" && bad 'check did not notice a stopped worker'
 grep -q 'worker is' "$work/log" || bad 'check does not name the worker'
+grep -q 'mail is not sent' "$work/log" || { cat "$work/log" >&2; bad 'check does not say what was left undone'; }
 ok 'check notices a stopped worker'
 
 platform backup
@@ -158,14 +181,18 @@ newest=$(find "$work/backups" -name '*.age' | sort | tail -1)
 grep -q "$email" "$newest" && bad 'the backup is readable'
 docker ps --all --quiet --filter "label=com.docker.compose.project=$PROJECT" | xargs docker rm --force >/dev/null
 docker volume rm "${PROJECT}_postgres" >/dev/null
+# The folder is gone with the server. Only .env was kept elsewhere.
+rm -r -- "$work/backups" "$work/.version" "$work/.previous"
 platform deploy v1 || bad 'cannot start on an empty disk'
 sign_in 2>/dev/null >&2 && bad 'the data should be gone here'
+platform fetch 20000101T000000Z-v1.dump.age 2>/dev/null && bad 'fetched a backup that does not exist'
+platform fetch "$newest"
 echo no | platform restore "$newest" "$work/key" >/dev/null 2>&1 && bad 'restore did not ask'
 echo replace | platform restore "$newest" "$work/key"
 sign_in
 finished || bad 'the run is not in the restored data'
 platform check
-ok 'the database was lost and restored from the encrypted backup'
+ok 'the server was lost and restored from the encrypted backup in the bucket'
 
 old=$(sed -n 's/^ENCRYPTION_KEYS=//p' "$work/.env")
 sed -i.bak "s|^ENCRYPTION_KEYS=.*|ENCRYPTION_KEYS=$(openssl rand -base64 32),$old|" "$work/.env"
@@ -173,8 +200,7 @@ platform reseal
 ok 'a new encryption key took over'
 
 # As an auditor would: with the public key and a role that can only read.
-docker exec "$(docker ps --quiet --filter "name=$PROJECT-postgres")" \
-  psql -qU postgres platform -c "alter role platform_auditor login password 'rehearsal'"
+database "alter role platform_auditor login password 'rehearsal'"
 sed -n 's/^AUDIT_SIGNING_KEY=//p' "$work/.env" | openssl base64 -d -A | openssl pkey -inform DER -pubout >"$work/public.pem"
 verify() {
   VERSION=v1 docker compose --env-file "$work/.env" -f "$work/compose.yml" run --rm --no-deps -T \

@@ -229,6 +229,21 @@ it('notices that the newest entries are gone, which only the copies show', async
   ]);
 });
 
+it('notices when sealing or copying has stopped for an hour', async () => {
+  await complete();
+  const directory = await download([1]);
+  expect((await verify(directory)).problems).toEqual([]);
+  await write('fourth');
+  await admin.query(`update audit_seal set sealed_at = now() - interval '61 minutes'`);
+  await admin.query(
+    `update audit_log set created_at = now() - interval '61 minutes' where seal is null`,
+  );
+  expect((await verify(directory)).problems).toEqual([
+    `${id}: entries have waited for a seal for an hour`,
+    `${id}: seal 2 has no copy`,
+  ]);
+});
+
 it('finds a changed or missing copy, and a key that is not the right one', async () => {
   await complete();
   const directory = await download([1, 2]);

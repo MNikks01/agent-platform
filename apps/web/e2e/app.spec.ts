@@ -962,6 +962,7 @@ test('the overview, usage, agent and audit screens show what really happened', a
     await expect(printed).toBeVisible({ timeout: 1_000 });
   }).toPass();
   await expect(page.getByText(/^All seals fit/)).toBeVisible();
+  await expect(page.getByText(/^No copy exists outside this platform/)).toBeVisible();
   const noted = page.getByLabel('Fingerprint you noted earlier (optional)');
   await noted.fill((await printed.textContent())!);
   await check.click();

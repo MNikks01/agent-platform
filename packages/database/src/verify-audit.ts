@@ -19,9 +19,13 @@ export interface Sources {
   database?: string | undefined;
 }
 
-type Logs = Map<string, SealProof[]>;
+type Log = SealProof & { sealedAt?: Date };
+type Logs = Map<string, Log[]>;
 
-function byWorkspace(seals: SealProof[]): Logs {
+/** Sealing takes seconds and copying a little more. What is older than this was left undone. */
+const PATIENCE_MS = 60 * 60_000;
+
+function byWorkspace(seals: Log[]): Logs {
   const logs: Logs = new Map();
   for (const seal of seals)
     logs.set(seal.workspaceId, [...(logs.get(seal.workspaceId) ?? []), seal]);
@@ -38,13 +42,13 @@ async function fromDirectory(directory: string): Promise<Logs> {
   return byWorkspace(seals);
 }
 
-async function fromDatabase(url: string): Promise<Logs> {
+async function fromDatabase(url: string): Promise<{ logs: Logs; unsealed: string[] }> {
   const client = new pg.Client({ connectionString: url });
   await client.connect();
   try {
     // The expression of `audit_text` is written out: whoever changes entries could change functions too.
-    const { rows } = await client.query<SealProof>(`
-      select s.workspace_id as "workspaceId", s.number, s.hash, s.signature,
+    const { rows } = await client.query<Log>(`
+      select s.workspace_id as "workspaceId", s.number, s.hash, s.signature, s.sealed_at as "sealedAt",
              coalesce(lag(s.hash) over (partition by s.workspace_id order by s.number), '') as previous,
              array(select jsonb_build_array(
                      l.id, l.workspace_id, l.actor_user_id, l.action, l.target_type, l.target_id,
@@ -52,7 +56,12 @@ async function fromDatabase(url: string): Promise<Logs> {
                    from audit_log l
                    where l.workspace_id = s.workspace_id and l.seal = s.number order by l.id) as entries
       from audit_seal s`);
-    return byWorkspace(rows);
+    const open = await client.query<{ id: string }>(
+      `select distinct workspace_id as id from audit_log
+       where seal is null and created_at < now() - $1 * interval '1 millisecond'`,
+      [PATIENCE_MS],
+    );
+    return { logs: byWorkspace(rows), unsealed: open.rows.map(({ id }) => id) };
   } finally {
     await client.end();
   }
@@ -62,8 +71,9 @@ async function fromDatabase(url: string): Promise<Logs> {
 export async function verifyAudit({ publicKeys, directory, database }: Sources) {
   const keys = publicKeys.map((key) => createPublicKey(key));
   const copies = directory === undefined ? undefined : await fromDirectory(directory);
-  const current = database === undefined ? undefined : await fromDatabase(database);
-  const problems: string[] = [];
+  const { logs: current, unsealed = [] } =
+    database === undefined ? {} : await fromDatabase(database);
+  const problems = unsealed.map((id) => `${id}: entries have waited for a seal for an hour`);
   let seals = 0;
   for (const [name, logs] of [
     ['copy', copies],
@@ -82,6 +92,14 @@ export async function verifyAudit({ publicKeys, directory, database }: Sources) 
       for (const { number, hash } of log) {
         if (now[number - 1]?.hash !== hash) {
           problems.push(`${workspace}: seal ${number} differs between copy and database`);
+        }
+      }
+    }
+    for (const [workspace, log] of current) {
+      const copied = new Set(copies.get(workspace)?.map(({ number }) => number));
+      for (const { number, sealedAt } of log) {
+        if (!copied.has(number) && sealedAt && sealedAt.getTime() < Date.now() - PATIENCE_MS) {
+          problems.push(`${workspace}: seal ${number} has no copy`);
         }
       }
     }
