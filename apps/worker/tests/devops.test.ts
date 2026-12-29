@@ -31,8 +31,8 @@ beforeAll(async () => {
 }, 180_000);
 afterAll(() => Promise.all([r.stop(), cluster.stop()]));
 
-const agent = () =>
-  createDevopsAgent({
+const agent = () => {
+  const devops = createDevopsAgent({
     cluster: createCluster({
       connections: (context) =>
         withContext(r.db, context, (tx) => loadConnections(tx, box, context.workspaceId)),
@@ -40,6 +40,10 @@ const agent = () =>
     }),
     earlierReport: createReportSource(r.db).devops,
   });
+  // These tests look far more often than a person. The limit itself is tested in runtime.test.ts.
+  for (const tool of devops.tools) tool.maxPerMinute = 1_000;
+  return devops;
+};
 const model: LanguageModel = {
   generate(request) {
     const { problems } = JSON.parse((request.messages[0] as { content: string }).content) as {
@@ -71,7 +75,6 @@ const check = (connection: Parameters<typeof checkConnection>[0]['connection']) 
     signal: AbortSignal.timeout(10_000),
   });
 
-// First, because the next test looks at the cluster as often as the agent may.
 it('plans the way to a new version and back, and both work in a real cluster', async () => {
   const worker = r.worker([agent()], model);
   const plan = async (image = '') => {
