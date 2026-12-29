@@ -438,10 +438,17 @@ test('a joint report links every run behind it, and shows what is missing', asyn
       },
     ],
     summary: 'The pods use more memory than allowed.',
+    cautions: ['DevOps calls this a weak guess: The cache fills the memory'],
     findings: [
       {
         text: 'The limit is too low.',
+        grade: 'verified',
         evidence: [{ subtask: 'cluster', quote: 'limit of 128Mi' }],
+      },
+      {
+        text: 'A cache may fill the memory.',
+        grade: 'unverified',
+        evidence: [{ subtask: 'cluster', quote: 'The cache may be the cause' }],
       },
     ],
     conflicts: [{ about: 'When it began', between: ['cluster', 'code'] }],
@@ -457,6 +464,8 @@ test('a joint report links every run behind it, and shows what is missing', asyn
   );
   await expect(page.getByRole('link', { name: 'Software Engineering (code)' })).toHaveCount(0);
   await expect(page.getByText('is turned off in this workspace')).toBeVisible();
+  await expect(page.getByText('Not verified', { exact: true })).toBeVisible();
+  await expect(page.getByText('DevOps calls this a weak guess')).toBeVisible();
   await inspect(page, 'supervisor');
   await showInstead(page, 'supervisor', {
     ...report,

@@ -370,6 +370,10 @@ Decided in code:
   send an agent somewhere else. The free text itself can carry what a report says, as in every handoff.
 - A part whose basis is missing is left out and named. Without any report the model is not asked for an answer.
 - A finding needs a passage that stands in one text of a report. Conflicts are shown and not settled.
+- How certain a finding is: `verified`, `probable`, `unverified` or `conflicting`. Code reads it from the place of the
+  passage in the report (`supervisor/grades.ts`), and the weakest passage counts. The model cannot raise it. Whether its
+  sentence follows from the passage is not checked, and the page says so.
+- What a report calls a weak guess, or disputed, is listed under the summary in any case.
 
 ### Incident Response (*built for Prometheus and Loki; ran with a free real model*)
 

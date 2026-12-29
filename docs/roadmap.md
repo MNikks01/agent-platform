@@ -62,15 +62,15 @@ built, and on 28 December to use free models for it.
 
 Full runs on 28 December with `nemotron-3.5-super-vl-120b-a12b`, free at NVIDIA:
 
-| Agent                | Cases passed                                                                                                 |
-| -------------------- | ------------------------------------------------------------------------------------------------------------ |
-| Security Analyst     | 8 of 8, then 9 of 9                                                                                          |
-| DevOps               | 13 of 13                                                                                                     |
-| Deep Research        | 6 of 6                                                                                                       |
-| Software Engineering | 4 of 4 repairs; with five reviews added 7, 8, 8 and, after a fix, 9 of 9. In local containers instead of E2B |
-| Architecture Review  | 4 of 4, in local containers instead of E2B                                                                   |
-| Supervisor           | 5 of 5, then version 2 on 29 December 5 of 6, with written reports in place of the other agents              |
-| Incident Response    | 3 of 6 at first; after corrections 6, 4, 6, 3, 5 and 6 of 6, then 6 and 7 of 7                               |
+| Agent                | Cases passed                                                                                                     |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Security Analyst     | 8 of 8, then 9 of 9                                                                                              |
+| DevOps               | 13 of 13                                                                                                         |
+| Deep Research        | 6 of 6                                                                                                           |
+| Software Engineering | 4 of 4 repairs; with five reviews added 7, 8, 8 and, after a fix, 9 of 9. In local containers instead of E2B     |
+| Architecture Review  | 4 of 4, in local containers instead of E2B                                                                       |
+| Supervisor           | 5 of 5, version 2 5 of 6, and version 3 on 29 December 6 of 7, with written reports in place of the other agents |
+| Incident Response    | 3 of 6 at first; after corrections 6, 4, 6, 3, 5 and 6 of 6, then 6 and 7 of 7                                   |
 
 Incident Response solves every case, but not every time. Since its second try is told what was wrong, it passed 6 of 6 once. Its failures ended in "no clear cause", never in a
 wrong cause that looked certain. The model collected too little evidence, or answered with empty or meaningless
@@ -145,6 +145,7 @@ From a review of the architecture on 29 December 2026.
 
 - [x] 9a `main` and `development` are protected on GitHub. The supervisor never hands a report to an agent that asks a service outside. Models without a known price are refused. CI refuses an agent that was not evaluated in its current version.
 - [x] 9b The platform keeps working while Redis is away: starting, claiming, recovering and stopping never wait for it, and limits are counted in each process. _Tested against a Redis that is cut off, and in CI with a restarted API._
+- [x] 9d A joint report says how certain each finding is, taken by code from the report it quotes. _Grades follow the place of a passage. Nobody checks whether the sentence of the model follows from it._
 
 ## Risks
 
