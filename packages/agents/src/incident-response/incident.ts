@@ -747,7 +747,7 @@ export function createIncidentAgent(adapters: Partial<IncidentAdapters> = {}) {
 
   return defineAgent({
     id: 'incident-response',
-    version: '12',
+    version: '13',
     name: 'Incident Response',
     description:
       'Investigates an incident from your metrics and logs: what changed, when, and the likely cause. It only reads, and recommends what to do.',
@@ -1066,7 +1066,9 @@ Evidence that already names what is broken belongs under "supports" instead, unl
 - "causes": up to three different possible causes, the most likely first. "statement" is one sentence that names \
 what broke or changed, such as a release, a service or a resource, and what it led to. A restart at the moment \
 of a new version is part of that release, not a cause of its own. "supports" and "contradicts" list \
-evidence ids. Evidence contradicts a cause only if it could hardly be as it is with that cause. \
+evidence ids. "supports" lists everything that changed and fits this cause, from logs, metrics and changes \
+alike, and not only the best piece: a cause that rests on one kind of evidence stays a guess. Leave out what \
+merely happened at the same time. Evidence contradicts a cause only if it could hardly be as it is with that cause. \
 So a measurement that did not change contradicts only a cause that would have had to change it. \
 Another change that is unrelated or came later does not. A cause comes before its effect. Do not list a consequence as a cause. If the evidence \
 does not point to a cause, return none.
