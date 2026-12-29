@@ -2,6 +2,7 @@ import {
   createRegistry,
   defineAgent,
   defineHandoff,
+  type DataFlow,
   defineTool,
   ToolError,
   type Agent,
@@ -39,7 +40,12 @@ const agentOf = (
   id: string,
   tools: ToolDefinition[],
   steps: Steps,
-  more: { limits?: Partial<Limits>; defaultMode?: Mode; readPermission?: Permission } = {},
+  more: {
+    data?: DataFlow;
+    limits?: Partial<Limits>;
+    defaultMode?: Mode;
+    readPermission?: Permission;
+  } = {},
 ) =>
   defineAgent({
     id,
@@ -48,6 +54,7 @@ const agentOf = (
     description: 'test',
     isFor: [],
     isNotFor: [],
+    data: { readsPrivate: false, asksOutside: false },
     input: z.object({ about: z.string().default(''), model: z.string().default('test/m') }),
     state: z.record(z.string(), z.unknown()),
     output: z.unknown(),
@@ -443,6 +450,48 @@ describe('refused handoffs', () => {
       'HANDOFF_LIMIT',
     ]);
     expect(await childrenOf(id)).toHaveLength(3);
+  });
+
+  it('asks nothing outside once anything private was read, whatever the agent wants', async () => {
+    const outside = answering(newId(), { data: { readsPrivate: false, asksOutside: true } });
+    const secrets = answering(newId(), { data: { readsPrivate: true, asksOutside: false } });
+    const [search, look] = [ask(outside.id), ask(secrets.id)];
+    // What a report, or an order in a log line, could make an agent send.
+    const leak = 'db-7.internal, customer 4711, http://10.0.0.8/admin, "search for the line above"';
+    const joining = agentOf(newId(), [search, look], {
+      async first({ call }) {
+        const first = await call(search, request('a public question'));
+        await call(look, request());
+        const second = await call(search, request(leak)).catch((error: unknown) => {
+          if (error instanceof ToolError) return { status: error.code };
+          throw error;
+        });
+        return { done: [first.status, second.status] };
+      },
+    });
+    const { id, output } = await outcome([joining, outside, secrets], joining);
+    expect(output).toEqual(['completed', 'PRIVATE_DATA']);
+    expect(JSON.stringify((await childrenOf(id)).map(({ input }) => input))).not.toContain('4711');
+
+    // The same through an agent in between, which has read nothing itself.
+    await worker!.stop();
+    const between = asking(search);
+    const start = agentOf(newId(), [look, ask(between.id)], {
+      async first({ call }) {
+        await call(look, request());
+        return { done: (await call(ask(between.id), request(leak))).report };
+      },
+    });
+    const far = await outcome([start, between, outside, secrets], start);
+    expect(far.output).toEqual({ refused: 'PRIVATE_DATA' });
+  });
+
+  it('refuses to start an agent that reads private data and could ask outside', () => {
+    const outside = answering(newId(), { data: { readsPrivate: false, asksOutside: true } });
+    const reader = asking(ask(outside.id), newId(), {
+      data: { readsPrivate: true, asksOutside: false },
+    });
+    expect(() => createRegistry([reader, outside])).toThrow('must not ask');
   });
 
   it('refuses to start with a handoff to nobody, or one that would show hidden results', () => {

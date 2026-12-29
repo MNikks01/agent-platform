@@ -764,6 +764,7 @@ export function createIncidentAgent(adapters: Partial<IncidentAdapters> = {}) {
       'The state of a Kubernetes cluster. When the evidence points there, it asks DevOps',
       'Signs of an attack. That is for the Security Analyst',
     ],
+    data: { readsPrivate: true, asksOutside: false },
     input,
     state,
     output: incidentReport,

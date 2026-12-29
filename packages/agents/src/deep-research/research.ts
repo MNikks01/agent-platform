@@ -436,6 +436,7 @@ export function createResearchAgent(adapters: Partial<ResearchAdapters> = {}) {
       'Judging who runs a site. It says what it could count, such as a missing date',
       'Decisions. It gives evidence, people decide',
     ],
+    data: { readsPrivate: false, asksOutside: true },
     input,
     state,
     output: researchReport,

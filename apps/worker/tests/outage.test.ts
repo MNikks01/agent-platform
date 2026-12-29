@@ -44,6 +44,7 @@ const busy = (steps: number, ms: number) =>
     description: 'test',
     isFor: [],
     isNotFor: [],
+    data: { readsPrivate: false, asksOutside: false },
     input: z.object({}),
     state: z.object({ left: z.number() }),
     output: z.unknown(),

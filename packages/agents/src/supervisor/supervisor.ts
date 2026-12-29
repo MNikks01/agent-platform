@@ -120,7 +120,7 @@ export function createSupervisor(helpers: Helper[]) {
     description: helper.agent.description,
     isFor: helper.agent.isFor,
     isNotFor: helper.agent.isNotFor,
-    asksOutside: helper.asksOutside === true,
+    asksOutside: helper.agent.data.asksOutside,
     input: inputSchemaOf(helper),
   }));
 
@@ -152,7 +152,7 @@ export function createSupervisor(helpers: Helper[]) {
 
   return defineAgent({
     id: 'supervisor',
-    version: '3',
+    version: '4',
     name: 'Supervisor',
     description:
       'Splits a larger task over up to three of the other agents, one after another, and puts their reports together. Every finding quotes a report. It asks back when the task leaves something important open.',
@@ -166,6 +166,8 @@ export function createSupervisor(helpers: Helper[]) {
       'Security reviews. Their results are not for everyone, so Security Analyst is started by itself',
       'Changing anything. It has no more rights than the agents it asks',
     ],
+    // Its own part. What it gets from other agents, the runtime keeps track of.
+    data: { readsPrivate: false, asksOutside: false },
     input,
     state,
     output: supervisorReport,

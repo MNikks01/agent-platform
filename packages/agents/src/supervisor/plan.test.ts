@@ -2,20 +2,26 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { checkPlan, inOrder, inputSchemaOf, standsIn, type Helper } from './plan.ts';
 
-const agent = (id: string, input: z.ZodType) =>
+const agent = (id: string, input: z.ZodType, asksOutside = false) =>
   ({
     id,
     name: id.toUpperCase(),
     description: '',
     isFor: [],
     isNotFor: [],
+    data: { readsPrivate: !asksOutside, asksOutside },
     input,
   }) as unknown as Helper['agent'];
 const model = z.string().default('default');
 const code = agent('code', z.object({ repository: z.string(), task: z.string().min(5), model }));
 const cluster = agent(
   'cluster',
-  z.object({ request: z.string(), earlierRun: z.uuid().optional(), model }),
+  z.object({
+    request: z.string(),
+    earlierRun: z.uuid().optional(),
+    restart: z.string().optional(),
+    model,
+  }),
 );
 const helpers = new Map<string, Helper>([
   ['code', { agent: code, textField: 'task' }],
@@ -23,9 +29,8 @@ const helpers = new Map<string, Helper>([
   [
     'web',
     {
-      agent: agent('web', z.object({ question: z.string(), model })),
+      agent: agent('web', z.object({ question: z.string(), model }), true),
       textField: 'question',
-      asksOutside: true,
     },
   ],
 ]);
@@ -64,16 +69,19 @@ describe('a plan', () => {
     expect(problemsOf(item('read', 'code', similar))).toContain('is not in the task');
   });
 
-  it('may not choose a model or an earlier run', () => {
+  it('may not choose a model, an earlier run or what to restart', () => {
     const input = {
       request: 'Why?',
       earlierRun: 'c0ffee00-0000-4000-8000-000000000000',
       model: 'dear/one',
+      restart: 'deployment/shop/web',
     };
     expect(checkPlan([item('look', 'cluster', input)], helpers, asked)).toMatchObject({
       subtasks: [{ input: { request: 'Why?', model: 'chosen/model' } }],
     });
-    expect(JSON.stringify(inputSchemaOf(helpers.get('cluster')!))).not.toMatch(/earlierRun|model/);
+    expect(JSON.stringify(inputSchemaOf(helpers.get('cluster')!))).not.toMatch(
+      /earlierRun|model|restart/,
+    );
   });
 
   it.each([
@@ -92,6 +100,13 @@ describe('a plan', () => {
     ['too many subtasks', ['a', 'b', 'c', 'd'].map((id) => ({ ...look, id })), 'At most 3'],
   ])('is refused with %s', (_, items, problem) => {
     expect(problemsOf(...items)).toContain(problem);
+  });
+
+  it('begins with what asks outside, before anything private was read', () => {
+    const search = item('search', 'web', { question: 'What does error 53300 mean?' });
+    expect(checkPlan([look, read, search], helpers, asked)).toMatchObject({
+      subtasks: [{ id: 'search' }, { id: 'look' }, { id: 'read' }],
+    });
   });
 
   it('orders a chain given the wrong way round', () => {

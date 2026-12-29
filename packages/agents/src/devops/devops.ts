@@ -451,6 +451,7 @@ export function createDevopsAgent(adapters: Partial<DevopsAdapters> = {}) {
       'Pipelines, Helm charts, cloud accounts and costs',
       'What an application does wrong while it runs. That is for Incident Response',
     ],
+    data: { readsPrivate: true, asksOutside: false },
     input,
     state,
     output: devopsReport,

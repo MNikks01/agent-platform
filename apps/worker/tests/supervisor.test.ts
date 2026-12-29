@@ -32,6 +32,7 @@ const helper = (id: string, answer: (about: string) => unknown): Agent =>
     description: `Knows the ${id}`,
     isFor: [],
     isNotFor: [],
+    data: { readsPrivate: false, asksOutside: false },
     input: z.object({
       request: z.string().min(5),
       place: z.string().default(''),
