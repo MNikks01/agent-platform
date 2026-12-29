@@ -15,16 +15,18 @@ import {
   type PackageVersion,
 } from './advisories.ts';
 import { MAX_FINDINGS, REVIEW_SYSTEM, reviewResult, settle } from './code-review.ts';
-import {
-  HIDDEN,
-  hideSecrets,
-  isTestFile,
-  listedPackages,
-  newPackages,
-  patchWarnings,
-} from './code-safety.ts';
-import { path, repositoryTools, repositoryUrl, type SandboxAdapter } from './repository.ts';
+import { listedPackages, newPackages, patchWarnings } from './code-safety.ts';
+import { trimConversation } from '../shared/conversation.ts';
 import { notConfigured } from '../shared/not-configured.ts';
+import {
+  gitRef,
+  noSandbox,
+  path,
+  repositoryTools,
+  repositoryUrl,
+  type SandboxAdapter,
+} from '../shared/repository.ts';
+import { HIDDEN, hideSecrets, isTestFile } from '../shared/secrets.ts';
 
 /**
  * Changes a public repository and returns a patch. The model may search, read and edit files and run
@@ -36,12 +38,8 @@ const MAX_TURNS = 40;
 const MAX_ATTEMPTS = 2;
 const MAX_LOOKUPS = 20;
 const MAX_LISTED_LOOKUPS = 60;
-/** Older tool results are dropped from the conversation above this size. */
-const MAX_CONVERSATION = 300_000;
 /** What the model gets of a change at once. It can read the rest file by file. */
 const MAX_SHOWN_CHANGE = 100_000;
-
-const ref = z.string().regex(/^[\w][\w./-]{0,199}$/, 'Use a branch, tag or commit');
 
 const input = z.object({
   kind: z.enum(['fix', 'change', 'review']).default('fix').meta({
@@ -54,8 +52,8 @@ const input = z.object({
     description: 'A public GitHub repository, such as https://github.com/owner/name.',
     maxLength: 200,
   }),
-  ref: ref.default('HEAD').meta({ title: 'Branch, tag or commit', maxLength: 200 }),
-  compareWith: ref.optional().meta({
+  ref: gitRef.default('HEAD').meta({ title: 'Branch, tag or commit', maxLength: 200 }),
+  compareWith: gitRef.optional().meta({
     title: 'Review only what changed since',
     description:
       'The branch, tag or commit it split off from, such as main. Left empty, a review covers the whole repository.',
@@ -170,30 +168,12 @@ export function detectCommands(files: string[], packageJson: string) {
   return { install: '', test: undefined };
 }
 
-/** Keeps the start of the conversation and its latest part; the middle loses only tool results. */
-export function trimConversation(messages: Message[], max = MAX_CONVERSATION): Message[] {
-  let size = JSON.stringify(messages).length;
-  return messages.map((message) => {
-    if (size <= max || message.role !== 'tool') return message;
-    const shorter = { ...message, output: 'Removed to save space. Read it again if you need it.' };
-    size -= JSON.stringify(message).length - JSON.stringify(shorter).length;
-    return shorter;
-  });
-}
-
 export interface EngineeringAdapters {
   sandbox: SandboxAdapter;
   advisories: Advisories;
 }
-const noSandbox = notConfigured('No sandbox service is set up here');
 const missing: EngineeringAdapters = {
-  sandbox: {
-    create: noSandbox,
-    disconnect: noSandbox,
-    exec: noSandbox,
-    write: noSandbox,
-    destroy: noSandbox,
-  },
+  sandbox: noSandbox,
   advisories: notConfigured('No vulnerability database is set up here'),
 };
 

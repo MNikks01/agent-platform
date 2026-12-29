@@ -1,9 +1,10 @@
 import type { Message } from '@platform/agent-runtime';
 import { describe, expect, it } from 'vitest';
 import { drive } from '../../evals/shared/drive.ts';
-import { isTestFile } from './code-safety.ts';
-import { createEngineeringAgent, detectCommands, trimConversation } from './engineering.ts';
-import { quote, repositoryTools } from './repository.ts';
+import { trimConversation } from '../shared/conversation.ts';
+import { quote, repositoryTools } from '../shared/repository.ts';
+import { isTestFile } from '../shared/secrets.ts';
+import { createEngineeringAgent, detectCommands } from './engineering.ts';
 
 describe('commands', () => {
   const withTests = JSON.stringify({ scripts: { test: 'vitest' } });

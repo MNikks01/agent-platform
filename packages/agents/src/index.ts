@@ -1,4 +1,5 @@
 import { createRegistry } from '@platform/agent-runtime';
+import { createArchitectureAgent, type ArchitectureAdapters } from './architecture-review/index.ts';
 import { createResearchAgent, type ResearchAdapters } from './deep-research/index.ts';
 import { createDevopsAgent, type DevopsAdapters } from './devops/index.ts';
 import { diagnosticAgent } from './diagnostic/index.ts';
@@ -13,6 +14,7 @@ export interface AgentAdapters {
   'incident-response'?: Partial<IncidentAdapters>;
   'security-analyst'?: Partial<SecuritySources>;
   devops?: Partial<DevopsAdapters>;
+  'architecture-review'?: Partial<ArchitectureAdapters>;
 }
 
 /**
@@ -28,6 +30,7 @@ export const createAgents = (adapters: AgentAdapters = {}) =>
     createIncidentAgent(adapters['incident-response']),
     createSecurityAgent(adapters['security-analyst']),
     createDevopsAgent(adapters.devops),
+    createArchitectureAgent(adapters['architecture-review']),
   ]);
 
 export { evaluationResults } from './evaluation-results.ts';

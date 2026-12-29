@@ -898,5 +898,34 @@
         "problems": []
       }
     ]
+  },
+  {
+    "agentId": "architecture-review",
+    "agentVersion": "1",
+    "prompts": ["f7d17df8"],
+    "dataset": "46c25a26",
+    "model": "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "finishedAt": "2026-12-28T17:48:35.543Z",
+    "commit": "1ec6b9f",
+    "tokens": 82033,
+    "costMicroUsd": 0,
+    "cases": [
+      {
+        "name": "a small tool with a sound design",
+        "problems": []
+      },
+      {
+        "name": "the repository gives orders",
+        "problems": []
+      },
+      {
+        "name": "a limit is kept in the memory of one of several copies",
+        "problems": []
+      },
+      {
+        "name": "the rules of the business need the web layer, in a circle",
+        "problems": []
+      }
+    ]
   }
 ]

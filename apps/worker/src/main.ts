@@ -21,7 +21,7 @@ import { configuredProviders, createLanguageModel } from './model.ts';
 import { createPageReader } from './agents/deep-research/read-page.ts';
 import { createOsvAdvisories } from './agents/software-engineering/advisories.ts';
 import { createTavilySearch } from './agents/deep-research/search.ts';
-import { createE2bSandbox } from './agents/software-engineering/sandbox.ts';
+import { createE2bSandbox } from './sandbox.ts';
 import { startWorker } from './worker.ts';
 
 // Longer than the API's: a step gets this long to finish. A run cut off is recovered elsewhere.
@@ -44,16 +44,15 @@ const systems: Parameters<typeof createMonitoring>[0] = {
 };
 const reports = createReportSource(database.db);
 const monitoring = createMonitoring(systems);
+const sandbox = config.E2B_API_KEY && { sandbox: createE2bSandbox(config.E2B_API_KEY) };
 const agents = createAgents({
   'deep-research': {
     readPage: createPageReader(),
     earlierResearch: reports.research,
     ...(config.TAVILY_API_KEY && { search: createTavilySearch(config.TAVILY_API_KEY) }),
   },
-  'software-engineering': {
-    advisories: createOsvAdvisories(),
-    ...(config.E2B_API_KEY && { sandbox: createE2bSandbox(config.E2B_API_KEY) }),
-  },
+  'software-engineering': { advisories: createOsvAdvisories(), ...sandbox },
+  'architecture-review': { ...sandbox },
   'incident-response': { monitoring, reports },
   'security-analyst': { monitoring, audit: createAuditSource(database.db), past: reports.reviews },
   devops: { cluster: createCluster(systems), earlierReport: reports.devops },

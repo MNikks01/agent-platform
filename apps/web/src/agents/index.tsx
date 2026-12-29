@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Json } from '../components/ui.tsx';
+import { Result as ArchitectureReview } from './architecture-review/index.tsx';
 import { Result as DeepResearch } from './deep-research/index.tsx';
 import { Result as Devops } from './devops/index.tsx';
 import { Result as IncidentResponse } from './incident-response/index.tsx';
@@ -12,6 +13,7 @@ const RESULTS = new Map<string, (value: unknown) => ReactNode>([
   ['software-engineering', (value) => <SoftwareEngineering value={value} />],
   ['incident-response', (value) => <IncidentResponse value={value} />],
   ['security-analyst', (value) => <SecurityAnalyst value={value} />],
+  ['architecture-review', (value) => <ArchitectureReview value={value} />],
   ['devops', (value) => <Devops value={value} />],
 ]);
 

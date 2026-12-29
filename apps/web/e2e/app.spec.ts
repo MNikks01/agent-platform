@@ -1,4 +1,5 @@
 import type {
+  ArchitectureReport,
   DevopsReport,
   CodeReview,
   EngineeringReport,
@@ -316,6 +317,87 @@ test('a code review shows each finding with its code and place', async ({ page }
   );
   await expect(page.getByText('The change did not touch these lines')).toHaveCount(1);
   await inspect(page, 'review');
+});
+
+test('an architecture review shows findings, decisions and the measured structure', async ({
+  page,
+}) => {
+  await signIn(page, await signUp(page, 'Ada'));
+  await newWorkspace(page);
+  await startRun(page, 'ok');
+  await expect(page.getByText('Finished').first()).toBeVisible();
+  const evidence = {
+    file: 'src/a b/rules.ts',
+    line: 4,
+    quote: "import { request } from '../web';",
+  };
+  const report: ArchitectureReport = {
+    repository: 'https://github.com/seed/shop',
+    commit: '0f3c1d2e0f3c1d2e',
+    summary: 'A web layer over rules.',
+    structure: {
+      files: 40,
+      lines: 5200,
+      components: [
+        { name: 'src/web', files: 30, lines: 4000, uses: [{ name: 'src/rules', imports: 9 }] },
+        { name: 'src/rules', files: 10, lines: 1200, uses: [] },
+      ],
+      unlisted: 1,
+      fileCircles: [['src/web/x.ts', 'src/a b/rules.ts']],
+      componentCircles: [],
+      mostNeeded: [{ path: 'src/rules/index.ts', by: 12 }],
+      mostNeeding: [],
+      largest: [{ path: 'src/web/x.ts', lines: 900 }],
+      unresolved: 0,
+    },
+    diagram: 'flowchart TD\n  c1["src/web"]',
+    findings: [
+      {
+        severity: 'high',
+        effort: 'medium',
+        area: 'boundaries',
+        problem: 'The rules need the web layer.',
+        consequence: 'The nightly import cannot use them.',
+        suggestion: 'Hand the customer over as a value.',
+        evidence: [evidence],
+      },
+    ],
+    decisions: [
+      {
+        question: 'Where does the discount belong?',
+        options: [
+          { name: 'Leave it', gains: 'No work', costs: 'The circle stays' },
+          { name: 'Move it', gains: 'No circle', costs: 'One more value to pass' },
+        ],
+        recommendation: 'Move it.',
+      },
+    ],
+    opened: [evidence.file],
+    files: 55,
+    gaps: ['Imports in Go are not counted, only in TypeScript, JavaScript and Python.'],
+  };
+  await showInstead(page, 'architecture-review', report);
+  await page.reload();
+  await expect(page.getByText('1 finding', { exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: /line 4/ })).toHaveAttribute(
+    'href',
+    'https://github.com/seed/shop/blob/0f3c1d2e0f3c1d2e/src/a%20b/rules.ts#L4',
+  );
+  await expect(page.getByText('Recommended: Move it.')).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Components and what they use' })).toContainText(
+    'src/rules (9)',
+  );
+  await expect(page.getByText('src/web/x.ts, src/a b/rules.ts')).toBeVisible();
+  await inspect(page, 'architecture');
+  await showInstead(page, 'architecture-review', {
+    ...report,
+    findings: [],
+    decisions: [],
+    structure: { ...report.structure, fileCircles: [] },
+  });
+  await page.reload();
+  await expect(page.getByText('No weakness was found.')).toBeVisible();
+  await expect(page.getByText('No circles between files')).toBeVisible();
 });
 
 test('an incident report shows causes, the evidence behind them and a postmortem', async ({

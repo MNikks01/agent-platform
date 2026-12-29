@@ -7,6 +7,7 @@ export * from './executions.ts';
 export * from './performance.ts';
 export * from './policy.ts';
 export * from './roles.ts';
+export * from './agents/architecture-review.ts';
 export * from './agents/deep-research.ts';
 export * from './agents/software-engineering.ts';
 export * from './integrations.ts';
