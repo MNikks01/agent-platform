@@ -199,6 +199,13 @@ sed -i.bak "s|^ENCRYPTION_KEYS=.*|ENCRYPTION_KEYS=$(openssl rand -base64 32),$ol
 platform reseal
 ok 'a new encryption key took over'
 
+# A hole in the worker, which reads what strangers wrote, must not give away the key that signs the log.
+names() { docker exec "$(docker ps --quiet --filter "name=$PROJECT-$1")" node -p 'Object.keys(process.env).join(" ")'; }
+[[ $(names worker) == *ENCRYPTION_KEYS* && $(names worker) != *AUDIT_* ]] || bad 'the worker knows how the audit log is signed'
+[[ $(names signer) == *AUDIT_SIGNING_KEY* && $(names signer) != *ENCRYPTION_KEYS* && $(names signer) != *_API_KEY* ]] ||
+  bad 'the signer has secrets it does not need'
+ok 'only the signer has the key of the audit log'
+
 # As an auditor would: with the public key and a role that can only read.
 database "alter role platform_auditor login password 'rehearsal'"
 sed -n 's/^AUDIT_SIGNING_KEY=//p' "$work/.env" | openssl base64 -d -A | openssl pkey -inform DER -pubout >"$work/public.pem"

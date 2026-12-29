@@ -168,7 +168,7 @@ deploy() {
     say "version $new is running"
     return
   fi
-  VERSION=$new compose logs --tail 30 api worker web >&2 || true
+  VERSION=$new compose logs --tail 30 api worker signer web >&2 || true
   [ -n "$old" ] && [ "$old" != "$new" ] || fail "version $new did not start"
   start "$old" || fail "version $new did not start, and neither did $old. Look at: docker ps -a"
   fail "version $new did not start. Version $old is running again"
@@ -201,7 +201,7 @@ restore() {
   read -r -p 'This replaces everything in the database. Type "replace" to go on: ' answer
   [ "$answer" = replace ] || fail 'nothing was changed'
   backup
-  compose stop api worker web
+  compose stop api worker signer web
   psql -d postgres -c 'drop database platform with (force)' -c 'create database platform'
   compose exec -T postgres pg_restore -U postgres -d platform --exit-on-error <"$plain"
   # Brings an older backup up to date with the version that runs.
@@ -236,7 +236,7 @@ SQL
 check() {
   local problems='' service state newest used url slow
   add() { problems+="$1"$'\n'; }
-  for service in caddy web api worker postgres redis; do
+  for service in caddy web api worker signer postgres redis; do
     state=$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' \
       "$(compose ps --all --quiet "$service")" 2>/dev/null) || state=missing
     case $state in healthy | running) ;; *) add "$service is $state" ;; esac
