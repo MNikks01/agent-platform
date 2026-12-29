@@ -68,14 +68,14 @@ specification are not connected, for the reasons in [use cases](use-cases.md).
 
 No gate has passed as a whole. The platform is not ready for production.
 
-| Gate                         | What is missing                                                                                                                    |
-| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| 1 Functional correctness     | The scenarios that are not `TESTED_PASS`                                                                                           |
-| 2 Authorization and security | The attacks on the real sandbox service. Orders in hostile content passed with a free model only                                   |
-| 3 Reliability                | Nothing known on one machine. Not tried on a real server                                                                           |
-| 4 Agent quality              | A steady, good real model. With a free one, four of the five passed their last full evaluation, and Incident Response 6 of 7 cases |
-| 6 Performance                | Measured on one Mac: [load tests](../load-tests.md). Not on a real server                                                          |
-| 7 Observability              | Nothing known. Not tried on a real server                                                                                          |
-| 8 User experience            | A screen reader, and people other than the authors                                                                                 |
-| 9 Operational readiness      | Step 6b and 6c                                                                                                                     |
-| 10 Documentation             | Nothing known                                                                                                                      |
+| Gate                         | What is missing                                                                                                                     |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| 1 Functional correctness     | The scenarios that are not `TESTED_PASS`                                                                                            |
+| 2 Authorization and security | The attacks on the real sandbox service. Orders in hostile content passed with a free model only                                    |
+| 3 Reliability                | Nothing known on one machine. Not tried on a real server                                                                            |
+| 4 Agent quality              | A steady, good real model. With a free one, all five passed their last full evaluation, but Incident Response not every time before |
+| 6 Performance                | Measured on one Mac: [load tests](../load-tests.md). Not on a real server                                                           |
+| 7 Observability              | Nothing known. Not tried on a real server                                                                                           |
+| 8 User experience            | A screen reader, and people other than the authors                                                                                  |
+| 9 Operational readiness      | Step 6b and 6c                                                                                                                      |
+| 10 Documentation             | Nothing known                                                                                                                       |

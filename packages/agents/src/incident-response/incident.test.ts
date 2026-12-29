@@ -181,6 +181,40 @@ describe('an investigation', () => {
     });
   });
 
+  it('has a cause that rests on a new version name it', async () => {
+    const { monitoring: usual } = fake({ errors: jumpAt(0.75) });
+    const { monitoring } = fake(
+      { errors: jumpAt(0.75), shop_build_info: jumpAt(0.7) },
+      {
+        series: (query, span, signal) =>
+          query.metric === 'errors'
+            ? usual.series(query, span, signal)
+            : Promise.resolve({
+                query: query.metric,
+                series: [
+                  {
+                    labels: { job: 'shop', version: '2.0.0' },
+                    points: jumpAt(0.7)(span).filter(([, value]) => value > 1),
+                  },
+                ],
+              }),
+      },
+    );
+    const answers = ['The checkout broke', 'Version 2.0.0 broke the checkout'];
+    let tries = 0;
+    const { report, requests } = await investigate(monitoring, {
+      queries: [() => ({ metrics: [metric('errors')], logs: [] })],
+      conclusion: () =>
+        conclusion({
+          symptom: 'e2',
+          causes: [{ ...cause(['e1', 'e2']), statement: answers[tries++] }],
+        })(),
+    });
+    expect(tries).toBe(2);
+    expect(JSON.stringify(requests.at(-1)!.messages.at(-1))).toContain('must name it');
+    expect(report.causes[0]!.statement).toBe(answers[1]);
+  });
+
   it('asks the model for no explanation when nothing changed', async () => {
     const { monitoring } = fake({ steady: jumpAt(0.7, 3, 3) });
     const { report, requests } = await investigate(monitoring, {
@@ -329,6 +363,11 @@ describe('how strong a cause is', () => {
       sample: null,
       ...more,
     }) satisfies IncidentEvidence;
+  const started = (labels: Record<string, string>): Partial<IncidentEvidence> => ({
+    kind: 'change',
+    state: 'new',
+    repeat: { query: {}, labels },
+  });
   const measured = (measure: string) => ({ repeat: { query: { measure }, labels: {} } });
   const evidence = [
     item('symptom', 20),
@@ -339,6 +378,11 @@ describe('how strong a cause is', () => {
     item('same', 18, { query: 'early' }),
     item('calm', null, { state: 'normal' }),
     item('release', 40, { source: 'metrics', kind: 'change', state: 'new' }),
+    item('v2', 15, started({ job: 'shop', version: '2.0.0' })),
+    item('v2 again', 15, started({ version: '2.0.0' })),
+    item('restart', 15, started({ job: 'shop', instance: 'shop-1' })),
+    item('restart of mail', 15, started({ job: 'mail' })),
+    item('lone restart', 10, started({ job: 'shop' })),
     item('rate', 23, measured('rate')),
     item('p95', 24, measured('p95')),
     item('gauge', 23, measured('value')),
@@ -353,6 +397,13 @@ describe('how strong a cause is', () => {
     expect(judge(['early', 'early2'])).toEqual({ strength: 'strong', doubts: [] });
   });
   it.each([
+    ['a release', ['v2', 'restart', 'early']],
+    ['a restart without a release', ['lone restart', 'early']],
+    ['a restart of something that was not released', ['restart of mail', 'early']],
+  ])('is strong for %s', (_, supports) => {
+    expect(judge(supports)).toEqual({ strength: 'strong', doubts: [] });
+  });
+  it.each([
     ['nothing changed', judge(['calm', 'symptom']), /Nothing that changed/],
     ['one kind of evidence', judge(['early', 'same']), /Only one kind/],
     ['evidence against it', judge(['early', 'early2'], ['calm']), /speaks against/],
@@ -363,6 +414,8 @@ describe('how strong a cause is', () => {
       judge(['release', 'early', 'early2']),
       /after the symptom/,
     ],
+    ['one release was seen twice', judge(['v2', 'v2 again']), /Only one kind/],
+    ['a release explains the restart', judge(['restart', 'early']), /explains the restart/],
     ['a gauge moved minutes later', judge(['gauge', 'gauge2']), /after the symptom/],
     ['an average moved much later', judge(['slow', 'slow2']), /after the symptom/],
   ])('is weak when %s', (_, verdict, reason) => {
