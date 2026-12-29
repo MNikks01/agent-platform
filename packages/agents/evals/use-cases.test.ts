@@ -41,7 +41,7 @@ it('agrees with the newest evaluation of each agent', () => {
   }
 });
 
-/** The least share of cases that the version we ship has to pass. */
+/** The least share of all tries that the version we ship has to pass. */
 const ENOUGH = 0.8;
 
 // The diagnostic agent asks no model.
@@ -50,7 +50,12 @@ it.each([...createAgents().values()].filter(({ id }) => id !== 'diagnostic'))(
   ({ id, version }) => {
     const newest = evaluationResults.findLast(({ agentId }) => agentId === id);
     expect(newest?.agentVersion, `run the evaluation of ${id} and commit its result`).toBe(version);
-    const passed = newest!.cases.filter(({ problems }) => !problems.length).length;
-    expect(passed / newest!.cases.length).toBeGreaterThanOrEqual(ENOUGH);
+    const { cases } = newest!;
+    const total = cases.reduce((sum, { tries = 1 }) => sum + tries, 0);
+    const right = cases.reduce(
+      (sum, { problems, passed }) => sum + (passed ?? (problems.length ? 0 : 1)),
+      0,
+    );
+    expect(right / total).toBeGreaterThanOrEqual(ENOUGH);
   },
 );

@@ -25,6 +25,7 @@ const { adapter } = createDockerSandbox(
 const agent = () => createEngineeringAgent({ sandbox: adapter, advisories: createOsvAdvisories() });
 const repairs = engineeringCases.map((test) => ({
   name: test.name,
+  needs: ['repository.read'],
   judge: async (run: Run) => {
     const input = { repository: `https://github.com/${test.repository}`, task: test.task };
     const report = await run(agent(), input);

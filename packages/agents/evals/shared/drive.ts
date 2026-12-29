@@ -12,7 +12,9 @@ import {
 export async function drive(agent: Agent, rawInput: unknown, model: LanguageModel) {
   const signal = AbortSignal.timeout(15 * 60_000);
   const usage: { tokens: number; costMicroUsd: number | null } = { tokens: 0, costMicroUsd: 0 };
+  const calls: string[] = [];
   const callByName: StepContext<unknown>['callByName'] = async (name, input) => {
+    calls.push(name);
     const tool = agent.tools.find((candidate) => candidate.name === name)!;
     // Tools fail here with the same kind of error as in the runtime.
     const parsed = tool.input.safeParse(input);
@@ -47,7 +49,7 @@ export async function drive(agent: Agent, rawInput: unknown, model: LanguageMode
         return answer;
       },
     });
-    if ('done' in result) return { output: result.done, usage };
+    if ('done' in result) return { output: result.done, usage, calls };
     ({ next, state } = result);
   }
   throw new Error('The agent did not finish');

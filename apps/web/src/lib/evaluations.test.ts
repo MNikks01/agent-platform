@@ -24,9 +24,9 @@ it('lines up the cases of all runs, also those that one of them lacks', () => {
   const runs = [run('m', { a: true, c: false }), run('m', { a: false, b: true })];
   expect(passed(runs[0]!)).toBe(1);
   expect(caseRows(runs)).toEqual([
-    { name: 'a', results: [true, false] },
-    { name: 'c', results: [false, undefined] },
-    { name: 'b', results: [undefined, true] },
+    { name: 'a', results: [{ ok: true }, { ok: false }] },
+    { name: 'c', results: [{ ok: false }, undefined] },
+    { name: 'b', results: [undefined, { ok: true }] },
   ]);
 });
 
