@@ -145,7 +145,6 @@ From a review of the architecture on 29 December 2026.
 
 - [x] 9a `main` and `development` are protected on GitHub. The supervisor never hands a report to an agent that asks a service outside. Models without a known price are refused. CI refuses an agent that was not evaluated in its current version.
 - [x] 9b The platform keeps working while Redis is away: starting, claiming, recovering and stopping never wait for it, and limits are counted in each process. _Tested against a Redis that is cut off, and in CI with a restarted API._
-- [x] 9d A joint report says how certain each finding is, taken by code from the report it quotes. _Grades follow the place of a passage. Nobody checks whether the sentence of the model follows from it._
 
 ## Risks
 
