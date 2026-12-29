@@ -149,6 +149,7 @@ From a review of the architecture on 29 December 2026.
 - [x] 9d Evaluations can run a case several times. An export is one consistent picture with a fingerprint. What happens to accounts is logged. The budget counts a model call before it is made, and joint reports keep how sure a finding is. _Tested against real databases, the last one with a free real model._
 - [x] 9e A workspace can require a second factor for approvals. _Tested against a real database: refused without one, and again when it was turned off between the approval and the operation._
 - [x] 9f The key that signs the audit log is in a container of its own ([ADR 16](adr/0016-separate-signer.md)). _Tested in the server rehearsal: the worker does not have it, and the signed log verifies._
+- [x] 9g Before the first tool that changes something: after a crash or an error the outside system is asked whether the change was made. _Tested with an adapter that acts and then times out. No agent has such a tool yet, so no real system was asked._
 
 ## Risks
 

@@ -141,7 +141,13 @@ export function createRegistry(agents: Agent[]): AgentRegistry {
     if (new Set(tools.map((tool) => tool.name)).size !== tools.length) {
       throw new Error(`Agent ${id} has two tools with one name`);
     }
-    for (const { handoff } of tools) {
+    for (const tool of tools) {
+      if (tool.effect === 'changes' && !tool.repeatable && !tool.findOutcome) {
+        throw new Error(
+          `"${tool.name}" of agent ${id} changes something, but cannot say whether it did`,
+        );
+      }
+      const { handoff } = tool;
       if (!handoff) continue;
       const target = registry.get(handoff.to);
       if (!target) throw new Error(`Agent ${id} hands over to unknown agent "${handoff.to}"`);
