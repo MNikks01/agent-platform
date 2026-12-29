@@ -90,6 +90,9 @@ export const invitation = z.object({
 const fingerprint = z.string().regex(/^[1-9]\d{0,9}-[0-9a-f]{64}$/, 'Not a fingerprint');
 export const auditCheckQuery = z.object({ fingerprint: fingerprint.optional() });
 export const auditCheck = z.object({
+  seals: z.number(),
+  /** How many of the seals have a copy outside. */
+  copied: z.number(),
   /** Newest seal. Null before the first one. */
   fingerprint: z.string().nullable(),
   sealedAt: z.iso.datetime().nullable(),

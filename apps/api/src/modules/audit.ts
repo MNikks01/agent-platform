@@ -102,11 +102,15 @@ export const auditRoutes =
               all: count(),
             })
             .from(auditLog);
+          const [seals] = await tx
+            .select({ seals: count(), copied: count(auditSeal.archivedAt) })
+            .from(auditSeal);
           const [number, hash] = fingerprint?.split('-') ?? [];
           const noted =
             number && Number(number) <= (newest?.number ?? 0) && (await sealOf(Number(number)));
           return {
             data: {
+              ...seals!,
               fingerprint: newest ? `${newest.number}-${newest.hash}` : null,
               sealedAt: newest?.sealedAt.toISOString() ?? null,
               sealed: entries!.sealed,

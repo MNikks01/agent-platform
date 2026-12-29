@@ -72,6 +72,13 @@ function Outcome({ check }: { check: AuditCheck }) {
             : 'Nothing is sealed yet.'}
         </p>
       )}
+      {check.seals > 0 && !broken && (
+        <p className="text-soft">
+          {check.copied
+            ? `${check.copied} of ${counted(check.seals, 'seal', 'seals')} have a copy outside this platform that nobody can change.`
+            : 'No copy exists outside this platform. Whoever runs the server could rewrite the log and seal it again.'}
+        </p>
+      )}
       {matches === false && (
         <p className="border-l-4 border-bad pl-3 text-bad">
           The fingerprint you noted does not belong to this log. The log was replaced or shortened,

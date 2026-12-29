@@ -145,6 +145,7 @@ From a review of the architecture on 29 December 2026.
 
 - [x] 9a `main` and `development` are protected on GitHub. The supervisor never hands a report to an agent that asks a service outside. Models without a known price are refused. CI refuses an agent that was not evaluated in its current version.
 - [x] 9b The platform keeps working while Redis is away: starting, claiming, recovering and stopping never wait for it, and limits are counted in each process. _Tested against a Redis that is cut off, and in CI with a restarted API._
+- [x] 9c What a server hides is noticed: `platform.sh check` reports stuck runs, unsent mail and an audit log that is not sealed, signed or copied. Backups go to a bucket, and a server does not start without copies of the audit log unless that is written down. A release says which runs it ends. _Rehearsed with a local store that speaks S3. A real bucket waits for the owner._
 
 ## Risks
 

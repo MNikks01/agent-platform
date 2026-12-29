@@ -55,6 +55,8 @@ it('signs audit logs only with an Ed25519 key, and does not repeat a wrong one',
 
 it('refuses half a setup for copies of the audit log, and one without encryption', () => {
   expect(archiveSettings(loadConfig(env))).toBeUndefined();
+  const required = loadConfig({ ...env, AUDIT_ARCHIVE: 'required' });
+  expect(() => archiveSettings(required)).toThrow('AUDIT_ARCHIVE=off');
   expect(archiveSettings(loadConfig(archived))).toMatchObject({ days: 365, region: 'us-east-1' });
   for (const missing of [
     'AUDIT_SIGNING_KEY',
