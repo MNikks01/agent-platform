@@ -9,7 +9,7 @@ import {
 } from '@platform/agent-runtime';
 import type { ExecutionStatus, Role } from '@platform/contracts';
 import { createDatabase, schema, withContext } from '@platform/database';
-import { createNotifier, createQueues } from '@platform/messaging';
+import { createGuard, createNotifier, createQueues } from '@platform/messaging';
 import { createLogger } from '@platform/observability';
 import { asc, eq } from 'drizzle-orm';
 import { Redis } from 'ioredis';
@@ -56,7 +56,11 @@ export async function startRuntime(redisDb: number) {
   const { db } = database;
   const redis = new Redis(redisUrl, { maxRetriesPerRequest: 1 });
   const queues = createQueues(redis);
-  const notifier = createNotifier(queues, redis);
+  const notifier = createNotifier(
+    queues,
+    redis,
+    createGuard(() => undefined),
+  );
   const log = createLogger(process.env.TEST_LOG_LEVEL ?? 'silent');
   const sent: Parameters<Mailer['send']>[0][] = [];
   const mail = { failing: false };
@@ -126,10 +130,15 @@ export async function startRuntime(redisDb: number) {
     mail,
     read,
     /** `runs`: the agents whose runs it takes, all of them unless told otherwise. */
-    worker(agents: Agent[], model: LanguageModel = noModel, runs = agents.map(({ id }) => id)) {
+    worker(
+      agents: Agent[],
+      model: LanguageModel = noModel,
+      runs = agents.map(({ id }) => id),
+      redisOfWorker = redisUrl,
+    ) {
       const worker = startWorker({
         db,
-        redisUrl,
+        redisUrl: redisOfWorker,
         agents: createRegistry(agents),
         runs,
         model,

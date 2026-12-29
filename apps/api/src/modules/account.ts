@@ -55,7 +55,8 @@ export const accountRoutes =
       {
         config: {
           access: 'session',
-          rateLimit: { max: config.AUTH_RATE_LIMIT_PER_MINUTE },
+          // It checks a password, so it stops when nobody can count the guesses.
+          rateLimit: { max: config.AUTH_RATE_LIMIT_PER_MINUTE, skipOnError: false },
         },
         schema: {
           tags: ['Account'],

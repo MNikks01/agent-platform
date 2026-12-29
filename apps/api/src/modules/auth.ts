@@ -1,3 +1,4 @@
+import { AppError } from '@platform/contracts';
 import { queueEmail, schema, type Database } from '@platform/database';
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
@@ -6,6 +7,7 @@ import { twoFactor } from 'better-auth/plugins/two-factor';
 import type { FastifyBaseLogger, FastifyInstance } from 'fastify';
 import type { Redis } from 'ioredis';
 import { createHash } from 'node:crypto';
+import type { Counter } from '../common/limits.ts';
 import type { Config } from '../config.ts';
 
 const BASE_PATH = '/api/v1/auth';
@@ -69,27 +71,33 @@ export function createAuth(config: Config, db: Database, log: FastifyBaseLogger)
 }
 
 const MAX_WRONG_PASSWORDS = 10;
-const WRONG_PASSWORD_SECONDS = 15 * 60;
+const WRONG_PASSWORD_MS = 15 * 60_000;
+
+interface Attempts {
+  count: Counter;
+  redis: Redis;
+}
 
 /**
  * Counts attempts for one account, from wherever they come. Counted before the password is checked, so
  * that many at once do not slip through. Anyone can use up the attempts of an address they know: its
  * owner stays signed in elsewhere and waits at most 15 minutes.
  */
-function createAttempts(redis: Redis) {
+function createAttempts({ count, redis }: Attempts) {
   const keyOf = (email: string) =>
     `sign-in:${createHash('sha256').update(email.trim().toLowerCase()).digest('hex')}`;
   return {
     async isAllowed(email: string): Promise<boolean> {
-      const key = keyOf(email);
-      const results = await redis
-        .multi()
-        .set(key, 0, 'EX', WRONG_PASSWORD_SECONDS, 'NX')
-        .incr(key)
-        .exec();
-      const [error, count] = results?.[1] ?? [new Error('Redis did not answer'), 0];
-      if (error) throw error;
-      return Number(count) <= MAX_WRONG_PASSWORDS;
+      const { current } = await count(keyOf(email), WRONG_PASSWORD_MS).catch((cause: unknown) => {
+        throw new AppError(
+          'UNAVAILABLE',
+          'Sign-in is not possible right now. Try again in a moment',
+          {
+            cause,
+          },
+        );
+      });
+      return current <= MAX_WRONG_PASSWORDS;
     },
     forget: (email: string) => redis.del(keyOf(email)),
   };
@@ -100,9 +108,9 @@ export function registerAuthRoutes(
   app: FastifyInstance,
   auth: Auth,
   config: Config,
-  redis: Redis,
+  counting: Attempts,
 ): void {
-  const attempts = createAttempts(redis);
+  const attempts = createAttempts(counting);
   app.route({
     method: ['GET', 'POST'],
     url: `${BASE_PATH}/*`,
@@ -139,7 +147,12 @@ export function registerAuthRoutes(
           ...(request.body ? { body: JSON.stringify(request.body) } : {}),
         }),
       );
-      if (account !== undefined && response.ok) await attempts.forget(account);
+      if (account !== undefined && response.ok) {
+        // The person is signed in. At worst their earlier mistakes still count for a while.
+        await attempts.forget(account).catch((err: unknown) => {
+          request.log.warn({ err }, 'could not forget the attempts');
+        });
+      }
       reply.status(response.status);
       response.headers.forEach((value, name) => void reply.header(name, value));
       // Better Auth's own response with its own content type; helmet adds nosniff and a CSP.

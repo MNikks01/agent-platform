@@ -20,7 +20,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { createRoster } from '@platform/messaging';
+import { createGuard, createRoster } from '@platform/messaging';
 import pg from 'pg';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
@@ -316,7 +316,12 @@ describe('limits', () => {
   it('is on the list of workers until it stops', async () => {
     const agent = testAgent([], {});
     const present = async () =>
-      (await createRoster(r.redis).present()).filter(({ agents }) => agents.includes(agent.id));
+      (
+        await createRoster(
+          r.redis,
+          createGuard(() => undefined),
+        ).present()
+      ).filter(({ agents }) => agents.includes(agent.id));
     const worker = work([agent]);
     await vi.waitFor(async () =>
       expect(await present()).toEqual([expect.objectContaining({ places: 5 })]),

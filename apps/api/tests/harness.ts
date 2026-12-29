@@ -35,7 +35,7 @@ export async function startApp(env: Record<string, string> = {}) {
     maxConnections: 5,
     onIdleError: () => {},
   });
-  const redis = new Redis(config.REDIS_URL, { maxRetriesPerRequest: 1 });
+  const redis = new Redis(config.REDIS_URL, { commandTimeout: 1_000, maxRetriesPerRequest: 1 });
   redis.on('error', () => {});
   const app = await buildApp({
     config,

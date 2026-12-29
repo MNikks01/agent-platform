@@ -76,8 +76,11 @@ An owner can export a workspace as one file, a JSON object for each line. It is 
 in its own transaction, so what changes meanwhile can appear in one part and not in another. Credentials,
 invitation tokens and the inner state of runs stay out.
 
-If Redis fails, ordinary requests continue without limits and sign-in stops, because unlimited
-password guessing is worse than a sign-in outage.
+If Redis fails, each API process counts requests itself, so limits hold for each process instead of for all together.
+Whatever checks a password stops with `UNAVAILABLE`, because more guesses are worse than a sign-in outage. No call to
+Redis is waited for longer than a second, and after three failures Redis is left alone for five seconds at a time.
+`/health/ready` then says `degraded` with status 200, so that a load balancer keeps the instance, and a deployment does
+not accept it. Calls that failed or were skipped are counted in `redis.calls.failed`.
 
 ## Agent runtime (*built*)
 
@@ -114,7 +117,9 @@ allowed tool to call. It never chooses the workflow.
 - Every worker looks regularly for runs whose lease ran out, whose job never reached Redis, or whose
   approval expired, and queues them again. After five interruptions in one step the run fails with
   `WORKER_LOST`.
-- On shutdown a worker finishes its current step and hands the run back.
+- On shutdown a worker finishes its current step and hands the run back, also without Redis.
+- While Redis is away, runs in progress go on, new ones are accepted and wait, and recovery works. One run that cannot
+  be recovered does not keep others from it.
 
 **Tool calls** pass through one executor. It checks, in this order: the tool is on the agent's list, the
 input matches its schema, the run still belongs to this worker and is not cancelled, budget and rate
