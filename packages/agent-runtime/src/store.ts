@@ -106,7 +106,7 @@ export async function familyUsage(
       select e.id from agent_execution e join family f on e.parent_execution_id = f.id
     )
     select coalesce(sum(cost_micro_usd), 0) as micro_usd,
-           coalesce(sum(input_tokens + output_tokens), 0) as tokens
+           coalesce(sum(input_tokens + output_tokens) filter (where not is_estimate), 0) as tokens
     from usage_record where execution_id in (select id from family)`);
   return { usd: Number(rows[0]!.micro_usd) / 1_000_000, tokens: Number(rows[0]!.tokens) };
 }

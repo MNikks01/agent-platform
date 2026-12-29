@@ -107,6 +107,10 @@ export function createLanguageModel(
         throw describeFailure(error);
       }
     },
+    estimate(model, input, output) {
+      const price = priceOf(model, prices);
+      return price ? costMicroUsd(price, { input, output, cacheRead: 0, cacheWrite: 0 }) : null;
+    },
   };
 }
 
@@ -137,7 +141,8 @@ const NO_CREDIT = /credit balance is too low|"billing_error"|"insufficient_quota
 /** The library's errors carry the whole prompt, so only what is written here leaves this file. */
 function describeFailure(error: unknown): RunError {
   const last = RetryError.isInstance(error) ? error.lastError : error;
-  if (!APICallError.isInstance(last)) return new RunError('MODEL_FAILED', 'The model call failed');
+  if (!APICallError.isInstance(last))
+    return new RunError('MODEL_NO_ANSWER', 'The model call failed without an answer');
   const { statusCode, responseBody = '' } = last;
   if (NO_CREDIT.test(responseBody)) {
     return new RunError('MODEL_NO_CREDIT', 'The account at the model provider is out of credit');
@@ -145,10 +150,11 @@ function describeFailure(error: unknown): RunError {
   if (statusCode === 401 || statusCode === 403) {
     return new RunError('MODEL_KEY_REJECTED', 'The model provider rejected its API key');
   }
-  return new RunError(
-    'MODEL_FAILED',
-    statusCode ? `The model provider answered with status ${statusCode}` : 'The model call failed',
-  );
+  // A status of 200 comes with an answer that could not be read, which was paid for.
+  if (!statusCode || statusCode < 400) {
+    return new RunError('MODEL_NO_ANSWER', 'The model provider gave no readable answer');
+  }
+  return new RunError('MODEL_FAILED', `The model provider answered with status ${statusCode}`);
 }
 
 const toSdkTools = (tools: NonNullable<ModelRequest['tools']>): ToolSet =>

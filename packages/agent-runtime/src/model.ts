@@ -39,4 +39,6 @@ export interface LanguageModel {
     request: ModelRequest & { maxOutputTokens: number },
     options: { signal: AbortSignal; maxRetries: number },
   ): Promise<ModelResponse>;
+  /** Millionths of a US dollar for so many tokens, without any discount. Null if the price is not known. */
+  estimate?(model: string, inputTokens: number, outputTokens: number): number | null;
 }

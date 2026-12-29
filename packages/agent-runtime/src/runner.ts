@@ -28,6 +28,8 @@ import { createToolCaller, untilAborted } from './tool-caller.ts';
 const { agentExecution, approval, usageRecord, user, workspace, workspaceMember } = schema;
 
 /** Owners get a mail when this share of the monthly budget is used. */
+/** The code of a model call that ended without a word from the provider. */
+const NO_ANSWER = 'MODEL_NO_ANSWER';
 const WARN_AT = 0.8;
 
 const tracer = trace.getTracer('agent-runtime');
@@ -333,10 +335,20 @@ class Run {
     this.changed();
   }
 
-  /** Checked before each call, so runs working at once can pass it by their calls in progress. */
-  private async checkMonthlyBudget(): Promise<void> {
-    const { workspaceId } = this.ref;
-    const { budget, spent } = await this.transaction(async (tx) => {
+  /**
+   * Checks the limits in dollars, and writes down the most this call can cost. Runs working at once see
+   * each other's calls in progress, and a call whose answer is lost still counts.
+   */
+  private async reserve(request: ModelRequest, maxOutputTokens: number): Promise<string> {
+    const { ref, maxCostUsd } = this;
+    const { workspaceId, executionId } = ref;
+    // A token has three characters or more in most text.
+    const written = request.system.length + JSON.stringify(request.messages).length;
+    const inputTokens = Math.ceil(written / 3);
+    const { id, budget, spent } = await this.transaction(async (tx) => {
+      await tx.execute(
+        sql`select pg_advisory_xact_lock(hashtextextended(${`budget ${workspaceId}`}, 0))`,
+      );
       const [settings] = await tx
         .select({ budget: workspace.monthlyBudgetUsd })
         .from(workspace)
@@ -350,25 +362,34 @@ class Run {
             gte(usageRecord.createdAt, sql`date_trunc('month', now(), 'UTC')`),
           ),
         );
-      return { budget: settings!.budget, spent: Number(month!.spent) / 1_000_000 };
+      const budget = settings!.budget;
+      const spent = Number(month!.spent) / 1_000_000;
+      if (spent >= budget) {
+        throw new RunError(
+          'BUDGET_REACHED',
+          `This workspace has used its model budget of $${budget} for this month`,
+        );
+      }
+      if (maxCostUsd !== null && (await familyUsage(tx, executionId)).usd >= maxCostUsd) {
+        throw new RunError('COST_LIMIT', `This run reached its limit of $${maxCostUsd}`);
+      }
+      const [row] = await tx
+        .insert(usageRecord)
+        .values({
+          workspaceId,
+          executionId,
+          model: request.model,
+          inputTokens,
+          outputTokens: maxOutputTokens,
+          costMicroUsd:
+            this.deps.model.estimate?.(request.model, inputTokens, maxOutputTokens) ?? null,
+          isEstimate: true,
+        })
+        .returning({ id: usageRecord.id });
+      return { id: row!.id, budget, spent };
     });
-    if (spent >= budget) {
-      throw new RunError(
-        'BUDGET_REACHED',
-        `This workspace has used its model budget of $${budget} for this month`,
-      );
-    }
     if (spent >= budget * WARN_AT) await this.warnOwners(spent, budget);
-  }
-
-  /** Like the monthly budget: checked before each call, so the last call can pass it. */
-  private async checkRunCost(): Promise<void> {
-    const { maxCostUsd } = this;
-    if (maxCostUsd === null) return;
-    const { usd } = await this.transaction((tx) => familyUsage(tx, this.ref.executionId));
-    if (usd >= maxCostUsd) {
-      throw new RunError('COST_LIMIT', `This run reached its limit of $${maxCostUsd}`);
-    }
+    return id;
   }
 
   /** Once a month, however many runs notice at the same time. */
@@ -413,9 +434,8 @@ class Run {
     const remaining = maxTokens - this.execution.tokensUsed;
     if (remaining <= 0)
       throw new RunError('TOKEN_LIMIT', `Reached the limit of ${maxTokens} tokens`);
-    await this.checkMonthlyBudget();
-    await this.checkRunCost();
     const maxOutputTokens = Math.min(request.maxOutputTokens ?? 8_192, remaining);
+    const callId = await this.reserve(request, maxOutputTokens);
     return tracer.startActiveSpan(
       `chat ${request.model}`,
       { attributes: { 'gen_ai.operation.name': 'chat', 'gen_ai.request.model': request.model } },
@@ -429,13 +449,13 @@ class Run {
             { signal, maxRetries },
           );
           const response = await untilAborted(answer, signal).catch(async (cause: unknown) => {
-            // Stopped from here, which says nothing about the provider.
+            // Stopped from here, which says nothing about the provider. The estimate stays.
             if (signal.aborted) throw cause;
             const error =
               cause instanceof RunError
                 ? cause
-                : new RunError('MODEL_FAILED', 'The model provider did not answer', { cause });
-            await this.recordFailedCall(request.model, error.code, took());
+                : new RunError(NO_ANSWER, 'The model provider did not answer', { cause });
+            await this.recordFailedCall(callId, request.model, error.code, took());
             throw error;
           });
           const durationMs = took();
@@ -450,15 +470,10 @@ class Run {
           tokens.add(inputTokens, { ...labels, 'gen_ai.token.type': 'input' });
           tokens.add(outputTokens, { ...labels, 'gen_ai.token.type': 'output' });
           const saved = await this.transaction(async (tx) => {
-            await tx.insert(usageRecord).values({
-              workspaceId: ref.workspaceId,
-              executionId: ref.executionId,
-              model: request.model,
-              inputTokens,
-              outputTokens,
-              costMicroUsd,
-              durationMs,
-            });
+            await tx
+              .update(usageRecord)
+              .set({ inputTokens, outputTokens, costMicroUsd, durationMs, isEstimate: false })
+              .where(eq(usageRecord.id, callId));
             return updateExecution(tx, ref, {
               from: ['RUNNING'],
               lease: this.lease,
@@ -482,14 +497,15 @@ class Run {
     );
   }
 
-  private async recordFailedCall(model: string, error: string, durationMs: number) {
+  private async recordFailedCall(id: string, model: string, error: string, durationMs: number) {
     modelTime.record(durationMs, { 'gen_ai.request.model': model, 'error.type': error });
-    const { workspaceId, executionId } = this.ref;
-    const none = { inputTokens: 0, outputTokens: 0, costMicroUsd: 0 };
+    // A provider that said no charges nothing. One that fell silent may have worked, so the estimate stays.
+    const free = { inputTokens: 0, outputTokens: 0, costMicroUsd: 0, isEstimate: false };
     await this.transaction((tx) =>
       tx
-        .insert(usageRecord)
-        .values({ workspaceId, executionId, model, durationMs, error, ...none }),
+        .update(usageRecord)
+        .set({ durationMs, error, ...(error !== NO_ANSWER && free) })
+        .where(eq(usageRecord.id, id)),
     );
   }
 
@@ -660,7 +676,8 @@ class Run {
     try {
       return await withContext(this.deps.db, this.ref, work);
     } catch (cause) {
-      if (cause instanceof RunStopped) throw cause;
+      // Reasons to end the run, found inside. They undo the transaction, and are no trouble of the database.
+      if (cause instanceof RunStopped || cause instanceof RunError) throw cause;
       throw new InfrastructureError('Database call failed', { cause });
     }
   }

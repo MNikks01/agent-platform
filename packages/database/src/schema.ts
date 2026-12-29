@@ -487,8 +487,10 @@ export const usageRecord = pgTable(
     costMicroUsd: bigint('cost_micro_usd', { mode: 'number' }),
     /** Until the answer, tries of the client library included. Null for calls from before it was measured. */
     durationMs: integer('duration_ms'),
-    /** Why there was no answer. Such a call has no tokens and no known price, so it counts as free. */
+    /** Why there was no answer. */
     error: text('error'),
+    /** Written before the call, with the most it can cost. It stays when nobody learns the real cost. */
+    isEstimate: boolean('is_estimate').notNull().default(false),
     createdAt: createdAt(),
   },
   (t) => [
@@ -496,6 +498,13 @@ export const usageRecord = pgTable(
     index('usage_record_execution_idx').on(t.executionId),
     policy('usage_select', 'select', inWorkspace(sql`workspace_id`)),
     policy('usage_insert', 'insert', inWorkspace(sql`workspace_id`)),
+    // The real figures replace an estimate once. After that nobody changes them.
+    pgPolicy('usage_settle', {
+      for: 'update',
+      to: appRole,
+      using: sql`is_estimate and ${inWorkspace(sql`workspace_id`)}`,
+      withCheck: inWorkspace(sql`workspace_id`),
+    }),
   ],
 );
 
