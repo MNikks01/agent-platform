@@ -243,7 +243,7 @@ Every agent starts read-only. "First integration" is the one to build and valida
 | **Main danger** | instructions hidden in pages; internal addresses | running hostile repository code | confident but wrong cause | instructions planted in log lines | over-broad credentials |
 | **Evaluation set** | questions with known answers, contradictions, dead links | repositories with seeded bugs and hidden tests | recorded incidents with known causes, and quiet periods | attack sequences and benign look-alikes | broken deployments and plans with known faults |
 
-### Deep Research (*built; an earlier version ran with a free real model*)
+### Deep Research (*built; ran with a free real model*)
 
 `scope` searches for the question itself, first, so a missing search service stops the run before it
 costs anything. `plan` asks the model for queries. `search` and `read` pick and open pages. `extract`
@@ -254,6 +254,9 @@ unsupported, equal or in conflict, and what is still open; a thorough run then d
 Decided in code:
 
 - A quotation must occur in the text that was fetched, apart from spacing, quotation marks and dashes.
+- Cells of a table and items of a list stay apart when a page is read, so that two values never become one.
+- An answer in the wrong form goes back to the model with what was wrong, at most twice. Incident Response does the
+  same.
   Otherwise the claim is `unverified` and never reaches the report's text.
 - `corroborated` needs two different sites with different words, so a copied article counts once.
 - `limits` say why to be careful with a page: no date, only its beginning read, contradicted, confirmed by no other

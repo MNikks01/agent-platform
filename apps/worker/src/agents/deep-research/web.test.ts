@@ -151,6 +151,18 @@ describe('reading a page', () => {
     expect(await read('/odd')).toMatchObject({ published: [] });
   });
 
+  it('keeps apart what a browser shows apart, so that two values never become a third', async () => {
+    routes['/facts'] = html(
+      `<dl><dt>Latest release</dt><dd>18.7</dd><dd>9 November 2026</dd></dl>
+       <table><tr><td>17</td><td>5</td></tr><tr><td>16</td><td>8</td></tr></table>
+       <div>Port<br>5432</div><p>One <b>wo</b>rd stays whole.</p>`,
+    );
+    const { text } = await read('/facts');
+    expect(text.split(/\s+/).join(' ')).toBe(
+      'Latest release 18.7 9 November 2026 17 5 16 8 Port 5432 One word stays whole.',
+    );
+  });
+
   it('reads short pages, plain text and old encodings', async () => {
     routes['/short'] = html('<p>Only this line.</p>');
     routes['/plain'] = (_, response) =>

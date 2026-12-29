@@ -82,7 +82,7 @@ const inspectTool = (cluster: Cluster) =>
   defineTool({
     name: 'cluster.inspect',
     description: 'Reads the state of a Kubernetes cluster and finds what is wrong in it.',
-    version: '1',
+    version: '2',
     permission: 'execution:run',
     risk: 'low',
     effect: 'reads',
@@ -125,6 +125,10 @@ const inspectTool = (cluster: Cluster) =>
       const all = diagnose(snapshot, now);
       if (all.length > MAX_PROBLEMS) {
         unknowns.push(`${all.length - MAX_PROBLEMS} less urgent problems are not listed.`);
+      }
+      const wanted = all.slice(0, MAX_PROBLEMS).filter(({ logOf }) => logOf).length;
+      if (wanted > MAX_LOGS) {
+        unknowns.push(`The logs of ${wanted - MAX_LOGS} more failing containers were not read.`);
       }
       let logs = 0;
       const withLog = async ({ logOf, ...rest }: Problem, index: number) => {
@@ -302,7 +306,7 @@ export function createDevopsAgent(adapters: Partial<DevopsAdapters> = {}) {
 
   return defineAgent({
     id: 'devops',
-    version: '3',
+    version: '4',
     name: 'DevOps',
     description:
       'Finds out why workloads in your Kubernetes cluster fail, and points out what is dangerous in a Terraform plan. It only reads.',

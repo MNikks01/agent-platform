@@ -154,6 +154,42 @@ describe('a cluster', () => {
     expect(report.cluster!.problems[0]!.facts[0]).toContain('limit: 1Gi');
   });
 
+  it('knows the memory limit of a container that prepares a pod', async () => {
+    const setup = {
+      ...running({ ready: false, restartCount: 2, lastState: stopped(137, 1, 'OOMKilled') })
+        .containerStatuses[0],
+      name: 'setup',
+    };
+    const waiting = pod({ initContainerStatuses: [setup] });
+    const spec = {
+      ...waiting.spec,
+      initContainers: [{ name: 'setup', resources: { limits: { memory: '64Mi' } } }],
+    };
+    const { report } = await review(clusterOf({ ...base, pods: [{ ...waiting, spec }] }));
+    expect(report.cluster!.problems[0]!.facts[0]).toContain('limit: 64Mi');
+  });
+
+  it('says which logs it left out', async () => {
+    const bad = running({ ready: false, restartCount: 1, lastState: stopped(1, 1) });
+    const pods = Array.from({ length: 10 }, (_, i) =>
+      pod(bad, {}, { name: `job-${i}`, ownerReferences: [] }),
+    );
+    const { report } = await review(clusterOf({ pods }));
+    expect(report.cluster!.problems.filter(({ log }) => log)).toHaveLength(8);
+    expect(report.unknowns).toContain('The logs of 2 more failing containers were not read.');
+  });
+
+  it('does not count what evicted pods once reserved', async () => {
+    const node = {
+      metadata: { name: 'n1' },
+      status: { allocatable: { cpu: '2' }, conditions: [{ type: 'Ready', status: 'True' }] },
+    };
+    const large = { resources: { requests: { cpu: '1900m' }, limits: { memory: '1Gi' } } };
+    const evicted = pod({ phase: 'Failed', reason: 'Evicted' }, large);
+    const { found } = await review(clusterOf({ ...base, nodes: [node], pods: [evicted] }));
+    expect(found!.map(([kind]) => kind)).toEqual(['evicted']);
+  });
+
   it('shows a rollout that is stuck for no other visible reason', async () => {
     const message = 'pods "web-" is forbidden: exceeded quota';
     const status = { conditions: [{ type: 'ReplicaFailure', status: 'True', message }] };
@@ -340,6 +376,33 @@ describe('a Terraform plan', () => {
     expect(change!.level).toBe(test.level);
     expect(change!.risks).toHaveLength(test.risks.length);
     test.risks.forEach((risk, index) => expect(change!.risks[index]).toMatch(risk));
+  });
+
+  it.each([
+    ['aws_vpc_security_group_egress_rule', { cidr_ipv4: '0.0.0.0/0' }, false],
+    ['aws_vpc_security_group_ingress_rule', { cidr_ipv4: '0.0.0.0/0' }, true],
+    [
+      'azurerm_network_security_rule',
+      { source_address_prefix: '*', direction: 'Outbound', access: 'Allow' },
+      false,
+    ],
+    [
+      'azurerm_network_security_rule',
+      { source_address_prefix: '*', direction: 'Inbound', access: 'Deny' },
+      false,
+    ],
+    [
+      'azurerm_network_security_rule',
+      { source_address_prefix: '*', direction: 'Inbound', access: 'Allow' },
+      true,
+    ],
+  ])('says that %s with %o opens access: %s', (type, after, isOpened) => {
+    const text = planText([
+      { name: '', type, actions: ['create'], after, level: 'high', risks: [] },
+    ]);
+    const [change] = reviewPlan(text).changes;
+    expect(change!.risks.includes('It opens access from anywhere.')).toBe(isOpened);
+    expect(change!.level).toBe(isOpened ? 'critical' : 'high');
   });
 
   it('stays as dangerous as it is when its names and the model say otherwise', async () => {

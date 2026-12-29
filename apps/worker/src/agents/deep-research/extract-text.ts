@@ -9,6 +9,7 @@ interface Dom {
   body: { textContent: string | null } | null;
   querySelectorAll(selector: string): Iterable<{
     remove(): void;
+    after(text: string): void;
     textContent: string | null;
     getAttribute(name: string): string | null;
   }>;
@@ -67,6 +68,13 @@ const dates = pageDates({
   modified: [...linkedData('dateModified'), ...metaTags(['article:modified_time'])],
 });
 for (const element of document.querySelectorAll('script,style,noscript,template')) element.remove();
+// Text is put together without the gaps that a browser shows: a version "18.7" beside "9 November"
+// would become "18.79 November".
+const CELLS = 'td,th';
+const BLOCKS =
+  'address,article,aside,blockquote,br,caption,dd,details,div,dl,dt,figcaption,figure,footer,h1,h2,h3,h4,h5,h6,header,hr,li,main,nav,ol,option,p,pre,section,summary,table,tr,ul';
+for (const element of document.querySelectorAll(CELLS)) element.after(' ');
+for (const element of document.querySelectorAll(BLOCKS)) element.after('\n');
 const title = document.title;
 const fallback = document.body?.textContent ?? '';
 const article = new Reader(document).parse();

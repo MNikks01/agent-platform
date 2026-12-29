@@ -53,6 +53,11 @@ const NETWORKS = [
   'source_address_prefix',
   'source_address_prefixes',
 ];
+/** Of an Azure rule: which way it works, and whether it lets through or stops. */
+const RULES: Record<string, string[]> = {
+  direction: ['Inbound', 'Outbound'],
+  access: ['Allow', 'Deny'],
+};
 const NETWORK = /^(?:[\da-fA-F.:]+(?:\/\d+)?|\*|Internet)$/;
 const MAX_CHANGES = 100;
 
@@ -60,7 +65,7 @@ const listOf = (value: unknown): unknown[] => (Array.isArray(value) ? value : [v
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-/** Only switches and network ranges, and only if they look like that. */
+/** Only switches, network ranges and what a rule does with them, and only if they look like that. */
 function safeValues(all: z.output<typeof values>, sensitive: unknown): Record<string, unknown> {
   const isSecret = (key: string) =>
     sensitive === true || (isObject(sensitive) && !isEmpty(sensitive[key]));
@@ -71,6 +76,7 @@ function safeValues(all: z.output<typeof values>, sensitive: unknown): Record<st
     if (NETWORKS.includes(key)) {
       kept[key] = listOf(value).filter((item) => typeof item === 'string' && NETWORK.test(item));
     }
+    if (Object.hasOwn(RULES, key) && RULES[key]!.includes(value as string)) kept[key] = value;
     if ((key === 'ingress' || key === 'type') && value) {
       if (key === 'type') {
         if (value === 'ingress' || value === 'egress') kept.type = value;
@@ -139,6 +145,7 @@ const EVERYWHERE = ['0.0.0.0/0', '::/0', '*', 'Internet'];
 
 function isOpen(all: z.output<typeof values> | null | undefined): boolean {
   if (!all || all.type === 'egress') return false;
+  if (all.direction === 'Outbound' || all.access === 'Deny') return false;
   const own = NETWORKS.some((key) =>
     listOf(all[key]).some((item) => EVERYWHERE.includes(item as string)),
   );
@@ -177,7 +184,10 @@ function rate({
   const touches = action === 'create' ? 'high' : 'critical';
   if (PERMISSIONS.test(type)) raise(touches, 'It changes who may do what.');
   if (NETWORK_RULES.test(type)) raise(touches, 'It changes what can be reached over the network.');
-  if (isOpen(after) && !isOpen(before)) raise('critical', 'It opens access from anywhere.');
+  const isOutgoing = /_egress_rule$/.test(type);
+  if (!isOutgoing && isOpen(after) && !isOpen(before)) {
+    raise('critical', 'It opens access from anywhere.');
+  }
 
   const turned = (key: string, to: boolean) => after?.[key] === to && before?.[key] !== to;
   if (turned('publicly_accessible', true)) raise('high', 'It becomes reachable from the internet.');

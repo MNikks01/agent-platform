@@ -72,7 +72,11 @@ const workload = z.object({
 export const clusterObjects = {
   pods: z.object({
     metadata: meta,
-    spec: z.object({ nodeName: text.nullish(), containers: z.array(container) }),
+    spec: z.object({
+      nodeName: text.nullish(),
+      containers: z.array(container),
+      initContainers: z.array(container).nullish(),
+    }),
     status: z.object({
       phase: text.nullish(),
       reason: text.nullish(),
@@ -422,7 +426,10 @@ export function diagnose(cluster: Snapshot, now: number): Problem[] {
     for (const measure of ['cpu', 'memory']) {
       const total = quantity(status.allocatable?.[measure]);
       const reserved = pods
-        .filter(({ spec }) => spec.nodeName === metadata.name)
+        // One that failed or was evicted keeps its node's name, but reserves nothing any more.
+        .filter(
+          ({ spec, status: { phase } }) => spec.nodeName === metadata.name && phase !== 'Failed',
+        )
         .flatMap(({ spec }) => spec.containers)
         .reduce((sum, { resources }) => sum + quantity(resources?.requests?.[measure]), 0);
       if (total > 0 && reserved / total > FULL) {
@@ -471,6 +478,8 @@ function judge(
   if (START_REASONS.includes(reason)) {
     return { kind: 'cannot_start', fact: waiting?.message ?? reason, previous: false };
   }
+  const { containers, initContainers } = pod.spec;
+  const spec = [...containers, ...(initContainers ?? [])].find(({ name }) => name === status.name);
   const current = status.state?.terminated;
   const last = current ?? status.lastState?.terminated;
   const isRecent = now - (Date.parse(last?.finishedAt ?? '') || 0) < HOUR_MS;
@@ -480,13 +489,12 @@ function judge(
     // While it waits or runs again, the interesting log is that of the run before.
     const previous = !current && status.restartCount > 0;
     if (last.reason === 'OOMKilled') {
-      const limit = pod.spec.containers.find(({ name }) => name === status.name)?.resources?.limits;
-      const fact = `was killed for using more memory than allowed (limit: ${limit?.memory ?? 'none, so the node ran out'}), started again ${status.restartCount} times`;
+      const limit = spec?.resources?.limits?.memory ?? 'none, so the node ran out';
+      const fact = `was killed for using more memory than allowed (limit: ${limit}), started again ${status.restartCount} times`;
       return { kind: 'out_of_memory', fact, previous };
     }
     if (last.exitCode !== 0 || !status.ready) return { kind: 'crashing', fact: often, previous };
   }
-  const spec = pod.spec.containers.find(({ name }) => name === status.name);
   const age = now - (Date.parse(running?.startedAt ?? '') || now);
   if (running && !status.ready && spec?.readinessProbe && age > WARM_UP_MS) {
     const fact = `runs for ${Math.round(age / 1000)} seconds, and its readiness probe fails`;

@@ -25,6 +25,7 @@ import {
   summarise,
   type Reports,
 } from './recheck.ts';
+import { ask } from '../shared/ask.ts';
 import { notConfigured } from '../shared/not-configured.ts';
 import { answerOf, askDevops, clusterQuestion } from './consult.ts';
 import {
@@ -402,7 +403,7 @@ function fromMetric(
       points: Point[];
     }[];
   },
-): Found[] {
+): { found: Found[]; left: number } {
   const found = result.series.flatMap(({ labels, change, restarts, points }): Found[] => {
     const where = labelText(labels);
     const base = {
@@ -442,9 +443,10 @@ function fromMetric(
     const title = `${query.metric}${where && ` (${where})`}${MEASURE[query.measure]}`;
     return [{ ...base, kind: 'metric' as const, title }];
   });
-  const changed = found.filter(({ state }) => state !== 'normal').slice(0, MAX_CHANGED);
+  const changed = found.filter(({ state }) => state !== 'normal');
   // One quiet series is worth keeping: it can rule a suspicion out.
-  return changed.length ? changed : found.filter(({ kind }) => kind === 'metric').slice(0, 1);
+  const kept = changed.length ? changed : found.filter(({ kind }) => kind === 'metric').slice(0, 1);
+  return { found: kept.slice(0, MAX_CHANGED), left: Math.max(0, changed.length - MAX_CHANGED) };
 }
 
 const TROUBLE =
@@ -609,22 +611,19 @@ function admit(state: State, wanted: z.output<typeof request>): State {
   return { ...state, metricQueries, logQueries, asked: [...asked] };
 }
 
-async function ask<T extends z.ZodType>(
+async function askFor<T extends z.ZodType>(
   { state, generate }: StepContext<State>,
   task: string,
   schema: T,
   material: object,
 ): Promise<z.output<T>> {
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const answer = await generate({
-      model: state.input.model,
-      system: system(task),
-      messages: [{ role: 'user', content: JSON.stringify(material) }],
-      schema,
-    });
-    const parsed = schema.safeParse(answer.object);
-    if (parsed.success) return parsed.data;
-  }
+  const answer = await ask(generate, {
+    model: state.input.model,
+    system: system(task),
+    messages: [{ role: 'user', content: JSON.stringify(material) }],
+    schema,
+  });
+  if (answer !== undefined) return answer;
   throw new RunError('MODEL_OUTPUT_INVALID', 'The model did not answer in the form asked for');
 }
 
@@ -666,7 +665,7 @@ export function createIncidentAgent(adapters: Partial<IncidentAdapters> = {}) {
 
   return defineAgent({
     id: 'incident-response',
-    version: '7',
+    version: '9',
     name: 'Incident Response',
     description:
       'Investigates an incident from your metrics and logs: what changed, when, and the likely cause. It only reads, and recommends what to do.',
@@ -804,7 +803,7 @@ export function createIncidentAgent(adapters: Partial<IncidentAdapters> = {}) {
 
       async plan(context) {
         const { state } = context;
-        const wanted = await ask(
+        const wanted = await askFor(
           context,
           `Choose what to look at first: up to ${MAX_METRICS} metrics and ${MAX_LOGS} log queries. \
 Cover the symptom itself (errors, latency, traffic) and the usual causes (load, saturation of CPU, \
@@ -843,7 +842,10 @@ memory, connections and queues, failing dependencies). ${QUERY_HELP}`,
               if (result.total === 0 && query.metric !== 'ALERTS') {
                 gaps.push(`${result.query} returned no data.`);
               }
-              return fromMetric(query, result);
+              const { found, left } = fromMetric(query, result);
+              if (left)
+                gaps.push(`${result.query} changed in ${left} more places than are listed.`);
+              return found;
             }, failed(query.metric)),
           ),
           ...state.logQueries.map((query) =>
@@ -890,7 +892,7 @@ memory, connections and queues, failing dependencies). ${QUERY_HELP}`,
 
       async dig(context) {
         const { state } = context;
-        const wanted = await ask(
+        const wanted = await askFor(
           context,
           `Decide what else to look at, given the evidence so far: up to ${MAX_METRICS} metrics and \
 ${MAX_LOGS} log queries that would tell possible causes apart, or that split a change by label to \
@@ -971,7 +973,7 @@ ${QUERY_HELP}`,
             return [];
           },
         );
-        const answer = await ask(
+        const answer = await askFor(
           context,
           `Explain the incident from the evidence, and refer to evidence by id.
 - "summary": two to four sentences: what happened, and the likely cause if there is one.
@@ -999,7 +1001,9 @@ Do not put ids in the text, and do not state numbers that are not in the evidenc
         );
         const ids = new Set(evidence.map((item) => item.id));
         const existing = (list: string[]) => [...new Set(list)].filter((id) => ids.has(id));
-        const causes = answer.causes.slice(0, 3).map((cause) => {
+        // A model now and then fills the form with dots or nothing.
+        const stated = answer.causes.filter(({ statement }) => /\p{L}{3}/u.test(statement));
+        const causes = stated.slice(0, 3).map((cause) => {
           const checked = {
             ...cause,
             supports: existing(cause.supports),

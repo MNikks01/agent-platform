@@ -136,6 +136,43 @@ describe('an investigation', () => {
     expect(report.timeline[0]!.text).toBe('queue rose from 1 to 9');
   });
 
+  it('says how many changed series it left out', async () => {
+    const { monitoring } = fake(
+      { errors: jumpAt(0.75) },
+      {
+        series: (_, span) =>
+          Promise.resolve({
+            query: 'errors by route',
+            series: Array.from({ length: 9 }, (_, route) => ({
+              labels: { route: `/${route}` },
+              points: jumpAt(0.75)(span),
+            })),
+          }),
+      },
+    );
+    const { report } = await investigate(monitoring, {
+      queries: [() => ({ metrics: [metric('errors', { by: ['route'] })], logs: [] })],
+      conclusion: conclusion({}),
+    });
+    expect(report.evidence).toHaveLength(5);
+    expect(report.unknowns).toContain('errors by route changed in 4 more places than are listed.');
+  });
+
+  it('leaves out a cause without words', async () => {
+    const { monitoring } = fake({ errors: jumpAt(0.75), queue: jumpAt(0.7) });
+    const { report } = await investigate(monitoring, {
+      queries: [() => ({ metrics: [metric('errors'), metric('queue')], logs: [] })],
+      conclusion: conclusion({
+        causes: [
+          { ...cause(['e2']), statement: '...' },
+          { ...cause(['e2']), statement: '' },
+          cause(['e2']),
+        ],
+      }),
+    });
+    expect(report.causes.map(({ statement }) => statement)).toEqual(['The queue filled up']);
+  });
+
   it('asks the model for no explanation when nothing changed', async () => {
     const { monitoring } = fake({ steady: jumpAt(0.7, 3, 3) });
     const { report, requests } = await investigate(monitoring, {

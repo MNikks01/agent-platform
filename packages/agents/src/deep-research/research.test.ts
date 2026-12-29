@@ -62,6 +62,14 @@ describe('quotations', () => {
     expect(occursIn('"The bridge - all of it - opened in 1988."', text)).toBe(false);
     expect(occursIn('The bridge ... opened in 1987.', text)).toBe(false);
   });
+  it('accepts a line break that a model wrote as two characters', () => {
+    expect(occursIn(String.raw`He said:\n"The bridge - all of it - opened in 1987."`, text)).toBe(
+      true,
+    );
+    expect(occursIn(String.raw`He said:\n"The bridge - all of it - opened in 1988."`, text)).toBe(
+      false,
+    );
+  });
   it('rejects passages too short to prove anything', () => {
     expect(occursIn('1987', text)).toBe(false);
     expect(occursIn('', text)).toBe(false);
@@ -115,6 +123,18 @@ describe('judging claims', () => {
     expect(two(claim('c2', 's2', 'one'))).toEqual(['single_source', 'single_source']);
     expect(two(claim('c2', 's3', 'two'))).toEqual(['single_source', 'single_source']);
     expect(two(claim('c2', 's2', 'two', false))).toEqual(['single_source', 'unverified']);
+  });
+  it('takes a passage that repeats another one, only shorter, for the same text', () => {
+    const claims = [
+      claim('c1', 's1', 'The bridge opened in 1932, after nine years of work.'),
+      claim('c2', 's2', 'The bridge opened in 1932'),
+    ];
+    const same = [['c1', 'c2']] as never;
+    expect(statuses(claims, { same })).toEqual(['single_source', 'single_source']);
+    const own = claim('c3', 's2', 'Since 1932 people have crossed the bridge');
+    expect(statuses([...claims, own], { same: [['c1', 'c2', 'c3']] as never })).toContain(
+      'corroborated',
+    );
   });
   it('lets a dispute win over agreement and ignores unknown ids', () => {
     const claims = [claim('c1', 's1', 'one'), claim('c2', 's2', 'two'), claim('c3', 's3', 'three')];
@@ -227,6 +247,20 @@ describe('the agent', () => {
     await expect(run('known answer', { queries: () => undefined })).rejects.toMatchObject({
       code: 'MODEL_OUTPUT_INVALID',
     });
+  });
+
+  it('does not hand over a report without an answer when there is evidence for one', async () => {
+    let asked = 0;
+    const replies = { claims: quoteFirst, same: () => noReview };
+    const { report } = await run('known answer', {
+      ...replies,
+      answer: (material, call) =>
+        asked++ ? writeAll(material, call) : { answer: [{ text: ' ', claims: [] }], sections: [] },
+    });
+    expect(report.answer[0]!.claims).not.toEqual([]);
+    await expect(
+      run('known answer', { ...replies, answer: () => ({ answer: [], sections: [] }) }),
+    ).rejects.toMatchObject({ code: 'MODEL_OUTPUT_INVALID' });
   });
 
   it('says which parts of the question stay open', async () => {

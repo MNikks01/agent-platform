@@ -220,6 +220,11 @@ export function createEngineeringAgent(adapters: Partial<EngineeringAdapters> = 
     const left = packages.length - most;
     return left > 0 ? [...looked, `${left} more packages were not looked up.`] : looked;
   };
+  /** The sandbox ends by itself anyway, so a failure here must not hide the result or the reason. */
+  const closeQuietly = (call: StepContext<State>['call'], sandboxId: string) =>
+    call(tools.close, { sandboxId }).catch((error: unknown) => {
+      if (!(error instanceof ToolError)) throw error;
+    });
   /** What the model sees. The sandbox and the test command are filled in by code. */
   const offered: Record<string, { tool: ToolDefinition; input: z.ZodType }> = {
     search: { tool: tools.search, input: tools.search.input.omit({ sandboxId: true }) },
@@ -243,7 +248,7 @@ export function createEngineeringAgent(adapters: Partial<EngineeringAdapters> = 
 
   return defineAgent({
     id: 'software-engineering',
-    version: '6',
+    version: '7',
     name: 'Software Engineering',
     description:
       'Fixes a bug or makes another small change in a public repository, and returns a patch that was tested in a fresh copy. It also reviews a repository or a change. It does not push anything.',
@@ -309,6 +314,7 @@ export function createEngineeringAgent(adapters: Partial<EngineeringAdapters> = 
         const found = detectCommands(opened.files, opened.packageJson);
         const test = testCommand || found.test;
         if (!test) {
+          await closeQuietly(call, opened.sandboxId);
           throw new RunError(
             'NO_TEST_COMMAND',
             'No tests were recognised in this repository. Start again and give the test command',
@@ -377,6 +383,7 @@ export function createEngineeringAgent(adapters: Partial<EngineeringAdapters> = 
         const { sandboxId, commands } = state;
         const installed = await call(tools.install, { sandboxId, command: commands.install });
         if (installed.exitCode !== 0) {
+          await closeQuietly(call, sandboxId);
           throw new RunError(
             'INSTALL_FAILED',
             `"${commands.install}" failed: ${installed.output.slice(-300).trim()}`,
@@ -498,9 +505,7 @@ export function createEngineeringAgent(adapters: Partial<EngineeringAdapters> = 
           quotes: known.map(({ file, quote }) => ({ path: file, quote })),
         });
         const places = proposed.map((item) => lines[known.indexOf(item)] ?? null);
-        await call(tools.close, { sandboxId }).catch((error: unknown) => {
-          if (!(error instanceof ToolError)) throw error;
-        });
+        await closeQuietly(call, sandboxId);
         const { findings, gaps } = settle(proposed, places, state.added);
         return {
           done: {
@@ -597,10 +602,7 @@ export function createEngineeringAgent(adapters: Partial<EngineeringAdapters> = 
       },
 
       async close({ state, call }) {
-        // The sandbox ends by itself anyway, so a failure here must not lose the work.
-        await call(tools.close, { sandboxId: state.sandboxId }).catch((error: unknown) => {
-          if (!(error instanceof ToolError)) throw error;
-        });
+        await closeQuietly(call, state.sandboxId);
         const { after, patch } = state;
         const looked = await lookUp(call, newPackages(patch), MAX_LOOKUPS);
         return {
