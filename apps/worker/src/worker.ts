@@ -3,6 +3,7 @@ import {
   recoverExecutions,
   runExecution,
   type AgentRegistry,
+  type FailedRecoveries,
   type LanguageModel,
 } from '@platform/agent-runtime';
 import type { Database } from '@platform/database';
@@ -17,6 +18,7 @@ import {
 import type { CheckOptions } from '@platform/integrations';
 import type { Logger } from '@platform/observability';
 import { Worker } from 'bullmq';
+import { sql } from 'drizzle-orm';
 import { Redis } from 'ioredis';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Mailer } from './mailer.ts';
@@ -99,12 +101,31 @@ export function startWorker(options: WorkerOptions) {
     }
   });
 
+  // Every worker counts all of them, so take the highest value over the workers, not the sum.
+  const open = metrics.getMeter('worker').createObservableGauge('agent.executions.open');
+  const oldest = metrics
+    .getMeter('worker')
+    .createObservableGauge('agent.executions.oldest', { unit: 's' });
+  metrics.getMeter('worker').addBatchObservableCallback(
+    async (result) => {
+      const { rows } = await db.execute<{ status: string; total: string; oldest_seconds: number }>(
+        sql`select * from count_open_executions()`,
+      );
+      for (const { status, total, oldest_seconds } of rows) {
+        result.observe(open, Number(total), { status });
+        result.observe(oldest, oldest_seconds, { status });
+      }
+    },
+    [open, oldest],
+  );
+
+  const failing: FailedRecoveries = new Map();
   const repeat = (name: string, ms: number, task: () => Promise<unknown>) =>
     every({ name, ms, log, stop: shutdown.signal }, task);
   const roster = createRoster(redis, guard).join(runs, options.concurrency);
   const loops = [
     repeat('roster', 10_000, () => roster.here()),
-    repeat('recover', heartbeatMs * 2.5, () => recoverExecutions(runtime, leaseMs)),
+    repeat('recover', heartbeatMs * 2.5, () => recoverExecutions(runtime, leaseMs, failing)),
     repeat('mail', 2_000, () => sendDueEmails(db, mailer, log, shutdown.signal)),
     repeat('seal', 10_000, () => sealAuditLogs(db, log)),
     repeat('connections', 30_000, async () => {
