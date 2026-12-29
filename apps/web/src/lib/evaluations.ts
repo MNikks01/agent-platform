@@ -3,12 +3,20 @@ import type { EvaluationRun } from '@platform/contracts';
 export const passed = (run: EvaluationRun) =>
   run.cases.filter(({ problems }) => !problems.length).length;
 
+export type Result = Pick<EvaluationRun['cases'][number], 'tries' | 'passed'> & { ok: boolean };
+
 /** Each case with its result in every run, or undefined where a run did not have it. */
 export function caseRows(
   runs: EvaluationRun[],
-): { name: string; results: (boolean | undefined)[] }[] {
+): { name: string; results: (Result | undefined)[] }[] {
   const byName = runs.map(
-    ({ cases }) => new Map(cases.map(({ name, problems }) => [name, !problems.length])),
+    ({ cases }) =>
+      new Map(
+        cases.map(({ name, problems, tries, passed }) => [
+          name,
+          { ok: !problems.length, tries, passed },
+        ]),
+      ),
   );
   const names = new Set(byName.flatMap((cases) => [...cases.keys()]));
   return [...names].map((name) => ({ name, results: byName.map((cases) => cases.get(name)) }));
@@ -20,7 +28,9 @@ export function changes([newest, ...older]: EvaluationRun[]) {
   if (!newest || !before) return null;
   const rows = caseRows([newest, before]);
   const having = (now: boolean, then: boolean) =>
-    rows.filter(({ results }) => results[0] === now && results[1] === then).map(({ name }) => name);
+    rows
+      .filter(({ results }) => results[0]?.ok === now && results[1]?.ok === then)
+      .map(({ name }) => name);
   const known = before.prompts;
   return {
     broken: having(false, true),
