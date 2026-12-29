@@ -139,6 +139,13 @@ The owner's third document, of 28 December 2026: [next evolution](next-evolution
 - [ ] 8h3 Costs in DevOps. Waits for an AWS account.
 - [x] 8i A supervisor on top of handoffs ([ADR 15](adr/0015-supervisor-on-handoffs.md)): up to three agents, one after the other, then one report that quotes theirs and shows where they disagree. _Tested on the real runtime and in the browser. 5 of 5 cases with a free real model, which had written reports in place of the other agents._
 
+## Phase 9: Closing gaps
+
+From a review of the architecture on 29 December 2026.
+
+- [x] 9a `main` and `development` are protected on GitHub. The supervisor never hands a report to an agent that asks a service outside. Models without a known price are refused. CI refuses an agent that was not evaluated in its current version.
+- [x] 9b The platform keeps working while Redis is away: starting, claiming, recovering and stopping never wait for it, and limits are counted in each process. _Tested against a Redis that is cut off, and in CI with a restarted API._
+
 ## Risks
 
 | Risk                                                       | Response                                                                    |

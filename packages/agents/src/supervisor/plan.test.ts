@@ -79,7 +79,7 @@ describe('a plan', () => {
   it.each([
     ['an unknown agent', [item('x', 'root', {})], 'no agent "root"'],
     ['input that does not fit', [item('x', 'code', { repository, task: 'a' })], 'does not accept'],
-    ['input that is no JSON', [{ ...look, input: '{' }], 'look:'],
+    ['input that is no JSON', [{ ...look, input: '{' }], 'look: "input" must be the text'],
     ['a need that is not there', [{ ...look, needs: ['gone'] }], 'unknown subtasks gone'],
     [
       'a web search that would get a private report',

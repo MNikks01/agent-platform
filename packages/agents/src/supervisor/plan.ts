@@ -103,7 +103,10 @@ export function checkPlan(
     try {
       input = JSON.parse(item.input);
     } catch {
-      // Told below, like any other input that does not fit.
+      problems.push(
+        `${item.id}: "input" must be the text of one JSON object, and this is not JSON.`,
+      );
+      continue;
     }
     const parsed = planned.safeParse({ ...item, input });
     if (!parsed.success) {
