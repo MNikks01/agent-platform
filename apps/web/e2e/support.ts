@@ -19,6 +19,8 @@ export const test = base.extend<{ quiet: undefined }>({
       });
       await use(undefined);
       expect(problems).toEqual([]);
+      // A page that still asks for something when its test ends must not fail it.
+      await page.unrouteAll({ behavior: 'ignoreErrors' });
     },
     { auto: true },
   ],
