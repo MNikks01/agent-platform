@@ -1,6 +1,6 @@
 'use client';
 
-import type { SupervisorReport as Report } from '@platform/contracts';
+import type { Grade, SupervisorReport as Report } from '@platform/contracts';
 import Link from 'next/link';
 import { Bullets } from '../../components/ui.tsx';
 import { useWorkspaceId } from '../../lib/queries.ts';
@@ -19,6 +19,13 @@ const STATUS: Record<Subtask['status'], [label: string, className: string]> = {
   cancelled: ['Cancelled', 'text-wait'],
   timed_out: ['Out of time', 'text-bad'],
   skipped: ['Left out', 'text-wait'],
+};
+
+const GRADE: Record<Grade, [label: string, className: string]> = {
+  verified: ['Verified', 'text-good'],
+  probable: ['Probable', 'text-soft'],
+  unverified: ['Not verified', 'text-wait'],
+  conflicting: ['Conflicting', 'text-bad'],
 };
 
 export function Result({ value }: { value: unknown }) {
@@ -40,18 +47,27 @@ export function Result({ value }: { value: unknown }) {
       <div className="max-w-prose space-y-3">
         <p className="text-lg font-semibold">{HEADLINE[report.outcome]}</p>
         <p className="whitespace-pre-line">{report.summary}</p>
+        {report.findings.length > 0 && (
+          <p className="text-sm text-soft">A model wrote this summary from the reports below.</p>
+        )}
       </div>
+      <Bullets title="Not certain" items={report.cautions ?? []} />
       <Bullets title="Please answer" items={report.questions} />
       {report.findings.length > 0 && (
         <section>
           <h3 className="mb-1">Findings</h3>
           <p className="mb-4 max-w-prose text-sm text-soft">
-            Every quotation was found in the report it names. The wording is a model&rsquo;s.
+            Every quotation was found in the report it names. The grade says how certain that report
+            is of the weakest passage quoted, and not whether the sentence of the model follows from
+            it.
           </p>
           <ol className="space-y-6">
-            {report.findings.map(({ text, evidence }, index) => (
+            {report.findings.map(({ text, evidence, grade }, index) => (
               <li key={index} className="max-w-prose space-y-2">
                 <p className="font-semibold">{text}</p>
+                {grade && (
+                  <p className={`text-sm font-semibold ${GRADE[grade][1]}`}>{GRADE[grade][0]}</p>
+                )}
                 {evidence.map(({ subtask, quote }, at) => {
                   const item = byId.get(subtask);
                   return (
