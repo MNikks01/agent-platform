@@ -175,7 +175,9 @@ at least once, with a stable idempotency key, for the rest.
 recomputes the hash, re-checks that requester and approver still have their permissions, and consumes
 the approval in the transaction that starts the call. One approval therefore permits one call. It
 expires after 24 hours. Whether people may approve their own runs' requests is a workspace setting,
-on by default because a workspace often has one member; each approval is audited either way.
+on by default because a workspace often has one member. Another setting, off by default, lets only people
+whose account has a second factor approve. Both are checked when a person answers and again at execution,
+and each approval is audited.
 
 **Asking another agent** is a tool call, defined with `defineHandoff` and carried out by the runtime
 (`packages/agent-runtime/src/handoff.ts`), so the tool list, the role, the mode, the budget and the record

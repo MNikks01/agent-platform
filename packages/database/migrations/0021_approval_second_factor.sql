@@ -1,0 +1,1 @@
+ALTER TABLE "workspace" ADD COLUMN "approval_needs_second_factor" boolean DEFAULT false NOT NULL;

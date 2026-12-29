@@ -10,6 +10,7 @@ import { operationHash, storable } from './json.ts';
 import { isFinished } from './lifecycle.ts';
 import { currentMode } from './settings.ts';
 import {
+  approvalProblem,
   currentRole,
   familyUsage,
   lockExecution,
@@ -20,7 +21,7 @@ import {
 } from './store.ts';
 import type { ToolDefinition } from './tool.ts';
 
-const { agentExecution, approval, toolExecution, workspace } = schema;
+const { agentExecution, approval, toolExecution } = schema;
 type ToolRow = typeof toolExecution.$inferSelect;
 
 const APPROVAL_LIFETIME_MS = 24 * 60 * 60 * 1000;
@@ -361,10 +362,15 @@ export function createToolCaller(options: ToolCallerOptions) {
       const approver = await currentRole(tx, ref.workspaceId, request.decidedBy!);
       const stillValid =
         request.operationHash === hash &&
-        (request.decidedBy !== request.requestedBy || (await mayApproveOwn(tx))) &&
         approver &&
         roleHasPermission(approver, 'approval:decide') &&
-        roleHasPermission(approver, tool.permission);
+        roleHasPermission(approver, tool.permission) &&
+        // Asked again here: the workspace may have become stricter since.
+        !(await approvalProblem(tx, {
+          workspaceId: ref.workspaceId,
+          approver: request.decidedBy!,
+          requestedBy: request.requestedBy,
+        }));
       if (!stillValid) return deny('APPROVAL_INVALID', 'The approval no longer covers this');
       await tx.update(approval).set({ consumedAt: new Date() }).where(eq(approval.id, request.id));
       await writeAudit(tx, {
@@ -377,15 +383,6 @@ export function createToolCaller(options: ToolCallerOptions) {
       });
     }
     return start(tx, id, tool, input);
-  }
-
-  /** Asked again here: the workspace may have begun to require a second person since. */
-  async function mayApproveOwn(tx: Transaction): Promise<boolean> {
-    const [settings] = await tx
-      .select({ allowed: workspace.allowSelfApproval })
-      .from(workspace)
-      .where(eq(workspace.id, ref.workspaceId));
-    return settings?.allowed === true;
   }
 
   async function insert(

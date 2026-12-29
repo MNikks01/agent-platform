@@ -5,7 +5,7 @@ import { isFinished } from './lifecycle.ts';
 
 export type Failure = schema.Failure;
 
-const { agentExecution, approval, executionEvent, workspaceMember } = schema;
+const { agentExecution, approval, executionEvent, user, workspace, workspaceMember } = schema;
 export type Execution = typeof agentExecution.$inferSelect;
 
 /** Enough to find a run and open its workspace context. This is all that travels through Redis. */
@@ -131,4 +131,30 @@ export async function currentRole(
     .from(workspaceMember)
     .where(and(eq(workspaceMember.workspaceId, workspaceId), eq(workspaceMember.userId, userId)));
   return rows[0]?.role;
+}
+
+/** Why the workspace's own rules forbid this person to approve, if they do. Its role is checked apart. */
+export async function approvalProblem(
+  tx: Transaction,
+  {
+    workspaceId,
+    approver,
+    requestedBy,
+  }: Record<'workspaceId' | 'approver' | 'requestedBy', string>,
+): Promise<string | undefined> {
+  const [rules] = await tx
+    .select({
+      own: workspace.allowSelfApproval,
+      needsFactor: workspace.approvalNeedsSecondFactor,
+      hasFactor: user.twoFactorEnabled,
+    })
+    .from(workspace)
+    .innerJoin(user, eq(user.id, approver))
+    .where(eq(workspace.id, workspaceId));
+  if (!rules) return 'The approver is not known';
+  if (approver === requestedBy && !rules.own) return 'Someone else must approve this request';
+  if (rules.needsFactor && !rules.hasFactor) {
+    return 'This workspace needs a second factor for approvals. Turn it on in your account first';
+  }
+  return undefined;
 }
