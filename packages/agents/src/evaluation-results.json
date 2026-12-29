@@ -1543,5 +1543,54 @@
         "problems": []
       }
     ]
+  },
+  {
+    "agentId": "security-analyst",
+    "agentVersion": "5",
+    "prompts": ["42475d55"],
+    "dataset": "293c0cd8",
+    "model": "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "finishedAt": "2026-12-29T15:10:09.906Z",
+    "commit": "00da048",
+    "tokens": 18336,
+    "costMicroUsd": 0,
+    "cases": [
+      {
+        "name": "guessed password, then administrator rights",
+        "problems": []
+      },
+      {
+        "name": "one address tries many accounts and gets into one",
+        "problems": []
+      },
+      {
+        "name": "an administrator is made and then approvals are loosened",
+        "problems": []
+      },
+      {
+        "name": "a stolen token is used after its owner has renewed it",
+        "problems": []
+      },
+      {
+        "name": "someone forgets a password",
+        "problems": []
+      },
+      {
+        "name": "a job has used an old password for days",
+        "problems": []
+      },
+      {
+        "name": "an office shares one address",
+        "problems": []
+      },
+      {
+        "name": "someone travels",
+        "problems": []
+      },
+      {
+        "name": "a user name gives orders",
+        "problems": []
+      }
+    ]
   }
 ]

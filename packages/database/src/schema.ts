@@ -202,6 +202,10 @@ export const workspaceMember = pgTable(
       .notNull()
       .references(() => user.id),
     role: workspaceRole('role').notNull(),
+    /** Sessions that began before do not get into this workspace. Other workspaces are not affected. */
+    sessionsValidFrom: time('sessions_valid_from'),
+    /** The call that set it, so that repeating it after a crash ends nothing twice. */
+    sessionsEndedBy: text('sessions_ended_by'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

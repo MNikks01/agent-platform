@@ -47,8 +47,9 @@ why each gives equal safety for less work. Any of them can be reversed; the last
 
 - **CloudTrail**, although it was planned first. No AWS account is at hand, so it could not be validated.
   Sign-in logs in Loki could be, and the connection already existed.
-- **Carrying out containment.** The brief wants recommendations first. Nothing here could be contained yet:
-  the agent has no connection that may change anything.
+- **Other containment than ending sessions.** It can end a member's sessions in the workspace that asks. Ending
+  them everywhere, or locking an account, would let one workspace act on another, because an account belongs to
+  the person. Blocking addresses or accounts in other systems needs a connection that nobody has asked for.
 - **Geography and threat feeds.** Both need a data source with its own upkeep. A new address is noticed
   without them.
 

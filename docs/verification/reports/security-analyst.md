@@ -1,5 +1,9 @@
 # Security Analyst: verification report
 
+**Later on 29 December,** version 5 added ending the sessions of a member after approval. Tested with a real database,
+over HTTP with an open stream, and in the browser: old sessions are refused in this workspace and still work in another
+one. The evaluation passed 9 of 9; no model takes part in ending sessions.
+
 **On 29 December,** version 4 added misused tokens and passed 9 of 9 cases. The counts below are those of version 3.
 
 |                  |                                                                                                   |

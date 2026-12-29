@@ -32,6 +32,7 @@ export function describeInput(input: unknown): string {
   const values = input as Record<string, unknown>;
   if (isText(values.scenario)) return `Check: ${values.scenario}`;
   if (isText(values.restart)) return `Restart ${values.restart}`;
+  if (isText(values.endSessionsOf)) return `End sessions of ${values.endSessionsOf}`;
   const text =
     values.question ??
     values.task ??

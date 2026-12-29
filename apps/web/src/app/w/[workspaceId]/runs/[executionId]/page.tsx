@@ -42,7 +42,7 @@ export default function Run() {
   return (
     <>
       <div className="flex flex-wrap items-start justify-between gap-x-10 gap-y-4">
-        <h1 className="max-w-3xl break-words">{describeInput(data.input)}</h1>
+        <h1 className="min-w-0 max-w-3xl break-words">{describeInput(data.input)}</h1>
         {isActive(data.status) && <Cancel run={data} />}
       </div>
       <dl className="mt-4 mb-10 flex flex-wrap gap-x-10 gap-y-3">

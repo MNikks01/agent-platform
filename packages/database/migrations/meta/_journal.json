@@ -169,6 +169,13 @@
       "when": 1798554548303,
       "tag": "0023_restart_connection",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1798555123810,
+      "tag": "0024_end_member_sessions",
+      "breakpoints": true
     }
   ]
 }

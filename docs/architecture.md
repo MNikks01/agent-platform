@@ -163,8 +163,9 @@ executor enforces it and the web app shows it. No model takes part.
 | Controlled | yes, with approval from high risk | yes, with approval from high risk | only with approval |
 
 Owners and admins choose the mode per agent and workspace. A run is held to the stricter of the mode it
-started with and the mode now, so tightening works at once and loosening only for new runs. The first tool
-of the five that `changes` something is the restart of DevOps. The diagnostic agent has one to prove the path.
+started with and the mode now, so tightening works at once and loosening only for new runs. Two of
+the five have a tool that `changes` something: DevOps restarts a workload, and the Security Analyst ends the sessions
+of a member. The diagnostic agent has one to prove the path.
 
 `STARTED` is saved before the call. If a run resumes and finds a `STARTED` call that is not safe to
 repeat, the call becomes `UNKNOWN` and the run fails with `TOOL_OUTCOME_UNKNOWN` for a person to check.
@@ -442,7 +443,7 @@ change. Reports from before version 2 of the agent cannot be checked.
 ### Security Analyst (*built for Loki and the workspace's audit log; an earlier version ran with a free real model*)
 
 `scan` reads sign-in and access lines from Loki and the audit log of the workspace, for the time examined
-and at least a day before it. `explain` has the model describe the result. There is no other step, and
+and at least a day before it. `explain` has the model describe the result. For a review there is no other step, and
 without a finding the model is not asked at all.
 
 Decided in code:
@@ -476,6 +477,12 @@ a measurement, and a harmless trip and a stolen key can score the same.
 
 Only roles that may read the audit log can start this agent or see its runs and their approval requests. Anyone else gets the answer
 for a run that does not exist. An agent names the permission it needs in `readPermission`.
+
+**Ending sessions.** A person names a member of the workspace; no model takes part. After approval a time is stored with
+the membership, and the API refuses sessions that began before it, for this workspace only. An open stream ends too. The
+run then looks whether any older session would still be let in, by the same rule that the API uses. Only an owner can
+start this for an owner. The account, other workspaces, runs that go on and keys for alerts are not touched, and the
+report says so.
 
 **Earlier reviews.** Code compares the identities and addresses of each incident with the last fifty finished
 reviews of the workspace that ended before the examined time, and links up to three. The model is not told. A shared

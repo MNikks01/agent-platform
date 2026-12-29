@@ -1,5 +1,5 @@
 import { AppError, roleHasPermission, type Permission, type Role } from '@platform/contracts';
-import { schema, withContext, type Database } from '@platform/database';
+import { schema, sessionCounts, withContext, type Database } from '@platform/database';
 import { fromNodeHeaders } from 'better-auth/node';
 import { and, eq } from 'drizzle-orm';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
@@ -71,11 +71,18 @@ export function registerAccessControl(app: FastifyInstance, auth: Auth, db: Data
     if (!access) throw new Error('Route has no access rule');
 
     const { workspaceId } = request.params as { workspaceId: string };
-    const role = z.uuid().safeParse(workspaceId).success
-      ? await findRole(db, request.actor.userId, workspaceId)
+    const found = z.uuid().safeParse(workspaceId).success
+      ? await findMembership(db, request.actor, workspaceId)
       : undefined;
     // 404, not 403: a non-member must not learn that the workspace exists.
-    if (!role) throw new AppError('NOT_FOUND', 'Workspace not found');
+    if (!found) throw new AppError('NOT_FOUND', 'Workspace not found');
+    if (!found.counts) {
+      throw new AppError(
+        'UNAUTHENTICATED',
+        'Your session in this workspace was ended. Sign in again',
+      );
+    }
+    const { role } = found;
     if (!roleHasPermission(role, access)) {
       throw new AppError('FORBIDDEN', `Your role does not include ${access}`);
     }
@@ -84,13 +91,14 @@ export function registerAccessControl(app: FastifyInstance, auth: Auth, db: Data
 }
 
 /** Runs without a workspace context, so row-level security shows only the caller's memberships. */
-async function findRole(db: Database, userId: string, workspaceId: string) {
-  const { workspaceMember: m } = schema;
+async function findMembership(db: Database, { userId, sessionId }: Actor, workspaceId: string) {
+  const { session, workspaceMember: m } = schema;
   const rows = await withContext(db, { userId }, (tx) =>
     tx
-      .select({ role: m.role })
+      .select({ role: m.role, counts: sessionCounts })
       .from(m)
+      .innerJoin(session, eq(session.id, sessionId))
       .where(and(eq(m.workspaceId, workspaceId), eq(m.userId, userId))),
   );
-  return rows[0]?.role;
+  return rows[0];
 }

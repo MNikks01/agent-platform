@@ -52,7 +52,7 @@ Each step is usable and tested before the next.
 - [x] 3.4a Security Analyst from sign-in logs in Loki and the workspace's audit log: event reader, detections, scoring, report view, evaluation set, restricted visibility. _Tested with scripted model replies, a real Loki and a real audit log._
 - [x] 3.4b The same with a real model: `pnpm eval:security` passes. _With a free model, one full run._
 - [ ] 3.4c CloudTrail and GitHub security alerts. Needs an AWS account to be validated.
-- [ ] 3.4d Containment after approval, such as ending a session
+- [x] 3.4d Containment after approval: the Security Analyst ends the sessions of a member that a person named, in this workspace only, and checks that none still gets in. _Tested with a real database and over HTTP, including an open stream._
 - [x] 3.5a DevOps for Kubernetes and Terraform plans: read-only adapter, diagnosis, plan review, report view, evaluation set. _Tested with scripted model replies, a real cluster (k3s) and the real Terraform in containers._
 - [x] 3.5b The same with a real model: `pnpm eval:devops` passes. _With a free model, one full run._
 - [ ] 3.5c GitHub Actions: failed workflows and deployments. Shares the GitHub App of 3.2c.
