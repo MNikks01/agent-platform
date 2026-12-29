@@ -64,11 +64,12 @@ new, a request costs about 8% less processor time (2.0 and 1.8 to 1.9 ms), and r
 
 `load/failures.ts` takes parts away while runs are in progress. CI runs it on every pull request.
 
-| Taken away                           | Result                                                                                  |
-| ------------------------------------ | --------------------------------------------------------------------------------------- |
-| The worker, killed with 40 runs open | All 40 finished 34 s after it returned; its lease has to run out first                  |
-| Redis                                | Reads work, 10 new runs are accepted, and all finish 29 s after it returns              |
-| Postgres                             | Requests fail in 151 ms, the API reports "not ready", and is ready 1 s after it returns |
+| Taken away                              | Result                                                                                  |
+| --------------------------------------- | --------------------------------------------------------------------------------------- |
+| The worker, killed with 40 runs open    | All 40 finished 34 s after it returned; its lease has to run out first                  |
+| Redis                                   | Reads work, 10 new runs are accepted, and all finish 29 s after it returns              |
+| Redis, with the API restarted meanwhile | The API becomes ready and accepts 3 new runs within 5 s; all finish after Redis returns |
+| Postgres                                | Requests fail in 151 ms, the API reports "not ready", and is ready 1 s after it returns |
 
 **A defect found on the way.** A worker that froze for longer than its lease recorded the call it then
 aborted as failed, and the next worker replayed that failure instead of repeating the call, so the run

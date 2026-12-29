@@ -47,6 +47,16 @@ export interface ToolDefinition<I extends z.ZodType = z.ZodType, O extends z.Zod
    * not repeatable means nobody knows, and the run stops for a person to look.
    */
   execute(input: z.output<I>, context: ToolContext): Promise<z.input<O>>;
+  /**
+   * Asks the outside system whether the call with this idempotency key took effect, and changes nothing
+   * itself. Needed for a tool that changes something and is not repeatable. It is asked after a crash and
+   * after every error, because an adapter can take a timeout for a failure. Return the output if the
+   * change is there, and undefined if it is not, or not yet: that alone never makes a call run again.
+   */
+  findOutcome?(
+    input: z.output<I>,
+    context: ToolContext,
+  ): Promise<{ output: z.input<O> } | undefined>;
 }
 
 export function defineTool<I extends z.ZodType, O extends z.ZodType>(

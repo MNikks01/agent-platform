@@ -10,7 +10,7 @@ import {
   workspacePatch,
   type Role,
 } from '@platform/contracts';
-import { schema, withContext, type Database } from '@platform/database';
+import { schema, withContext, writeAccountEvent, type Database } from '@platform/database';
 import { and, asc, eq, gt, sql } from 'drizzle-orm';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { randomUUID } from 'node:crypto';
@@ -18,13 +18,14 @@ import { z } from 'zod';
 import { actorOf, tenantOf } from '../common/access.ts';
 import { recordAudit } from './audit.ts';
 
-const { workspace, workspaceMember } = schema;
+const { user, workspace, workspaceMember } = schema;
 
 const present = (row: typeof workspace.$inferSelect, role: Role) => ({
   id: row.id,
   name: row.name,
   role,
   allowSelfApproval: row.allowSelfApproval,
+  approvalNeedsSecondFactor: row.approvalNeedsSecondFactor,
   monthlyBudgetUsd: row.monthlyBudgetUsd,
   runRetentionDays: row.runRetentionDays,
   createdAt: row.createdAt.toISOString(),
@@ -149,8 +150,14 @@ export const workspaceRoutes =
           if (outcome !== 'deleted') {
             throw new AppError('FORBIDDEN', 'Only an owner can delete a workspace');
           }
+          // Its own audit log is gone with it.
+          await writeAccountEvent(tx, {
+            actorUserId: userId,
+            action: 'workspace.deleted',
+            target: ['workspace', workspaceId],
+            requestId: request.id,
+          });
         });
-        // Its audit log is gone with it, so this line is the only record.
         request.log.warn({ userId, workspaceId }, 'workspace deleted');
         return reply.status(204).send(null);
       },
@@ -171,6 +178,27 @@ export const workspaceRoutes =
         const tenant = tenantOf(request);
         const { workspaceId, role } = tenant;
         const row = await withContext(db, tenant, async (tx) => {
+          const [before] = await tx
+            .select()
+            .from(workspace)
+            .where(eq(workspace.id, workspaceId))
+            .for('update');
+          // The form sends every setting. The audit log must not call an old one a change.
+          const changed = Object.fromEntries(
+            Object.entries(request.body).filter(
+              ([name, value]) => before![name as keyof typeof request.body] !== value,
+            ),
+          );
+          if ('approvalNeedsSecondFactor' in changed) {
+            const [person] = await tx.select().from(user).where(eq(user.id, tenant.userId));
+            // On without one would lock this person out. Off without one would make the rule useless.
+            if (!person!.twoFactorEnabled) {
+              throw new AppError(
+                'FORBIDDEN',
+                'To change the second factor for approvals, turn on your own in your account first',
+              );
+            }
+          }
           const rows = await tx
             .update(workspace)
             // A new budget deserves its own warning.
@@ -184,7 +212,7 @@ export const workspaceRoutes =
             workspaceId,
             action: 'workspace.updated',
             target: ['workspace', workspaceId],
-            metadata: request.body,
+            metadata: changed,
           });
           return rows[0]!;
         });

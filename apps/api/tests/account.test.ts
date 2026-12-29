@@ -1,7 +1,7 @@
-import { schema, withContext } from '@platform/database';
+import { ACCOUNT_LOG, schema, withContext } from '@platform/database';
 import { eq, sql } from 'drizzle-orm';
 import pg from 'pg';
-import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, inject, it, vi } from 'vitest';
 import { PASSWORD, startApp, WEB_ORIGIN } from './harness.ts';
 import { codeFor } from './totp.ts';
 
@@ -38,6 +38,92 @@ async function turnOn(person: Person) {
   expect(confirmed.statusCode, confirmed.body).toBe(200);
   return { totpURI, backupCodes, cookie: cookieOf(confirmed) };
 }
+
+/** What the log of accounts says about a person, oldest first. */
+const eventsOf = async (person: Person) =>
+  (
+    await withContext(t.db, { userId: person.id, workspaceId: ACCOUNT_LOG }, (tx) =>
+      tx
+        .select()
+        .from(schema.auditLog)
+        .where(eq(schema.auditLog.actorUserId, person.id))
+        .orderBy(schema.auditLog.id),
+    )
+  ).map(({ action, targetId, metadata, requestId }) => {
+    expect(requestId).not.toBe('');
+    return { action, targetId, ...metadata };
+  });
+const actionsOf = async (person: Person) => (await eventsOf(person)).map(({ action }) => action);
+
+describe('the log of accounts', () => {
+  it('has sign-ins, also those that failed', async () => {
+    const person = await t.createUser('watched');
+    expect(await eventsOf(person)).toEqual([
+      { action: 'account.signed_in', targetId: person.id, ip: '127.0.0.1' },
+    ]);
+    await t.signIn(person.email, 'not the password');
+    await vi.waitFor(async () =>
+      expect(await actionsOf(person)).toEqual(['account.signed_in', 'account.sign_in_failed']),
+    );
+  });
+
+  it('has every change of the second factor', async () => {
+    const person = await t.createUser('watched');
+    const { totpURI, cookie } = await turnOn(person);
+    const first = await t.signIn(person.email);
+    const second = await auth('/two-factor/verify-totp', cookieOf(first.response), {
+      code: codeFor(totpURI),
+    });
+    expect(second.statusCode).toBe(200);
+    for (const path of ['/two-factor/generate-backup-codes', '/two-factor/disable']) {
+      expect((await auth(path, cookie, { password: 'wrong password' })).statusCode).toBe(400);
+      expect((await auth(path, cookie, { password: PASSWORD })).statusCode).toBe(200);
+    }
+    expect(await actionsOf(person)).toEqual([
+      'account.signed_in',
+      'account.two_factor_enabled',
+      'account.second_factor_asked',
+      'account.signed_in',
+      'account.recovery_codes_renewed',
+      'account.two_factor_disabled',
+    ]);
+  });
+
+  it('has new passwords', async () => {
+    const person = await t.createUser('watched');
+    const newPassword = 'a brand new password';
+    const changed = await auth('/change-password', person.cookie, {
+      currentPassword: PASSWORD,
+      newPassword,
+    });
+    expect(changed.statusCode, changed.body).toBe(200);
+    await auth('/request-password-reset', '', {
+      email: person.email,
+      redirectTo: `${WEB_ORIGIN}/reset`,
+    });
+    const redirect = await t.app.inject({ url: t.linkIn(await t.lastMail(person.email, 'Reset')) });
+    const token = new URL(redirect.headers.location as string).searchParams.get('token');
+    expect((await auth('/reset-password', '', { token, newPassword })).statusCode).toBe(200);
+    expect((await eventsOf(person)).slice(1)).toEqual([
+      { action: 'account.password_changed', targetId: person.id, ip: '127.0.0.1' },
+      { action: 'account.password_reset', targetId: person.id, ip: '127.0.0.1' },
+    ]);
+  });
+
+  it('keeps who deleted a workspace and an account, and nobody can open it', async () => {
+    const person = await t.createUser('watched');
+    const id = await t.createWorkspace(person, 'Gone');
+    expect((await person.call('GET', `/workspaces/${ACCOUNT_LOG}/audit-logs`)).statusCode).toBe(
+      404,
+    );
+    await person.call('DELETE', `/workspaces/${id}`, { name: 'Gone' });
+    await person.call('DELETE', '/account', { password: PASSWORD });
+    expect((await eventsOf(person)).slice(1)).toEqual([
+      { action: 'workspace.deleted', targetId: id },
+      { action: 'account.deleted', targetId: person.id, ip: '127.0.0.1' },
+    ]);
+  });
+});
 
 describe('second factor', () => {
   it('is asked for after the password, and the password alone opens nothing', async () => {
@@ -245,4 +331,42 @@ describe('deleting a workspace', () => {
     expect(outcome.rows[0]!.outcome).toBe('not_owner');
     expect((await owner.call('GET', `/workspaces/${id}`)).statusCode).toBe(200);
   });
+});
+
+it('lets only a person with a second factor change whether approvals need one', async () => {
+  const person = await t.createUser('strict');
+  const id = await t.createWorkspace(person);
+  const save = (cookie: string, payload: object) =>
+    t.app.inject({
+      method: 'PATCH',
+      url: `/api/v1/workspaces/${id}`,
+      headers: { origin: WEB_ORIGIN, cookie },
+      payload,
+    });
+  const refused = await save(person.cookie, { approvalNeedsSecondFactor: true });
+  expect(refused.statusCode).toBe(403);
+  expect(refused.body).toContain('turn on your own');
+  // The form sends every setting, so an unchanged one must not stop the others.
+  const named = { name: 'Strict', approvalNeedsSecondFactor: false };
+  expect((await save(person.cookie, named)).statusCode).toBe(200);
+
+  const { cookie } = await turnOn(person);
+  const saved = await save(cookie, { name: 'Strict', approvalNeedsSecondFactor: true });
+  expect(saved.statusCode, saved.body).toBe(200);
+  expect(saved.json()).toMatchObject({ data: { approvalNeedsSecondFactor: true } });
+  const logged = await withContext(t.db, { userId: person.id, workspaceId: id }, (tx) =>
+    tx
+      .select({ metadata: schema.auditLog.metadata })
+      .from(schema.auditLog)
+      .where(eq(schema.auditLog.action, 'workspace.updated'))
+      .orderBy(schema.auditLog.id),
+  );
+  expect(logged.map(({ metadata }) => metadata)).toEqual([
+    { name: 'Strict' },
+    { approvalNeedsSecondFactor: true },
+  ]);
+
+  expect((await auth('/two-factor/disable', cookie, { password: PASSWORD })).statusCode).toBe(200);
+  const { cookie: weaker } = await t.signIn(person.email);
+  expect((await save(weaker, { approvalNeedsSecondFactor: false })).statusCode).toBe(403);
 });

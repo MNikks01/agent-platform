@@ -11,6 +11,7 @@ export default function Usage() {
   const [days, setDays] = useState(30);
   const { data, error } = useUsage(days);
   const nameOf = useAgentName();
+  const unanswered = data?.models.reduce((all, row) => all + row.unanswered, 0) ?? 0;
   return (
     <>
       <h1 className="mb-6">Usage and costs</h1>
@@ -78,6 +79,12 @@ export default function Usage() {
               </Table>
             ) : (
               <p className="text-soft">No model was asked in this period.</p>
+            )}
+            {unanswered > 0 && (
+              <p className="mt-4 max-w-prose text-soft">
+                {unanswered === 1 ? 'One call has' : `${unanswered} calls have`} no answer: still
+                running, or lost. The costs count the most that such a call can cost.
+              </p>
             )}
           </section>
         </div>

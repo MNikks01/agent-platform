@@ -6,8 +6,9 @@ capability, not as an unrestricted agent.
 **Decision.** The supervisor is an ordinary agent whose only tools are handoffs to other agents. A model proposes the
 parts of the work, and code decides whether they can be carried out: known agents, input that the agent accepts, no
 circle, at most three parts, and only addresses that stand in the person's task. The parts run one after another. What
-one agent reports can change the wording of the next request, never where that agent works. Each finding of the joint
-report has to quote one of the reports.
+one agent reports can change the wording of the next request, never where that agent works. An agent that sends its request outside, such
+as Deep Research, gets no report of another part at all, because private data could leave in the wording. Each finding
+of the joint report has to quote one of the reports.
 
 The runtime did not change. Depth, number, circles, repetition, the shared limits in tokens and dollars, deadlines,
 cancelling, rights and modes already apply to every handoff, and so to the supervisor.

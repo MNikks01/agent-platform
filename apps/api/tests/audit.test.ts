@@ -39,7 +39,14 @@ beforeEach(async () => {
 
 it('covers every entry, and shows what is still too new', async () => {
   const before = await check();
-  expect(before).toMatchObject({ sealed: 3, unsealed: 0, broken: null, matches: null });
+  expect(before).toMatchObject({
+    seals: expect.any(Number) as number,
+    copied: 0,
+    sealed: 3,
+    unsealed: 0,
+    broken: null,
+    matches: null,
+  });
   expect(before.fingerprint).toMatch(/^2-[0-9a-f]{64}$/);
   await rename('Third');
   expect(await check()).toMatchObject({ sealed: 3, unsealed: 1, broken: null });

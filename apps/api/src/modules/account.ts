@@ -1,5 +1,5 @@
 import { accountDeletion, accountDetail, AppError, dataOf } from '@platform/contracts';
-import { schema, withContext, type Database } from '@platform/database';
+import { schema, withContext, writeAccountEvent, type Database } from '@platform/database';
 import { isAPIError } from 'better-auth/api';
 import { fromNodeHeaders } from 'better-auth/node';
 import { and, desc, eq, gt, ne } from 'drizzle-orm';
@@ -55,7 +55,8 @@ export const accountRoutes =
       {
         config: {
           access: 'session',
-          rateLimit: { max: config.AUTH_RATE_LIMIT_PER_MINUTE },
+          // It checks a password, so it stops when nobody can count the guesses.
+          rateLimit: { max: config.AUTH_RATE_LIMIT_PER_MINUTE, skipOnError: false },
         },
         schema: {
           tags: ['Account'],
@@ -121,6 +122,13 @@ export const accountRoutes =
               twoFactorEnabled: false,
             })
             .where(eq(user.id, userId));
+          await writeAccountEvent(tx, {
+            actorUserId: userId,
+            action: 'account.deleted',
+            target: ['user', userId],
+            metadata: { ip: request.ip },
+            requestId: request.id,
+          });
         });
         return reply.status(204).send(null);
       },

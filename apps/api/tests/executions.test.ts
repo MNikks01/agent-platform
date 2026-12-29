@@ -10,7 +10,7 @@ import type {
 } from '@platform/contracts';
 import { createDatabase, schema, withContext } from '@platform/database';
 import { createLogger } from '@platform/observability';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from 'vitest';
 import { startWorker } from '../../worker/src/worker.ts';
@@ -39,7 +39,10 @@ beforeAll(async () => {
     redisUrl,
     agents: createAgents(),
     runs: [...createAgents().keys()],
-    model: { generate: () => Promise.reject(new Error('This test has no model')) },
+    model: {
+      generate: () => Promise.reject(new Error('This test has no model')),
+      estimate: () => 0,
+    },
     // Mail stays in the outbox, where the harness reads it.
     mailer: { send: () => Promise.reject(new Error('not sent in tests')) },
     log: createLogger('silent'),
@@ -369,7 +372,7 @@ it('sums up how runs, tools and approvals went, without agents the reader may no
       model: 'openrouter/made-up',
       calls: 1,
       failed: 1,
-      error: 'MODEL_FAILED',
+      error: 'MODEL_NO_ANSWER',
       medianMs: null,
       p95Ms: null,
     },
@@ -583,11 +586,84 @@ it('exports everything a workspace holds, whole and without secrets', async () =
   expect(new Set(tests.map(({ targetId }) => targetId)).size).toBe(250);
   expect(of('audit_entry').some(({ action }) => action === 'workspace.exported')).toBe(true);
   expect(lines.at(-1)!.type).toBe('end');
-  const { rows } = lines.at(-1)!.data as { rows: Record<string, number> };
+  const { rows, sha256 } = lines.at(-1)!.data as { rows: Record<string, number>; sha256: string };
+  const before = response.body.slice(0, response.body.lastIndexOf('\n{') + 1);
+  expect(createHash('sha256').update(before).digest('hex')).toBe(sha256);
+  await vi.waitFor(async () => {
+    const log = await user.call('GET', `/workspaces/${id}/audit-logs`);
+    expect(log.json<{ data: object[] }>().data[0]).toMatchObject({
+      action: 'workspace.export_finished',
+      metadata: { sha256 },
+    });
+  });
   for (const [type, total] of Object.entries(rows)) expect(of(type), type).toHaveLength(total);
   for (const secret of ['a-token-nobody-may-see', 'sealedCredential', 'tokenHash', 'elsewhere@']) {
     expect(response.body.includes(secret), secret).toBe(false);
   }
+});
+
+describe('an export that takes long', () => {
+  /** Larger than what fits on the way, so the export has to wait for its reader. */
+  const large = async () => {
+    const user = await t.createUser('slow');
+    const id = await t.createWorkspace(user, 'Large');
+    const write = (count: number, text: string) =>
+      withContext(database.db, { userId: user.id, workspaceId: id }, (tx) =>
+        tx.insert(schema.auditLog).values(
+          Array.from({ length: count }, () => ({
+            workspaceId: id,
+            actorUserId: user.id,
+            action: 'test',
+            targetType: 'test',
+            targetId: 'x',
+            requestId: 'test',
+            metadata: { text },
+          })),
+        ),
+      );
+    await write(1_000, 'x'.repeat(20_000));
+    const abort = new AbortController();
+    const response = await fetch(`${origin}/api/v1/workspaces/${id}/export`, {
+      headers: { cookie: user.cookie },
+      signal: abort.signal,
+    });
+    expect(response.status).toBe(200);
+    return { user, id, write, response, abort };
+  };
+  const actions = async ({ user, id }: Awaited<ReturnType<typeof large>>) =>
+    (await user.call('GET', `/workspaces/${id}/audit-logs?limit=10`))
+      .json<{ data: { action: string }[] }>()
+      .data.map(({ action }) => action);
+
+  it('shows one moment, and only one runs at a time', async () => {
+    const started = await large();
+    await started.write(1, 'written later');
+    const second = await started.user.call('GET', `/workspaces/${started.id}/export`);
+    expect(second.statusCode, second.body).toBe(409);
+    const text = await started.response.text();
+    expect(text).not.toContain('written later');
+    expect(text.trimEnd().split('\n').at(-1)).toContain('"type":"end"');
+    await vi.waitFor(async () =>
+      expect(await actions(started)).toContain('workspace.export_finished'),
+    );
+    expect((await started.user.call('GET', `/workspaces/${started.id}/export`)).statusCode).toBe(
+      200,
+    );
+  });
+
+  it('does not record a file as received when the connection broke', async () => {
+    const started = await large();
+    started.abort.abort();
+    // The lock is free again once the export has given up.
+    await vi.waitFor(async () => {
+      const again = await started.user.call('GET', `/workspaces/${started.id}/export`);
+      expect(again.statusCode).toBe(200);
+    }, 10_000);
+    const found = await actions(started);
+    const finished = found.filter((action) => action === 'workspace.export_finished');
+    expect(finished.length).toBeLessThanOrEqual(1);
+    expect(found.filter((action) => action === 'workspace.exported').length).toBeGreaterThan(1);
+  });
 });
 
 it('keeps runs, events and approvals inside their workspace and roles', async () => {
@@ -693,6 +769,7 @@ describe('usage', () => {
       failed: number;
       estimatedCostUsd: number | null;
     }[];
+    models: { calls: number; unanswered: number; outputTokens: number }[];
     days: { day: string; runs: number; failed: number; estimatedCostUsd: number }[];
     executions: Record<string, number>;
     spentThisMonthUsd: number;
@@ -737,7 +814,7 @@ describe('usage', () => {
       });
       await tx
         .insert(schema.usageRecord)
-        .values([call(0, 500_000), call(1, 250_000), call(2, null)]);
+        .values([call(0, 500_000), { ...call(1, 250_000), isEstimate: true }, call(2, null)]);
       return made;
     });
     expect(runs).toHaveLength(3);
@@ -752,6 +829,7 @@ describe('usage', () => {
     expect(seen.days).toMatchObject([{ runs: 0 }, { runs: 3, failed: 1, estimatedCostUsd: 0.75 }]);
     expect(seen.days[1]!.day).toBe(new Date().toISOString().slice(0, 10));
     expect(seen.spentThisMonthUsd).toBe(0.75);
+    expect(seen.models).toMatchObject([{ calls: 3, unanswered: 1, outputTokens: 2 }]);
 
     const viewer = await t.addMember(user, id, 'VIEWER');
     const partly = await usageFor(viewer);

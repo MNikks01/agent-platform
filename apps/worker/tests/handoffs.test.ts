@@ -263,7 +263,7 @@ describe('limits of a handoff', () => {
       permission: 'execution:run',
       risk: 'low',
       effect: 'changes',
-      repeatable: false,
+      repeatable: true,
       timeoutMs: 5_000,
       maxOutputBytes: 1_000,
       maxPerMinute: 1_000,

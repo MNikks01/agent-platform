@@ -8,7 +8,7 @@ real outgoing mail, and fetching the images from the registry.
 ## What is needed
 
 - A Linux server with 4 GB of memory, 2 processor cores and 40 GB of disk. The limits in
-  `deploy/compose.yml` add up to 3.5 GB; under the load of [the load tests](load-tests.md) the
+  `deploy/compose.yml` add up to 3.8 GB; under the load of [the load tests](load-tests.md) the
   services used about 0.5 GB.
 - Docker, `curl`, `openssl` and `age` on it. The firewall opens ports 80 and 443, and SSH for you only.
 - Two names, such as `app.example.com` and `api.example.com`, under one domain, with an A record each.
@@ -32,32 +32,40 @@ docker login ghcr.io
 /opt/platform/platform.sh init app.example.com api.example.com age1...
 ```
 
-`init` writes `/opt/platform/.env` with new random secrets. Fill in `SMTP_URL` and the keys you have, and
+`init` writes `/opt/platform/.env` with new random secrets. Fill in `SMTP_URL` and the keys you have, decide about
+[copies of the audit log](#audit-log), and
 keep a copy of the file in a password manager. Then:
 
 ```bash
-/opt/platform/platform.sh deploy v0.3.0
+/opt/platform/platform.sh deploy v0.4.0
 cp /opt/platform/cron /etc/cron.d/platform
 ```
 
 Cron then checks every five minutes and backs up every night. Set `ALERT_URL` to a check at
 [healthchecks.io](https://healthchecks.io) or something similar. It is called after every good check, so
-silence is an alarm too: you also hear about a server that is gone.
+silence is an alarm too: you also hear about a server that is gone. Besides stopped containers it reports trouble that
+a healthy-looking one can leave behind: runs that wait for 30 minutes or lost their worker, mail that is not sent, an
+audit log that is not sealed, signed or copied, and backups that do not reach the bucket.
 
 ## Update and go back
 
 Merging into `main` publishes images under a version that never changes. `platform.sh deploy VERSION`
 fetches them, backs up, migrates and starts them, and asks the site over HTTPS whether it works. If it
 does not, the old version starts again. The site is away for some seconds, and runs in progress continue
-on the new worker.
+on the new worker. Runs of an agent whose version changes cannot continue. `deploy` says how many there are and waits ten
+seconds, so that you can stop and wait for them.
 
 `platform.sh rollback` starts the previous version. The database keeps its newer shape, which the previous
 version understands, because migrations only add. So go back by one version, not by several.
 
 ## Backups
 
-`backups/` holds the last 14, encrypted for your key. **They are on the same disk as the database.** Copy
-them somewhere else, for example nightly from another machine:
+`backups/` holds the last 14, encrypted for your key. **They are on the same disk as the database.** So create a bucket at
+a provider that supports the S3 protocol, best in an account of its own, and set the `BACKUP_BUCKET_` settings. Every
+backup is then copied there, and `check` reports when that stops. Give the platform a key that may only put and get
+objects, not delete them, and let a rule of the bucket remove old copies. One copy can have at most 5 GB.
+
+Without a bucket, copy them nightly from another machine:
 
 ```bash
 rsync --archive server:/opt/platform/backups/ platform-backups/
@@ -70,7 +78,8 @@ At most a day of work is lost. To restore, bring the key file to the server, and
 ```
 
 It decrypts first, asks, backs up what is there, and then replaces the database. On a new server: `init`,
-put the old `.env` in place, `deploy` the same version, `restore`. Try this every few months.
+put the old `.env` in place, `deploy` the same version, bring the newest backup back with `platform.sh fetch NAME`, whose
+name the console of the bucket shows, and `restore`. Try this every few months.
 
 If the audit log is copied to a bucket, restoring needs two more steps, because new entries would take numbers that
 already have copies. Add a new folder to the end of `AUDIT_ARCHIVE_URL`, such as `/after-2027-01-31`, and
@@ -81,6 +90,9 @@ docker exec --interactive "$(docker ps --quiet --filter name=postgres)" psql -U 
 ```
 
 ## Audit log
+
+The service `signer` signs and copies the log. Only it gets the key and the access to the bucket. Versions up to v0.3.0
+do not have it, so going back to one of them also needs the `deploy/` folder of that version.
 
 `init` creates `AUDIT_SIGNING_KEY`. On a server that was set up earlier, add one to `.env`:
 
@@ -93,6 +105,10 @@ Keep the public half on another machine. This prints it:
 ```bash
 sed -n 's/^AUDIT_SIGNING_KEY=//p' .env | openssl base64 -d -A | openssl pkey -inform DER -pubout
 ```
+
+**Signatures do not protect against whoever runs the server.** That person can remove entries and have the rest sealed and
+signed again. Only copies elsewhere show it. So `deploy` refuses to start without them, unless `.env` says
+`AUDIT_ARCHIVE=off`. The audit page says how many seals have a copy.
 
 For copies that nobody can change, create a bucket with object lock at a provider that supports the S3
 protocol, best in an account that the people who run the server cannot use. Give the platform a key that may only
@@ -107,7 +123,15 @@ of the database: `alter role platform_auditor login password '...'`. Then, on a 
 AUDITOR_DATABASE_URL=postgres://platform_auditor:...@.../platform node packages/database/src/verify-audit.ts --key public.pem --database copies/
 ```
 
-It names every seal that is wrong and fails if there is one. Without `--database` it checks the copies alone.
+It names every seal that is wrong, and every entry or seal that has waited for an hour, and fails if there is one. Run it
+every day on a machine that is not the server, through an SSH tunnel to the database, and let it call an alarm service only
+when it succeeds, so that silence is an alarm:
+
+```bash
+aws s3 sync s3://BUCKET copies/ && node packages/database/src/verify-audit.ts --key public.pem --database copies/ && curl --fail ALERT_ADDRESS
+```
+
+Without `--database` it checks the copies alone.
 After replacing the signing key, give `--key` once for each public key. Take the password away again with
 `alter role platform_auditor nologin password null`.
 

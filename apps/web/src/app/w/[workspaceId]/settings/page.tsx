@@ -29,6 +29,10 @@ function ExportWorkspace() {
         for each line. Passwords and keys of connections are left out. The file can hold
         confidential text, and the audit log records the export.
       </p>
+      <p className="mb-5 max-w-prose text-soft">
+        The file is whole only if its last line has the type “end”. That line counts the objects and
+        holds a SHA-256 of everything before it.
+      </p>
       {/* The browser writes it to disk as it arrives, so a large workspace needs no memory here. */}
       <Button onClick={() => window.location.assign(apiUrl(`/workspaces/${id}/export`))}>
         Download everything
@@ -104,6 +108,7 @@ function General() {
         save.mutate({
           name: form.get('name'),
           allowSelfApproval: form.get('allowSelfApproval') === 'on',
+          approvalNeedsSecondFactor: form.get('approvalNeedsSecondFactor') === 'on',
           monthlyBudgetUsd: Number(form.get('monthlyBudgetUsd')),
           runRetentionDays: Number(form.get('runRetentionDays')) || null,
         });
@@ -133,6 +138,20 @@ function General() {
               name="allowSelfApproval"
               type="checkbox"
               defaultChecked={data.allowSelfApproval}
+              className="block size-5"
+            />
+          )}
+        </Field>
+        <Field
+          label="Approving needs a second factor"
+          hint="Only people who protect their account with an app can approve. You need it yourself to change this."
+        >
+          {(ids) => (
+            <input
+              {...ids}
+              name="approvalNeedsSecondFactor"
+              type="checkbox"
+              defaultChecked={data.approvalNeedsSecondFactor}
               className="block size-5"
             />
           )}

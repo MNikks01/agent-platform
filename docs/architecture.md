@@ -66,18 +66,32 @@ Versions are those installed, checked against the registry on 26 December 2026.
 A route that declares no access rule prevents startup. A stranger gets the same 404 for a real
 workspace as for an invented one.
 
+Sign-ins, failed sign-ins, changes of the second factor or the password, and deleted accounts and workspaces belong to no
+workspace. They stand in the log of accounts, which is the audit log of a workspace without members (migration 0019). So
+no request can open it, and it is sealed, signed and copied like the others. The operator reads it with
+`select created_at, actor_user_id, action, target_id, metadata from audit_log where workspace_id = '00000000-0000-0000-0000-000000000000' order by id`.
+Attempts for an address without an account are not written, because anyone could fill the log with them. The
+network address of a sign-in stays after the account is deleted, next to a number and no name, so tell your users.
+
 Every ten seconds a worker seals the new audit entries of each workspace: a hash over them and over the seal
 before. The log can be checked at any time, and a fingerprint kept elsewhere shows even a log that was replaced
-as a whole ([ADR 12](adr/0012-sealed-audit-log.md)). If a key and a bucket are set, the worker signs each seal and copies it with
+as a whole ([ADR 12](adr/0012-sealed-audit-log.md)). If a key and a bucket are set, the signer signs each seal and copies it with
 its entries to storage that nobody can overwrite. A separate program verifies both, with a database role that can only read
-audit logs ([ADR 13](adr/0013-signed-audit-seals.md)).
+audit logs ([ADR 13](adr/0013-signed-audit-seals.md)). The signer (`apps/worker/src/signer.ts`) is a process of its own:
+the worker reads what strangers wrote, so it does not have the key ([ADR 16](adr/0016-separate-signer.md)).
 
-An owner can export a workspace as one file, a JSON object for each line. It is streamed in small batches, each
-in its own transaction, so what changes meanwhile can appear in one part and not in another. Credentials,
-invitation tokens and the inner state of runs stay out.
+An owner can export a workspace as one file, a JSON object for each line. It is streamed in small batches from one
+transaction that sees a single moment, so no part contradicts another. The last line has the type `end`, the number of
+objects and a SHA-256 of everything before it; without that line the file is not whole. An export may take five minutes,
+and one runs at a time for each workspace, because it holds a database connection. The audit log says when it began, and
+in a second entry, with the hash, when all of it was handed over. Credentials, invitation tokens and the inner state of
+runs stay out. To check a file: `sed '$d' workspace.jsonl | shasum -a 256`.
 
-If Redis fails, ordinary requests continue without limits and sign-in stops, because unlimited
-password guessing is worse than a sign-in outage.
+If Redis fails, each API process counts requests itself, so limits hold for each process instead of for all together.
+Whatever checks a password stops with `UNAVAILABLE`, because more guesses are worse than a sign-in outage. No call to
+Redis is waited for longer than a second, and after three failures Redis is left alone for five seconds at a time.
+`/health/ready` then says `degraded` with status 200, so that a load balancer keeps the instance, and a deployment does
+not accept it. Calls that failed or were skipped are counted in `redis.calls.failed`.
 
 ## Agent runtime (*built*)
 
@@ -114,7 +128,9 @@ allowed tool to call. It never chooses the workflow.
 - Every worker looks regularly for runs whose lease ran out, whose job never reached Redis, or whose
   approval expired, and queues them again. After five interruptions in one step the run fails with
   `WORKER_LOST`.
-- On shutdown a worker finishes its current step and hands the run back.
+- On shutdown a worker finishes its current step and hands the run back, also without Redis.
+- While Redis is away, runs in progress go on, new ones are accepted and wait, and recovery works. One run that cannot
+  be recovered does not keep others from it.
 
 **Tool calls** pass through one executor. It checks, in this order: the tool is on the agent's list, the
 input matches its schema, the run still belongs to this worker and is not cancelled, budget and rate
@@ -152,7 +168,11 @@ agents has a tool that `changes` anything yet; only the diagnostic agent does, t
 
 `STARTED` is saved before the call. If a run resumes and finds a `STARTED` call that is not safe to
 repeat, the call becomes `UNKNOWN` and the run fails with `TOOL_OUTCOME_UNKNOWN` for a person to check.
-The same happens when such a call times out. It is never retried on a guess. This is not exactly-once
+The same happens when such a call times out. It is never retried on a guess. A tool that changes something
+must be repeatable or offer `findOutcome`, or the process does not start. That asks the outside system about the
+idempotency key after an interruption and after every error, also one that the adapter calls a failure. If the
+change is there, the run goes on with its result. If not, an unclear call stays unclear, because the change may
+still arrive. This is not exactly-once
 execution, which no database can provide for an outside system: it is at most once for unsafe tools and
 at least once, with a stable idempotency key, for the rest.
 
@@ -160,7 +180,9 @@ at least once, with a stable idempotency key, for the rest.
 recomputes the hash, re-checks that requester and approver still have their permissions, and consumes
 the approval in the transaction that starts the call. One approval therefore permits one call. It
 expires after 24 hours. Whether people may approve their own runs' requests is a workspace setting,
-on by default because a workspace often has one member; each approval is audited either way.
+on by default because a workspace often has one member. Another setting, off by default, lets only people
+whose account has a second factor approve. Both are checked when a person answers and again at execution,
+and each approval is audited.
 
 **Asking another agent** is a tool call, defined with `defineHandoff` and carried out by the runtime
 (`packages/agent-runtime/src/handoff.ts`), so the tool list, the role, the mode, the budget and the record
@@ -195,7 +217,9 @@ model retries, parallel tools and state size, plus output size and calls per min
 Reaching one ends the run with that reason, even if the step catches the error. The token limit is
 checked before each model call and caps that call's output, so a run can pass it only by the size of its
 last prompt. Each workspace also has a monthly budget in US dollars, checked before each model call against
-the recorded cost estimates. Models without a known price do not count towards it.
+the recorded cost estimates. A model without a known price is not called, because nothing could limit it. The most a
+call can cost is recorded before the call, and the real figure replaces it. So runs side by side see each other's calls,
+and a call whose answer is lost still counts, as an estimate.
 
 Owners and admins can set each agent for their workspace: on or off, one model for every run, and lower
 limits for tokens, minutes and dollars, and its mode. Apart from the mode, settings never widen what an agent may do. Each change is a new row
@@ -205,7 +229,7 @@ get one mail a month when 80% of the budget is used.
 
 **Models.** The runtime knows one small interface. The adapter supports Anthropic and OpenAI; a provider
 without a key is unavailable and says so. Usage is recorded per call. Cost is an estimate from the price
-table in `apps/worker/src/prices.ts`; a model missing there shows an unknown cost, not zero. **Real calls have only gone to a
+table in `apps/worker/src/prices.ts`; `MODEL_PRICES` adds more, and a model in neither is refused. **Real calls have only gone to a
 free model through OpenRouter.** Anthropic and OpenAI have not been tried.
 
 **Streaming** uses Server-Sent Events ([ADR 6](adr/0006-server-sent-events.md)). Events carry a
@@ -365,6 +389,10 @@ Decided in code:
   send an agent somewhere else. The free text itself can carry what a report says, as in every handoff.
 - A part whose basis is missing is left out and named. Without any report the model is not asked for an answer.
 - A finding needs a passage that stands in one text of a report. Conflicts are shown and not settled.
+- How certain a finding is: `verified`, `probable`, `unverified` or `conflicting`. Code reads it from the place of the
+  passage in the report (`supervisor/grades.ts`), and the weakest passage counts. The model cannot raise it. Whether its
+  sentence follows from the passage is not checked, and the page says so.
+- What a report calls a weak guess, or disputed, is listed under the summary in any case.
 
 ### Incident Response (*built for Prometheus and Loki; ran with a free real model*)
 
@@ -384,6 +412,8 @@ Decided in code:
 - "No later" allows two points of the series, because sources are not read at the same instant. Rates and
   percentiles look back over four minutes, so they get four minutes more. A release or restart that came later
   weakens the cause, whatever else supports it. What began only after the symptom does not count against a cause.
+- A version and a restart that began at one moment are one event. A restart alone is no strong cause if a new version
+  explains it. A cause that rests on a new version has to name it.
 - With no change at all, the model is not asked for an explanation.
 - When what changed names a pod or comes from the cluster, and it was within the last half hour, it asks
   **DevOps** once. The answer stands apart in the report. It shows the cluster as it is now, so it makes no

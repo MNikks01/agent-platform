@@ -32,7 +32,7 @@ export function Budget({ spent }: { spent: number }) {
           ? 'It is used up, so runs that need a model stop.'
           : share >= 80
             ? 'Most of it is used. Owners were told by mail. Runs that need a model stop at the limit.'
-            : 'An estimate from list prices, not a bill. Models without a known price are left out.'}
+            : 'An estimate from list prices, not a bill. Models without a known price are refused.'}
       </p>
     </section>
   );

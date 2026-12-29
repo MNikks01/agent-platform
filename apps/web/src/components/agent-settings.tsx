@@ -99,7 +99,7 @@ function SettingsForm({ agent, settings }: { agent: Agent; settings: Settings })
         </Field>
         <Field
           label="Most dollars for one run"
-          hint="Estimated from list prices. The last answer can pass it, and models without a known price are not counted."
+          hint="Estimated from list prices. The last answer can pass it. Models without a known price are refused."
         >
           {(ids) => (
             <input

@@ -17,7 +17,7 @@ export const agentSettingsInput = z.object({
     .nullable(),
   maxTokens: z.number().int().min(1_000).max(10_000_000).nullable(),
   maxMinutes: z.number().int().min(1).max(600).nullable(),
-  /** Estimated from list prices. Models without a known price are not counted. */
+  /** Estimated from list prices. Models without a known price are refused. */
   maxCostUsd: z.number().min(0.01).max(10_000).nullable(),
 });
 /** `version` is the one that was changed, so nobody overwrites a change they have not seen. */

@@ -6,6 +6,7 @@ import { findSettings } from './settings.ts';
 import { canonicalJson, sha256, storable } from './json.ts';
 import { insertExecution, type Caller } from './start.ts';
 import {
+  approvalProblem,
   currentRole,
   lockExecution,
   updateExecution,
@@ -13,7 +14,7 @@ import {
   type ExecutionRef,
 } from './store.ts';
 
-const { agentExecution, approval, workspace } = schema;
+const { agentExecution, approval } = schema;
 
 /** What people do to runs. Each returns what must be queued; the caller queues it after commit. */
 
@@ -145,13 +146,12 @@ export async function decideApproval(
       if (!roleHasPermission(role, request!.requiredPermission)) {
         throw new AppError('FORBIDDEN', 'You cannot approve what your own role may not do');
       }
-      const [settings] = await tx
-        .select({ allowed: workspace.allowSelfApproval })
-        .from(workspace)
-        .where(eq(workspace.id, caller.workspaceId));
-      if (request!.requestedBy === caller.userId && !settings!.allowed) {
-        throw new AppError('FORBIDDEN', 'Someone else must approve this request');
-      }
+      const problem = await approvalProblem(tx, {
+        workspaceId: caller.workspaceId,
+        approver: caller.userId,
+        requestedBy: request!.requestedBy,
+      });
+      if (problem) throw new AppError('FORBIDDEN', problem);
     }
     const [decided] = await tx
       .update(approval)

@@ -9,6 +9,8 @@ type Run = (agent: Agent, input: object) => Promise<unknown>;
 
 export interface Case {
   name: string;
+  /** Tools without which a right answer would be a guess. */
+  needs?: string[];
   /** What is wrong with the agent's report. Nothing, when the case passes. */
   judge: (run: Run) => Promise<string[]>;
 }
@@ -35,9 +37,9 @@ const fingerprint = (...parts: (string | Buffer)[]) => {
   return hash.digest('hex').slice(0, 8);
 };
 
-/** Some prompts name the day, which does not make another version of them. */
+/** Some prompts name the day or the minute, which does not make another version of them. */
 export const promptVersion = (system: string) =>
-  fingerprint(system.replace(/\d{4}-\d{2}-\d{2}/g, 'DATE'));
+  fingerprint(system.replace(/\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}Z)?/g, 'DATE'));
 
 /** Changes with any file that says what a case holds, expects or how it is judged. */
 export function datasetOf(folders: URL[], files: URL[]): string {
@@ -56,7 +58,8 @@ export async function evaluate(
     model,
     modelName,
     parallel = false,
-  }: { model: LanguageModel; modelName: string; parallel?: boolean },
+    tries = 1,
+  }: { model: LanguageModel; modelName: string; parallel?: boolean; tries?: number },
   onResult: (result: EvaluationRun['cases'][number]) => void,
 ): Promise<Outcome> {
   const outcome: Outcome = {
@@ -74,32 +77,52 @@ export async function evaluate(
       return model.generate(request, ...rest);
     },
   };
-  const run: Run = async (agent, input) => {
-    outcome.agentId = agent.id;
-    outcome.agentVersion = agent.version;
-    const { output, usage } = await drive(agent, { ...input, model: modelName }, observed);
-    outcome.tokens = (outcome.tokens ?? 0) + usage.tokens;
-    outcome.costMicroUsd =
-      outcome.costMicroUsd === null || usage.costMicroUsd === null
-        ? null
-        : outcome.costMicroUsd + usage.costMicroUsd;
-    return output;
-  };
-  const judge = async ({ name, judge }: Case) => {
-    if (outcome.stopped) return;
+  const runWith =
+    (called: Set<string>): Run =>
+    async (agent, input) => {
+      outcome.agentId = agent.id;
+      outcome.agentVersion = agent.version;
+      const { output, usage, calls } = await drive(agent, { ...input, model: modelName }, observed);
+      for (const name of calls) called.add(name);
+      outcome.tokens = (outcome.tokens ?? 0) + usage.tokens;
+      outcome.costMicroUsd =
+        outcome.costMicroUsd === null || usage.costMicroUsd === null
+          ? null
+          : outcome.costMicroUsd + usage.costMicroUsd;
+      return output;
+    };
+  /** What went wrong in one try. Undefined when the model could not be asked. */
+  const attempt = async ({ judge, needs = [] }: Case): Promise<string[] | undefined> => {
+    const called = new Set<string>();
     try {
-      const result = { name, problems: await judge(run) };
-      outcome.cases.push(result);
-      onResult(result);
+      const problems = await judge(runWith(called));
+      const missing = needs.filter((name) => !called.has(name));
+      return [...problems, ...missing.map((name) => `it never used ${name}`)];
     } catch (error) {
       if (error instanceof RunError && UNREACHABLE.has(error.code)) {
         outcome.stopped = `${error.code}: ${error.message}`;
-        return;
+        return undefined;
       }
-      const result = { name, problems: [`the run failed: ${String(error)}`] };
-      outcome.cases.push(result);
-      onResult(result);
+      return [`the run failed: ${String(error)}`];
     }
+  };
+  const judge = async (test: Case) => {
+    const problems = new Set<string>();
+    let passed = 0;
+    for (let i = 0; i < tries; i++) {
+      if (outcome.stopped) return;
+      const found = await attempt(test);
+      if (!found) return;
+      if (!found.length) passed++;
+      for (const problem of found) problems.add(problem);
+    }
+    const result = {
+      name: test.name,
+      problems: [...problems],
+      ...(tries > 1 && { tries, passed }),
+    };
+    outcome.cases.push(result);
+    onResult(result);
   };
   if (parallel) await Promise.all(cases.map(judge));
   else for (const test of cases) await judge(test);

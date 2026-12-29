@@ -1,4 +1,5 @@
 import {
+  createRegistry,
   defineAgent,
   defineHandoff,
   defineTool,
@@ -16,11 +17,11 @@ import {
 import { diagnosticAgent } from '@platform/agents/diagnostic';
 import { EXECUTION_STATUSES, type Mode } from '@platform/contracts';
 import { schema, withContext } from '@platform/database';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { createRoster } from '@platform/messaging';
+import { createGuard, createRoster } from '@platform/messaging';
 import pg from 'pg';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
@@ -106,6 +107,21 @@ const work = (...args: Parameters<Runtime['worker']>) => (worker = r.worker(...a
 afterEach(async () => {
   await worker?.stop();
   worker = undefined;
+});
+
+const costing = (costMicroUsd: number | null, asked: string[] = []): LanguageModel => ({
+  generate: ({ model }) => {
+    asked.push(model);
+    return Promise.resolve({
+      text: '',
+      object: undefined,
+      toolCalls: [],
+      finishReason: 'stop',
+      inputTokens: 400,
+      outputTokens: 100,
+      costMicroUsd,
+    });
+  },
 });
 
 describe('lifecycle', () => {
@@ -274,7 +290,7 @@ describe('limits', () => {
     expect(usage.every((row) => row.durationMs !== null && row.error === null)).toBe(true);
   });
 
-  it('records a model call without an answer, but not one that a person stopped', async () => {
+  it('records a model call without an answer, and counts the most it can cost if nobody knows', async () => {
     const agent = testAgent([], {
       async first({ generate }) {
         await generate({ model: 'test/slow', system: '', messages: [] });
@@ -299,8 +315,21 @@ describe('limits', () => {
     expect(call!.durationMs).toBeGreaterThanOrEqual(50);
     await failing.stop();
 
+    const estimate = (_model: string, input: number, output: number) => input + output;
+    const silent = work([agent], {
+      estimate,
+      generate: () => Promise.reject(new RunError('MODEL_NO_ANSWER', 'silence')),
+    });
+    const lost = await r.start(agent, {});
+    await r.waitFor(lost, 'FAILED');
+    expect(await calls(lost)).toMatchObject([
+      { error: 'MODEL_NO_ANSWER', isEstimate: true, outputTokens: 8_192, costMicroUsd: 8_193 },
+    ]);
+    await silent.stop();
+
     let asked = false;
     work([agent], {
+      estimate,
       generate: () => {
         asked = true;
         return new Promise(() => {});
@@ -310,13 +339,85 @@ describe('limits', () => {
     await vi.waitFor(() => expect(asked).toBe(true), 10_000);
     await r.cancel(stopped);
     await r.waitFor(stopped, 'CANCELLED');
-    expect(await calls(stopped)).toEqual([]);
+    expect(await calls(stopped)).toMatchObject([
+      { error: null, isEstimate: true, costMicroUsd: 8_193 },
+    ]);
+  });
+
+  it('lets the application settle an estimate once, and change nothing else', async () => {
+    const agent = testAgent([], {
+      async first({ generate }) {
+        await generate({ model: 'test/one', system: '', messages: [] });
+        return { done: null };
+      },
+    });
+    work([agent], costing(7));
+    const id = await r.start(agent, {});
+    await r.waitFor(id, 'COMPLETED');
+    const changed = await withContext(r.db, r.owner, (tx) =>
+      tx
+        .update(schema.usageRecord)
+        .set({ costMicroUsd: 0 })
+        .where(eq(schema.usageRecord.executionId, id))
+        .returning(),
+    );
+    expect(changed).toEqual([]);
+  });
+
+  it('counts the calls in progress, so that runs side by side keep the budget', async () => {
+    const agent = testAgent([], {
+      async first({ generate }) {
+        await generate({ model: 'test/one', system: '', messages: [] });
+        return { done: null };
+      },
+    });
+    const admin = new pg.Client(r.adminUrl);
+    await admin.connect();
+    await admin.query(`update usage_record set created_at = now() - interval '32 days'`);
+    const setBudget = (monthlyBudgetUsd: number) =>
+      withContext(r.db, r.owner, (tx) => tx.update(schema.workspace).set({ monthlyBudgetUsd }));
+    await setBudget(1);
+    let asked = 0;
+    work([agent], {
+      // Room for three of five.
+      estimate: () => 400_000,
+      generate: () => {
+        asked++;
+        return new Promise(() => {});
+      },
+    });
+    const ids = await Promise.all(Array.from({ length: 5 }, () => r.start(agent, {})));
+    await vi.waitFor(async () => {
+      const runs = await withContext(r.db, r.owner, (tx) =>
+        tx
+          .select({ status: schema.agentExecution.status, error: schema.agentExecution.error })
+          .from(schema.agentExecution)
+          .where(inArray(schema.agentExecution.id, ids)),
+      );
+      const refused = runs.filter(({ error }) => error?.code === 'BUDGET_REACHED');
+      expect([asked, refused.length]).toEqual([3, 2]);
+    }, 15_000);
+    await Promise.all(
+      ids.map((id) =>
+        r.cancel(id).catch(() => {
+          // The two that were refused have ended.
+        }),
+      ),
+    );
+    await admin.query(`update usage_record set created_at = now() - interval '32 days'`);
+    await admin.end();
+    await setBudget(50);
   });
 
   it('is on the list of workers until it stops', async () => {
     const agent = testAgent([], {});
     const present = async () =>
-      (await createRoster(r.redis).present()).filter(({ agents }) => agents.includes(agent.id));
+      (
+        await createRoster(
+          r.redis,
+          createGuard(() => undefined),
+        ).present()
+      ).filter(({ agents }) => agents.includes(agent.id));
     const worker = work([agent]);
     await vi.waitFor(async () =>
       expect(await present()).toEqual([expect.objectContaining({ places: 5 })]),
@@ -375,20 +476,6 @@ describe('settings of a workspace', () => {
         return { next: 'first', state };
       },
     });
-  const costing = (costMicroUsd: number | null, asked: string[] = []): LanguageModel => ({
-    generate: ({ model }) => {
-      asked.push(model);
-      return Promise.resolve({
-        text: '',
-        object: undefined,
-        toolCalls: [],
-        finishReason: 'stop',
-        inputTokens: 400,
-        outputTokens: 100,
-        costMicroUsd,
-      });
-    },
-  });
 
   it('stops a run at its own limit in dollars, and uses the model that was set', async () => {
     const agent = asking();
@@ -639,6 +726,10 @@ describe('approval', () => {
     const after = await r.waitFor(expired.id, 'FAILED');
     expect(after.run.error?.code).toBe('APPROVAL_EXPIRED');
     expect(after.approvals[0]?.status).toBe('EXPIRED');
+    const audit = await withContext(r.db, r.owner, (tx) =>
+      tx.select().from(auditLog).where(eq(auditLog.targetId, expired.request.id)),
+    );
+    expect(audit.map((row) => row.action)).toEqual(['approval.expired']);
     expect(test.effects).toEqual([]);
   });
 
@@ -719,6 +810,46 @@ describe('approval', () => {
     await allow(true);
     expect(run.error?.code).toBe('APPROVAL_INVALID');
     expect(test.effects).toEqual([]);
+  });
+
+  it('can require a second factor, also after the approval', async () => {
+    const test = risky();
+    const first = work([test.agent]);
+    const need = (approvalNeedsSecondFactor: boolean) =>
+      withContext(r.db, r.owner, (tx) =>
+        tx.update(schema.workspace).set({ approvalNeedsSecondFactor }),
+      );
+    const protect = (userId: string, twoFactorEnabled: boolean) =>
+      r.db.update(schema.user).set({ twoFactorEnabled }).where(eq(schema.user.id, userId));
+    const admin = await r.addMember('ADMIN');
+    await need(true);
+    try {
+      const { id, request } = await pause(test);
+      await expect(r.decide(request.id, 'approve', admin)).rejects.toThrow('second factor');
+      await protect(admin.userId, true);
+      await r.decide(request.id, 'approve', admin);
+      await r.waitFor(id, 'COMPLETED');
+      expect(test.effects).toHaveLength(1);
+      await first.stop();
+
+      const again = risky();
+      const second = work([again.agent]);
+      const later = await pause(again);
+      await second.stop();
+      await r.decide(later.request.id, 'approve', admin);
+      await protect(admin.userId, false);
+      work([again.agent]);
+      const { run } = await r.waitFor(later.id, 'FAILED');
+      expect(run.error?.code).toBe('APPROVAL_INVALID');
+      expect(again.effects).toEqual([]);
+
+      // Saying no never needs one.
+      const refused = await pause(again);
+      await r.decide(refused.request.id, 'reject', admin);
+      await r.cancel(refused.id);
+    } finally {
+      await need(false);
+    }
   });
 
   it('counts one of several answers that arrive together', async () => {
@@ -833,7 +964,7 @@ describe('execution modes', () => {
   const versatile = (defaultMode?: Mode) => {
     const effects: string[] = [];
     const tools = (['reads', 'prepares', 'changes'] as const).map((effect) =>
-      testTool({ name: effect, effect }, async () => {
+      testTool({ name: effect, effect, repeatable: true }, async () => {
         effects.push(effect);
         return effect;
       }),
@@ -928,7 +1059,9 @@ describe('execution modes', () => {
     const agent = testAgent(
       [
         testTool({ name: 'read' }, async () => page),
-        testTool({ name: 'changes', effect: 'changes' }, async () => effects.push('changes')),
+        testTool({ name: 'changes', effect: 'changes', repeatable: true }, async () =>
+          effects.push('changes'),
+        ),
         testTool({ name: 'guarded', risk: 'high' }, async () => effects.push('guarded')),
       ],
       {
@@ -987,10 +1120,14 @@ describe('crash recovery', () => {
     });
 
   /** A run whose worker vanished during its first tool call. */
-  const interrupted = async (repeatable: boolean) => {
+  const interrupted = async (
+    repeatable: boolean,
+    findOutcome?: NonNullable<ToolDefinition['findOutcome']>,
+  ) => {
     const keys: string[] = [];
     let hang = true;
-    const tool = testTool({ repeatable, timeoutMs: 60_000 }, async (_input, context) => {
+    const more = { repeatable, timeoutMs: 60_000, ...(findOutcome && { findOutcome }) };
+    const tool = testTool(more, async (_input, context) => {
       keys.push(context.idempotencyKey);
       if (hang) await new Promise(() => {});
       return 'ok';
@@ -1033,6 +1170,88 @@ describe('crash recovery', () => {
     expect(run.error?.code).toBe('TOOL_OUTCOME_UNKNOWN');
     expect(calls[0]?.status).toBe('UNKNOWN');
     expect(keys).toHaveLength(1);
+  });
+
+  it('asks the outside system how an interrupted call ended, and goes on if it was done', async () => {
+    const asked: string[] = [];
+    const { id, keys } = await interrupted(false, async (_input, { idempotencyKey }) => {
+      asked.push(idempotencyKey);
+      return { output: 'found' };
+    });
+    const { run, calls } = await r.waitFor(id, 'COMPLETED');
+    expect(run.output).toBe('found');
+    expect(calls).toMatchObject([{ status: 'SUCCEEDED', output: 'found' }]);
+    expect(keys).toHaveLength(1);
+    expect(asked).toEqual(keys);
+  });
+
+  it.each([
+    ['finds nothing, because it may still come', async () => undefined],
+    ['does not answer', () => Promise.reject(new ToolError('UNREACHABLE', 'No answer'))],
+  ])('leaves an interrupted call to a person if the outside system %s', async (_, findOutcome) => {
+    const { id, keys } = await interrupted(false, findOutcome);
+    const { run, calls } = await r.waitFor(id, 'FAILED');
+    expect(run.error?.code).toBe('TOOL_OUTCOME_UNKNOWN');
+    expect(calls[0]?.status).toBe('UNKNOWN');
+    expect(keys).toHaveLength(1);
+  });
+
+  /** An adapter that makes its change, and then ends in some other way than by answering. */
+  const acting = (end: () => Promise<unknown>, more: Partial<ToolDefinition> = {}) => {
+    const done = new Map<string, unknown>();
+    const change = testTool(
+      {
+        findOutcome: async (_input, { idempotencyKey }) =>
+          done.has(idempotencyKey) ? { output: done.get(idempotencyKey) } : undefined,
+        ...more,
+      },
+      (_input, { idempotencyKey }) => {
+        done.set(idempotencyKey, 'changed');
+        return end();
+      },
+    );
+    // Tries again when it is told that nothing happened, as a model would.
+    const agent = testAgent([change], {
+      async first({ callByName }) {
+        const once = () => callByName('test.tool', { target: 'x' });
+        return { done: await once().catch(once) };
+      },
+    });
+    return { agent, done };
+  };
+
+  it.each([
+    ['never answers', () => new Promise(() => {}), { timeoutMs: 300 }],
+    [
+      'calls its timeout a failure',
+      () => Promise.reject(new ToolError('TIMEOUT', 'It took too long')),
+      {},
+    ],
+  ])('does not make a change twice when the adapter %s', async (_, end, more) => {
+    const { agent, done } = acting(end, more);
+    work([agent]);
+    const { run, calls } = await r.waitFor(await r.start(agent, {}), 'COMPLETED');
+    expect(run.output).toBe('changed');
+    expect(done.size).toBe(1);
+    expect(calls).toHaveLength(1);
+  });
+
+  it('believes a failure only if the outside system could be asked', async () => {
+    const end = () => Promise.reject(new ToolError('TIMEOUT', 'It took too long'));
+    const findOutcome = () => Promise.reject(new Error('No answer'));
+    const { agent, done } = acting(end, { findOutcome });
+    work([agent]);
+    const { run } = await r.waitFor(await r.start(agent, {}), 'FAILED');
+    expect(run.error?.code).toBe('TOOL_OUTCOME_UNKNOWN');
+    expect(done.size).toBe(1);
+  });
+
+  it('refuses at the start a tool that makes changes and cannot be asked about them', () => {
+    const change = (more: Partial<ToolDefinition>) =>
+      createRegistry([testAgent([testTool({ effect: 'changes', ...more }, async () => null)], {})]);
+    expect(() => change({})).toThrow('cannot say whether it did');
+    expect(change({ repeatable: true }).size).toBe(1);
+    expect(change({ findOutcome: async () => undefined }).size).toBe(1);
   });
 
   it('does not record a failure for a call it stopped only because the worker froze', async () => {

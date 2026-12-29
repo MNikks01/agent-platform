@@ -31,22 +31,24 @@ can connect systems, change settings of agents and decide approvals. The server 
 
 The run page shows the code and a sentence.
 
-| Code                                          | Meaning                                             | Do                                                                                         |
-| --------------------------------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `MODEL_UNAVAILABLE`                           | No key for the provider of this model               | Choose another model, or set the key and deploy the same version                           |
-| `MODEL_KEY_REJECTED`                          | The provider refuses the key                        | Replace the key                                                                            |
-| `MODEL_NO_CREDIT`                             | The account at the provider is empty                | Add credit, or choose another model                                                        |
-| `MODEL_FAILED`                                | The provider did not answer after several tries     | Look at the speed and errors of models under Performance. Start again later                |
-| `MODEL_OUTPUT_INVALID`                        | The model did not keep to the form asked for        | Start again. If it repeats, choose a stronger model                                        |
-| `BUDGET_REACHED`                              | The workspace's budget for the month is used up     | Raise it under Settings, or wait for the first of the month, UTC                           |
-| `COST_LIMIT`, `TOKEN_LIMIT`                   | The limit of one run is reached                     | Ask for less in one run, or raise the limit in the agent's settings, up to the agent's own |
-| `STEP_LIMIT`, `TOOL_CALL_LIMIT`, `TIME_LIMIT` | The run took too many steps, calls or minutes       | Ask for less in one run                                                                    |
-| `STATE_LIMIT`                                 | The run collected more than it can keep             | Ask for less in one run                                                                    |
-| `AGENT_VERSION_CHANGED`                       | A new version was deployed during the run           | Start again                                                                                |
-| `TOOL_OUTCOME_UNKNOWN`                        | A worker died during a call that must not run twice | Check outside what happened, then decide whether to start again                            |
-| `WORKER_LOST`                                 | One step was interrupted five times                 | Read the worker's log. For example, it may have run out of memory                          |
-| `STEP_NOT_REPEATABLE`, `INTERNAL`             | A fault in the platform                             | Escalate with the id of the run                                                            |
-| `MODE_FORBIDS`, `PERMISSION_DENIED`           | The mode or the person's role does not allow a tool | Change the mode, or have somebody with the right start the run                             |
+| Code                                          | Meaning                                                                                                                     | Do                                                                                         |
+| --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `MODEL_UNAVAILABLE`                           | No key for the provider of this model                                                                                       | Choose another model, or set the key and deploy the same version                           |
+| `MODEL_PRICE_UNKNOWN`                         | No budget could limit this model                                                                                            | Choose another model, or add its price to `MODEL_PRICES` and deploy the same version       |
+| `MODEL_KEY_REJECTED`                          | The provider refuses the key                                                                                                | Replace the key                                                                            |
+| `MODEL_NO_ANSWER`                             | The provider fell silent, or its answer could not be read. It may have charged for the call, so the costs count an estimate | Look at the provider's status page, then start the run again                               |
+| `MODEL_NO_CREDIT`                             | The account at the provider is empty                                                                                        | Add credit, or choose another model                                                        |
+| `MODEL_FAILED`                                | The provider did not answer after several tries                                                                             | Look at the speed and errors of models under Performance. Start again later                |
+| `MODEL_OUTPUT_INVALID`                        | The model did not keep to the form asked for                                                                                | Start again. If it repeats, choose a stronger model                                        |
+| `BUDGET_REACHED`                              | The workspace's budget for the month is used up                                                                             | Raise it under Settings, or wait for the first of the month, UTC                           |
+| `COST_LIMIT`, `TOKEN_LIMIT`                   | The limit of one run is reached                                                                                             | Ask for less in one run, or raise the limit in the agent's settings, up to the agent's own |
+| `STEP_LIMIT`, `TOOL_CALL_LIMIT`, `TIME_LIMIT` | The run took too many steps, calls or minutes                                                                               | Ask for less in one run                                                                    |
+| `STATE_LIMIT`                                 | The run collected more than it can keep                                                                                     | Ask for less in one run                                                                    |
+| `AGENT_VERSION_CHANGED`                       | A new version was deployed during the run                                                                                   | Start again                                                                                |
+| `TOOL_OUTCOME_UNKNOWN`                        | A worker died during a call that must not run twice                                                                         | Check outside what happened, then decide whether to start again                            |
+| `WORKER_LOST`                                 | One step was interrupted five times                                                                                         | Read the worker's log. For example, it may have run out of memory                          |
+| `STEP_NOT_REPEATABLE`, `INTERNAL`             | A fault in the platform                                                                                                     | Escalate with the id of the run                                                            |
+| `MODE_FORBIDS`, `PERMISSION_DENIED`           | The mode or the person's role does not allow a tool                                                                         | Change the mode, or have somebody with the right start the run                             |
 
 ## Recovery
 

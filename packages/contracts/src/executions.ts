@@ -172,6 +172,8 @@ export const usageSummary = z.object({
       calls: z.number(),
       inputTokens: z.number(),
       outputTokens: z.number(),
+      /** Calls without an answer. The cost counts the most that each can have cost, the tokens do not. */
+      unanswered: z.number(),
       estimatedCostUsd: z.number().nullable(),
     }),
   ),

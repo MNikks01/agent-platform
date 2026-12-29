@@ -9,7 +9,8 @@ usage() {
 platform.sh init APP_DOMAIN API_DOMAIN BACKUP_KEY   writes .env with new secrets
 platform.sh deploy VERSION                          backs up, migrates, starts; returns to the old version on failure
 platform.sh rollback                                starts the version before this one
-platform.sh backup                                  writes an encrypted copy of the database
+platform.sh backup                                  writes an encrypted copy of the database, and one to the bucket if set
+platform.sh fetch NAME                              brings a backup back from the bucket
 platform.sh restore FILE KEY_FILE                   replaces the database with a backup
 platform.sh reseal                                  encrypts connections with the first of ENCRYPTION_KEYS
 platform.sh check                                   looks for trouble; reports to ALERT_URL if that is set
@@ -23,7 +24,8 @@ current() { cat .version 2>/dev/null || true; }
 compose() { VERSION=${VERSION:-$(current)} docker compose --env-file .env -f compose.yml "$@"; }
 psql() { compose exec -T postgres psql -U postgres -v ON_ERROR_STOP=1 -q "$@"; }
 is_ready() {
-  curl --silent --fail --max-time 10 --output /dev/null "https://$(setting API_DOMAIN)/health/ready" &&
+  # Without Redis the API answers "degraded". It keeps working, but it is not what a deployment should end with.
+  [[ $(curl --silent --fail --max-time 10 "https://$(setting API_DOMAIN)/health/ready") == *'"status":"ok"'* ]] &&
     curl --silent --fail --max-time 10 --output /dev/null "https://$(setting APP_DOMAIN)/sign-in"
 }
 
@@ -48,6 +50,11 @@ ENCRYPTION_KEYS=$(openssl rand -base64 32)
 AUDIT_SIGNING_KEY=$(openssl genpkey -algorithm ed25519 -outform DER | openssl base64 -A)
 # Public half of the backup key. The private half must not be on this server.
 BACKUP_KEY=$3
+# A bucket for copies of the backups, as https://<host>/<bucket>. Without it they are only on this disk.
+BACKUP_BUCKET_URL=
+BACKUP_BUCKET_REGION=us-east-1
+BACKUP_BUCKET_ACCESS_KEY_ID=
+BACKUP_BUCKET_SECRET_ACCESS_KEY=
 
 # Fill these in.
 SMTP_URL=
@@ -55,9 +62,13 @@ MAIL_FROM="Agent Platform <no-reply@$1>"
 ANTHROPIC_API_KEY=
 OPENAI_API_KEY=
 OPENROUTER_API_KEY=
+# Prices of further models: <provider>/<model>=<dollars per million tokens in>:<out>, with commas.
+MODEL_PRICES=
 TAVILY_API_KEY=
 E2B_API_KEY=
-# A bucket with object lock, for copies of the audit log that nobody can change.
+# A bucket with object lock, for copies of the audit log that nobody can change. Without one, whoever runs
+# this server can rewrite the log unnoticed. If you accept that, write AUDIT_ARCHIVE=off.
+AUDIT_ARCHIVE=required
 AUDIT_ARCHIVE_URL=
 AUDIT_ARCHIVE_REGION=us-east-1
 AUDIT_ARCHIVE_ACCESS_KEY_ID=
@@ -82,6 +93,31 @@ backup() {
     rm -- "$old"
   done
   say "wrote $file"
+  [ -n "$(setting BACKUP_BUCKET_URL)" ] || return 0
+  # Without the copy the backup is still good, so this must not stop a deployment. `check` tells.
+  if bucket --upload-file "$file" "$(setting BACKUP_BUCKET_URL)/$(basename "$file")" >/dev/null; then
+    touch backups/.copied
+    say 'copied it to the bucket'
+  else
+    say 'could not copy it to the bucket' >&2
+  fi
+}
+
+# The key goes through standard input, because everybody on the server can read the arguments of a command.
+bucket() {
+  printf 'user = "%s:%s"\n' "$(setting BACKUP_BUCKET_ACCESS_KEY_ID)" "$(setting BACKUP_BUCKET_SECRET_ACCESS_KEY)" |
+    curl --config - --silent --show-error --fail --max-time 3600 \
+      --aws-sigv4 "aws:amz:$(setting BACKUP_BUCKET_REGION):s3" "$@"
+}
+
+fetch() {
+  [ $# -eq 1 ] || usage
+  local name
+  name=$(basename "$1")
+  mkdir -p backups && chmod 700 backups
+  bucket --output "backups/$name.partial" "$(setting BACKUP_BUCKET_URL)/$name" || fail 'the bucket does not give this file'
+  mv "backups/$name.partial" "backups/$name"
+  say "wrote backups/$name"
 }
 
 start() {
@@ -94,14 +130,36 @@ start() {
   return 1
 }
 
+# A run cannot go on with another version of its agent, so a release that brings one ends it.
+ending() {
+  local versions
+  versions=$(VERSION=$1 compose run --rm --no-deps -T worker node --input-type=module -e "
+    import { createAgents } from './packages/agents/src/index.ts';
+    console.log([...createAgents().values()].map(({ id, version }) => id + ' ' + version).join(','));") || return 1
+  psql -d platform -At -v versions="$versions" <<'SQL'
+select count(*) from agent_execution where finished_at is null
+  and agent_id || ' ' || agent_version <> all (string_to_array(:'versions', ','))
+SQL
+}
+
 deploy() {
   [ $# -eq 1 ] || usage
-  local new=$1 old
+  local new=$1 old lost
   old=$(current)
   [ -n "$(setting SMTP_URL)" ] || fail 'SMTP_URL is empty. Nobody could verify their email address'
+  [ -n "$(setting AUDIT_ARCHIVE_URL)" ] || [ "$(setting AUDIT_ARCHIVE)" = off ] ||
+    fail 'AUDIT_ARCHIVE_URL is empty. Set a bucket, or AUDIT_ARCHIVE=off to do without copies of the audit log'
   VERSION=$new compose pull --quiet --policy missing || fail "version $new cannot be fetched"
   VERSION=$new compose up --detach --wait postgres redis
-  [ -z "$old" ] || backup
+  if [ -n "$old" ]; then
+    if lost=$(ending "$new"); then
+      [ "$lost" = 0 ] || say "$lost unfinished runs belong to other versions of their agents and will end. Ctrl+C stops here"
+      [ "$lost" = 0 ] || sleep "${GRACE_SECONDS:-10}"
+    else
+      say 'could not count the runs that this version ends' >&2
+    fi
+    backup
+  fi
   # The old version keeps running meanwhile: migrations only add (docs/database-design.md).
   VERSION=$new compose run --rm migrate || fail 'migration failed. The old version is still running'
   if start "$new"; then
@@ -110,7 +168,7 @@ deploy() {
     say "version $new is running"
     return
   fi
-  VERSION=$new compose logs --tail 30 api worker web >&2 || true
+  VERSION=$new compose logs --tail 30 api worker signer web >&2 || true
   [ -n "$old" ] && [ "$old" != "$new" ] || fail "version $new did not start"
   start "$old" || fail "version $new did not start, and neither did $old. Look at: docker ps -a"
   fail "version $new did not start. Version $old is running again"
@@ -143,7 +201,7 @@ restore() {
   read -r -p 'This replaces everything in the database. Type "replace" to go on: ' answer
   [ "$answer" = replace ] || fail 'nothing was changed'
   backup
-  compose stop api worker web
+  compose stop api worker signer web
   psql -d postgres -c 'drop database platform with (force)' -c 'create database platform'
   compose exec -T postgres pg_restore -U postgres -d platform --exit-on-error <"$plain"
   # Brings an older backup up to date with the version that runs.
@@ -154,10 +212,31 @@ restore() {
   say 'restored'
 }
 
+# What a container that looks healthy can still leave undone. One line for each kind of trouble.
+waiting() {
+  local signed=false copied=false
+  [ -z "$(setting AUDIT_SIGNING_KEY)" ] || signed=true
+  [ -z "$(setting AUDIT_ARCHIVE_URL)" ] || copied=true
+  psql -d platform -At -v signed="$signed" -v copied="$copied" <<'SQL'
+select 'runs lost their worker, and nobody takes them over' where exists (
+  select from agent_execution where status = 'RUNNING' and lease_expires_at < now() - interval '5 minutes')
+union all select 'runs have waited for more than 30 minutes' where exists (
+  select from agent_execution where status = 'QUEUED' and queued_at < now() - interval '30 minutes')
+union all select 'mail is not sent' where exists (
+  select from email_outbox where attempts = 0 and failed_at is null and created_at < now() - interval '5 minutes')
+union all select 'the audit log is not sealed' where exists (
+  select from audit_log where seal is null and created_at < now() - interval '2 minutes')
+union all select 'seals of the audit log are not signed' where :'signed' and exists (
+  select from audit_seal where signature is null and sealed_at < now() - interval '5 minutes')
+union all select 'the audit log is not copied to its bucket' where :'copied' and exists (
+  select from audit_seal where archived_at is null and sealed_at < now() - interval '1 hour')
+SQL
+}
+
 check() {
-  local problems='' service state newest used url
+  local problems='' service state newest used url slow
   add() { problems+="$1"$'\n'; }
-  for service in caddy web api worker postgres redis; do
+  for service in caddy web api worker signer postgres redis; do
     state=$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' \
       "$(compose ps --all --quiet "$service")" 2>/dev/null) || state=missing
     case $state in healthy | running) ;; *) add "$service is $state" ;; esac
@@ -170,6 +249,11 @@ check() {
   [ "$used" -lt "${MAX_DISK_PERCENT:-85}" ] || add "the disk is $used% full"
   newest=$(find backups -name '*.dump.age' -mmin -1560 2>/dev/null | head -1) || true
   [ -n "$newest" ] || add 'there is no backup from the last 26 hours'
+  if [ -n "$(setting BACKUP_BUCKET_URL)" ] && [ -z "$(find backups/.copied -mmin -1560 2>/dev/null)" ]; then
+    add 'no backup was copied to the bucket in the last 26 hours'
+  fi
+  if ! slow=$(waiting); then slow='the database cannot be asked'; fi
+  [ -z "$slow" ] || add "$slow"
   url=$(setting ALERT_URL)
   if [ -z "$problems" ]; then
     say 'all good'
@@ -185,7 +269,7 @@ command=${1:-}
 [ $# -eq 0 ] || shift
 case $command in
   init) init "$@" ;;
-  deploy | rollback | backup | restore | reseal | check)
+  deploy | rollback | backup | fetch | restore | reseal | check)
     [ -f .env ] || fail 'run init first'
     "$command" "$@"
     ;;

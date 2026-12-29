@@ -1,6 +1,7 @@
 # 13. Audit seals are signed, and copied to storage that nobody can overwrite
 
 Status: accepted, 28 December 2026. Extends [ADR 12](0012-sealed-audit-log.md), which decided against signatures.
+[ADR 16](0016-separate-signer.md) moved signing and copying from the worker to a process of its own.
 The owner asked for them, for outside storage and for separate rights to verify.
 
 **Decision.** The worker signs the hash of each seal with an Ed25519 key that neither the database nor the API

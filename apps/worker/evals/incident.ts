@@ -11,6 +11,8 @@ const connect = (url: string) => ({ url, credential: { type: 'none' as const } }
 await main(
   incidentCases.map((test) => ({
     name: test.name,
+    // A cause that was not measured is a guess.
+    ...(test.outcome.every((it) => it === 'likely_cause') && { needs: ['monitoring.metric'] }),
     judge: async (run) => {
       const systems = await startSystems(test);
       try {

@@ -5,7 +5,7 @@ import swagger from '@fastify/swagger';
 import swaggerUi from '@fastify/swagger-ui';
 import type { AgentRegistry } from '@platform/agent-runtime';
 import type { Database } from '@platform/database';
-import { createNotifier, createQueues, createRoster } from '@platform/messaging';
+import { createGuard, createNotifier, createQueues, createRoster } from '@platform/messaging';
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from 'fastify';
 import {
   jsonSchemaTransform,
@@ -16,10 +16,12 @@ import type { Redis } from 'ioredis';
 import { randomUUID } from 'node:crypto';
 import { registerAccessControl } from './common/access.ts';
 import { registerErrorHandling } from './common/errors.ts';
+import { createCounter, createLimitStore } from './common/limits.ts';
 import type { Config } from './config.ts';
 import { accountRoutes } from './modules/account.ts';
 import { approvalRoutes } from './modules/approvals.ts';
 import { auditRoutes } from './modules/audit.ts';
+import { createAccountLog } from './modules/account-log.ts';
 import { createAuth, registerAuthRoutes } from './modules/auth.ts';
 import { exportRoutes } from './modules/export.ts';
 import { performanceRoutes } from './modules/performance.ts';
@@ -71,12 +73,17 @@ export async function buildApp({
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
   });
+  const guard = createGuard((isAway, err) => {
+    if (isAway)
+      app.log.error({ err }, 'redis does not answer, so this process counts requests itself');
+    else app.log.info('redis answers again');
+  });
+  const count = createCounter(redis, guard);
   await app.register(rateLimit, {
-    redis,
-    nameSpace: 'rate-limit:',
+    store: createLimitStore(count),
     timeWindow: 60_000,
     max: config.RATE_LIMIT_PER_MINUTE,
-    // Ordinary traffic keeps flowing while Redis is down. Auth routes override this.
+    // Ordinary traffic keeps flowing while Redis is down. Routes that check a password override this.
     skipOnError: true,
   });
 
@@ -90,13 +97,14 @@ export async function buildApp({
 
   const queues = createQueues(redis);
   app.addHook('onClose', () => queues.close());
-  const runtime = { config, db, agents, notifier: createNotifier(queues, redis), log };
-  const auth = createAuth(config, db, log);
+  const runtime = { config, db, agents, notifier: createNotifier(queues, redis, guard), log };
+  const accounts = createAccountLog(db, log);
+  const auth = createAuth(config, db, log, accounts);
   await app.register(async (routes) => {
     // Inside this scope a route that does not declare who may call it stops startup.
     registerAccessControl(routes, auth, db);
     registerHealthRoutes(routes, db, redis);
-    registerAuthRoutes(routes, auth, config, redis);
+    registerAuthRoutes(routes, auth, config, { count, redis }, accounts);
     await routes.register(
       async (v1) => {
         await v1.register(accountRoutes(db, auth, config));
@@ -109,7 +117,7 @@ export async function buildApp({
         await v1.register(agentSettingsRoutes(db, agents));
         await v1.register(executionRoutes(runtime));
         await v1.register(approvalRoutes(runtime));
-        await v1.register(performanceRoutes(db, agents, createRoster(redis)));
+        await v1.register(performanceRoutes(db, agents, createRoster(redis, guard)));
         await v1.register(feedbackRoutes(db, agents));
         await v1.register(exportRoutes(db, config));
         await v1.register(streamRoutes(db, redis, agents));

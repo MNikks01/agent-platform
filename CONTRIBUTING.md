@@ -14,7 +14,7 @@ Nobody pushes to `main` or `development`; changes arrive by pull request.
 **Release.** Raise `version` in `package.json` on a `chore/` branch, merge it, then:
 
 ```bash
-gh pr create --base main --head development --title "chore(release): v0.3.0"
+gh pr create --base main --head development --title "chore(release): v0.4.0"
 ```
 
 **Hotfix.** For a fault in released code that cannot wait. Raise the patch version in the same branch.
@@ -74,8 +74,11 @@ Run most of it locally with `pnpm check`. Agent quality is measured apart, becau
 `pnpm eval:research`, `eval:engineering`, `eval:incident`, `eval:security`, `eval:devops`,
 `eval:architecture` and `eval:supervisor`. Run the one whose agent,
 prompts or cases you changed. Each result keeps the model, the agent's version, the commit and fingerprints of the
-prompts and of the cases. **Never change what a case expects only to make it pass.** A changed case shows as another
-version, and the test results page then says that the comparison needs care.
+prompts and of the cases. A model does not answer the same each time, so add `--tries 3` before a release: a case then
+passes only if it passes every time, and the result says how often it did. **Never change what a case expects only to make it pass.** A changed case shows as another
+version, and the test results page then says that the comparison needs care. When you raise the version of an agent,
+commit a new result with it: CI refuses an agent whose newest result is of another version, or passed less than 80% of its tries.
 
-GitHub does not enforce any of this, because no branch protection is set up: it shows a failed check but
-still allows the merge. Do not merge while a check is red.
+GitHub protects `main` and `development`, for the owner too: changes come through a pull request, `4. Everything needed
+has passed` has to be green, and nobody can force a push or delete the branch. It asks for no review, because one person
+cannot approve their own work.

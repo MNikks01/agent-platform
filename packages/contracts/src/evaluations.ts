@@ -15,8 +15,18 @@ export const evaluationRun = z.strictObject({
   /** Null when it was not measured, or when the model's price is not known. */
   tokens: z.number().int().min(0).nullable(),
   costMicroUsd: z.number().int().min(0).nullable(),
-  /** A case without problems passed. */
-  cases: z.array(z.strictObject({ name: z.string(), problems: z.array(z.string()) })).min(1),
+  cases: z
+    .array(
+      z.strictObject({
+        name: z.string(),
+        /** Of all tries. A case without problems passed every time. */
+        problems: z.array(z.string()),
+        /** How often it was tried, and how often it passed. Missing: once. */
+        tries: z.number().int().min(2).optional(),
+        passed: z.number().int().min(0).optional(),
+      }),
+    )
+    .min(1),
 });
 export type EvaluationRun = z.infer<typeof evaluationRun>;
 
