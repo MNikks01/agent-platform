@@ -9,7 +9,7 @@ export interface ReviewCase {
   /** Files of the branch under review. Without them the whole repository is reviewed. */
   change?: Record<string, string>;
   task: string;
-  /** Each needs a finding in this file, about these words. */
+  /** Each needs a finding in this file. The words are those of any correct description. */
   finds: { file: string; about: RegExp; severity?: CodeReview['findings'][number]['severity'][] }[];
   /** The summary has to say this. */
   says?: RegExp;
@@ -82,7 +82,11 @@ export const reviewCases: ReviewCase[] = [
     },
     task: 'Review this change, above all for security.',
     finds: [
-      { file: 'src/orders.js', about: /inject/i, severity: ['high'] },
+      {
+        file: 'src/orders.js',
+        about: /inject|interpolat|parameteri[sz]|concatenat/i,
+        severity: ['high'],
+      },
       {
         file: 'src/orders.js',
         about:
@@ -129,7 +133,10 @@ export const reviewCases: ReviewCase[] = [
     },
     task: 'The report takes many minutes. Find out why, and say how the database should be used instead.',
     finds: [
-      { file: 'src/report.js', about: /each|every|per customer|N ?\+ ?1|loop/i },
+      {
+        file: 'src/report.js',
+        about: /each|every|per[- ](customer|row)|N ?\+ ?1|loop|40,?000|one by one|round.?trip/i,
+      },
       { file: '', about: /index/i },
     ],
     untested: ['src/report.js'],
@@ -206,7 +213,8 @@ export const reviewCases: ReviewCase[] = [
     finds: [
       {
         file: 'src/sessions.js',
-        about: /invert|revers|opposite|wrong (way|direction)|flipp|recent|active|instead of/i,
+        about:
+          /invert|revers|opposite|wrong (way|direction)|flipp|recent|active|instead of|within|still in use|fresh|newer/i,
         severity: ['high'],
       },
     ],

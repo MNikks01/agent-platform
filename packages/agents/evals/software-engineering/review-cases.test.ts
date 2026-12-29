@@ -23,3 +23,20 @@ it('does not want alarm about a sound change, nor silence about untested files',
   const slow = scoreReview(caseOf('every row'), review([]));
   expect(slow.at(-1)).toBe('src/report.js is not named as untested');
 });
+
+it('knows a correct finding in other words', () => {
+  const finding = (file: string, problem: string) => ({ file, problem, severity: 'high' as const });
+  const orders = 'src/orders.js';
+  const open = finding(orders, 'Any customer can read the order of another customer.');
+  const text = finding(orders, 'The text is interpolated directly into the SQL string.');
+  const judged = scoreReview(caseOf('injection'), review([open, text]));
+  expect(judged).toEqual([]);
+  expect(scoreReview(caseOf('injection'), review([open]))).toHaveLength(1);
+  const mails = finding('src/queue.js', 'The process ends, losing every mail that waits.');
+  const untested = {
+    tests: 0,
+    total: 1,
+    files: [{ path: 'src/queue.js', lines: 17, neededBy: 1 }],
+  };
+  expect(scoreReview(caseOf('unknown'), { ...review([mails], 'A queue.'), untested })).toEqual([]);
+});
