@@ -72,6 +72,17 @@ export const securityReport = z.object({
   ),
   incidents: z.array(securityIncident),
   findings: z.array(securityFinding),
+  /** Only when it was asked for. Then nothing else was examined, and code wrote all of it. */
+  containment: z
+    .object({
+      member: z.string(),
+      /** `not_done` also covers a request that was rejected or that nobody decided in time. */
+      outcome: z.enum(['done', 'not_verified', 'not_done']),
+      text: z.string(),
+      at: time.nullable(),
+      notCovered: texts,
+    })
+    .optional(),
   unknowns: texts,
   followUps: texts,
 });

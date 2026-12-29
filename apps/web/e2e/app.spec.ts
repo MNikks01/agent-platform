@@ -987,6 +987,31 @@ test('an admin chooses what an agent may do, and sees the effect', async ({ page
   await expect(settings.getByLabel('What it may do')).toHaveValue('ADVISORY');
 });
 
+test('an owner ends their own sessions through the Security Analyst and signs in again', async ({
+  page,
+}) => {
+  const email = await signUp(page, 'Una');
+  await signIn(page, email);
+  await newWorkspace(page);
+  await page.getByRole('link', { name: 'Agents' }).click();
+  await page.getByRole('link', { name: 'Security Analyst' }).click();
+  const settings = page.getByRole('form', { name: 'Settings of Security Analyst' });
+  await settings.getByLabel('What it may do').selectOption('CONTROLLED');
+  await settings.getByRole('button', { name: 'Save settings' }).click();
+  await expect(page.getByText('Asks for approval every time')).toBeVisible();
+  await page.getByLabel('Member whose sessions to end').fill(email);
+  await page.getByRole('button', { name: 'Start run' }).click();
+  await expect(page.getByRole('heading', { name: `Run sessions.end on ${email}?` })).toBeVisible();
+  await inspect(page, 'end-sessions-approval');
+  await page.getByRole('button', { name: 'Approve once' }).click();
+  // Their own session is one of those that ended.
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  await signIn(page, email);
+  await expect(page.getByText('Ended, and checked')).toBeVisible();
+  await expect(page.getByText(/The session from before no longer gets into/)).toBeVisible();
+  await inspect(page, 'end-sessions');
+});
+
 test('the overview, usage, agent and audit screens show what really happened', async ({ page }) => {
   await signIn(page, await signUp(page, 'Uma'));
   await newWorkspace(page);

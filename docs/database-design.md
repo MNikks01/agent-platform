@@ -58,6 +58,8 @@ erDiagram
     uuid workspace_id PK
     uuid user_id PK
     enum role
+    timestamptz sessions_valid_from
+    text sessions_ended_by
   }
   workspace_invitation {
     uuid id PK

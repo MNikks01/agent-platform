@@ -4,6 +4,7 @@ import {
   createAuditSource,
   createReportSource,
   createCluster,
+  createMemberSessions,
   createClusterChanges,
   createMonitoring,
   createSecretBox,
@@ -52,7 +53,12 @@ const agents = createAgents({
   'software-engineering': { advisories: createOsvAdvisories(), ...sandbox },
   'architecture-review': { ...sandbox },
   'incident-response': { monitoring, reports },
-  'security-analyst': { monitoring, audit: createAuditSource(database.db), past: reports.reviews },
+  'security-analyst': {
+    monitoring,
+    audit: createAuditSource(database.db),
+    past: reports.reviews,
+    sessions: createMemberSessions(database.db),
+  },
   devops: {
     cluster: createCluster(systems),
     changes: createClusterChanges(systems),

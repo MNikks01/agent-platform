@@ -8,3 +8,4 @@ export * from './networks.ts';
 export * from './report-source.ts';
 export * from './secret-box.ts';
 export * from './settings.ts';
+export { createMemberSessions } from './member-sessions.ts';

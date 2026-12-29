@@ -77,7 +77,11 @@ const sourcesOf = (
       complete: true,
       records: test.audit.filter(({ time }) => time >= from && time < to),
     });
-  return { monitoring, audit, past: () => Promise.resolve([]) };
+  const sessions = {
+    find: unused,
+    end: () => Promise.reject(new Error('A review must not end sessions')),
+  };
+  return { monitoring, audit, past: () => Promise.resolve([]), sessions };
 };
 const investigate = async (sources: SecuritySources, input: object = {}) => {
   const { model, requests } = scripted();

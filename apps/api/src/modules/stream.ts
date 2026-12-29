@@ -7,7 +7,7 @@ import {
   roleHasPermission,
   type ExecutionEvent,
 } from '@platform/contracts';
-import { schema, withContext, type Database } from '@platform/database';
+import { schema, sessionCounts, withContext, type Database } from '@platform/database';
 import { CHANGED_CHANNEL } from '@platform/messaging';
 import { and, asc, eq, gt } from 'drizzle-orm';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
@@ -17,7 +17,7 @@ import { Readable } from 'node:stream';
 import { z } from 'zod';
 import { tenantOf, type Actor, type Tenant } from '../common/access.ts';
 
-const { agentExecution, executionEvent, workspaceMember } = schema;
+const { agentExecution, executionEvent, session, workspaceMember } = schema;
 
 const BATCH = 200;
 /** Also the longest wait if Redis is down, and often enough to keep proxies from closing us. */
@@ -66,6 +66,8 @@ export const streamRoutes =
               eq(workspaceMember.userId, caller.userId),
             ),
           )
+          // An open stream ends with its session, also if that ended for this workspace alone.
+          .innerJoin(session, and(eq(session.id, caller.sessionId), sessionCounts))
           .where(eq(agentExecution.id, executionId));
         if (!run || !roleHasPermission(run.role, 'execution:read')) return undefined;
         if (hiddenFrom(agents, run.role).includes(run.agentId)) return undefined;

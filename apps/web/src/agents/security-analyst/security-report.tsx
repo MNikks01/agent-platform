@@ -24,7 +24,8 @@ const isSerious = ({ severity }: SecurityIncident) =>
 
 /** The worst first. How bad it is and how sure we are stand apart, because they are not the same. */
 export function SecurityReport({ report }: { report: Report }) {
-  const { window, incidents, sources } = report;
+  const { window, incidents, sources, containment } = report;
+  if (containment) return <Containment containment={containment} />;
   const findings = new Map(report.findings.map((finding) => [finding.id, finding]));
   return (
     <div className="space-y-10">
@@ -63,6 +64,28 @@ export function SecurityReport({ report }: { report: Report }) {
       </section>
       <Bullets title="Not known" items={report.unknowns} />
       <Bullets title="Follow-up work" items={report.followUps} />
+    </div>
+  );
+}
+
+const OUTCOME: Record<NonNullable<Report['containment']>['outcome'], [string, string]> = {
+  done: ['Ended, and checked', 'text-good'],
+  not_verified: ['Not certain', 'text-bad'],
+  not_done: ['Not done', 'text-wait'],
+};
+
+function Containment({ containment }: { containment: NonNullable<Report['containment']> }) {
+  const { member, outcome, text, at, notCovered } = containment;
+  const [label, color] = OUTCOME[outcome];
+  return (
+    <div className="max-w-prose space-y-5">
+      <h3 className="break-words">Sessions of {member} in this workspace</h3>
+      <p>
+        <span className={`font-semibold ${color}`}>{label}</span>
+        {at && `, ${when(at)}`}. {text}
+      </p>
+      <p className="text-sm text-soft">Nothing else was examined in this run.</p>
+      <Bullets title="What this does not do" items={notCovered} />
     </div>
   );
 }
