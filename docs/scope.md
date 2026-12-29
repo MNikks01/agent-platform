@@ -34,10 +34,11 @@ why each gives equal safety for less work. Any of them can be reversed; the last
 
 ## Left out of Incident Response for now
 
-- **Detecting incidents.** A person starts an investigation. Prometheus already evaluates alert rules and
-  does it better than polling from here would; taking in its alerts is step 3.3c.
-- **A status, severity and list of open incidents.** A run is the incident record. More makes sense once
-  alerts open incidents by themselves.
+- **Detecting incidents.** Prometheus already evaluates alert rules and does it better than polling from here
+  would. Its Alertmanager reports alerts, and each incident starts one investigation. Other senders, such as
+  PagerDuty or Grafana's own alerting, come when someone uses them.
+- **A status and severity to maintain.** Settings list the latest incidents from alerts, and Alertmanager
+  says when one is over. The run is the record; assigning and closing incidents is what on-call tools do.
 - **"Confirmed" causes.** The agent only reads, so it can measure that something changed, but not prove why.
   Measurements are shown as findings; causes are at most "well supported".
 - **Carrying out a fix.** The brief wants recommendations only at first.

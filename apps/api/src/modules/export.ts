@@ -78,6 +78,8 @@ const PARTS: Part[] = [
   part('agent_settings', schema.agentSettings, ['agentId', 'version']),
   part('integration', schema.integration, ['kind'], ['sealedCredential']),
   part('integration_state', schema.integrationState, ['id']),
+  part('alert_source', schema.alertSource, ['workspaceId'], ['keyHash']),
+  part('alert_incident', schema.alertIncident, ['id']),
   part('run', schema.agentExecution, ['id'], ['state', 'leaseOwner', 'leaseExpiresAt']),
   part('run_event', schema.executionEvent, ['executionId', 'sequence']),
   part('tool_call', schema.toolExecution, ['id']),

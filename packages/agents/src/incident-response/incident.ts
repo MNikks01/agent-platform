@@ -759,7 +759,7 @@ export function createIncidentAgent(adapters: Partial<IncidentAdapters> = {}) {
       'Checking later whether the measurements are back to what they were',
     ],
     isNotFor: [
-      'Noticing incidents by itself. A person starts it',
+      'Noticing incidents by itself. A person starts it, or an alert from your Alertmanager',
       'Carrying out a fix. A person also decides when an incident is over',
       'The state of a Kubernetes cluster. When the evidence points there, it asks DevOps',
       'Signs of an attack. That is for the Security Analyst',

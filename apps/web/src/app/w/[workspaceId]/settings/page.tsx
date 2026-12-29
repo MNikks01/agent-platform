@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { AccountForm } from '../../../../components/account-form.tsx';
+import { Alerts } from '../../../../components/alerts.tsx';
 import { Connections } from '../../../../components/connections.tsx';
 import { Button, controlClass, Failure, Field } from '../../../../components/ui.tsx';
 import { api, apiUrl } from '../../../../lib/api.ts';
@@ -13,6 +14,7 @@ export default function Settings() {
     <div className="space-y-14">
       <General />
       <Connections />
+      <Alerts />
       {useCan('workspace:export') && <ExportWorkspace />}
       {useCan('workspace:delete') && <DeleteWorkspace />}
     </div>

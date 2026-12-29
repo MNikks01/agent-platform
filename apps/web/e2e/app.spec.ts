@@ -150,6 +150,40 @@ test('settings save, and a forgotten password can be replaced', async ({ page })
   await page.getByRole('button', { name: 'Remove Prometheus' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Remove Prometheus' }).click();
   await expect(page.getByText('Not connected, so metrics are not available.')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Make a key' }).click();
+  const key = await page.getByLabel('Key', { exact: true }).innerText();
+  await expect(page.getByLabel('Receiver')).toContainText('/api/v1/alerts/alertmanager');
+  const sent = await fetch('http://localhost:4000/api/v1/alerts/alertmanager', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      version: '4',
+      groupKey: 'checkout',
+      status: 'firing',
+      alerts: [
+        {
+          status: 'firing',
+          labels: { alertname: 'HighErrorRate' },
+          startsAt: new Date().toISOString(),
+          fingerprint: 'a',
+        },
+      ],
+    }),
+  });
+  expect(sent.status).toBe(202);
+  await inspect(page, 'alert-key');
+  await page.reload();
+  await expect(page.getByText(/Runs start in the name of Pia/)).toBeVisible();
+  await expect(page.getByLabel('Key', { exact: true })).toBeHidden();
+  await inspect(page, 'alerts');
+  await page.getByRole('link', { name: 'HighErrorRate' }).click();
+  await expect(page.getByText(/Alertmanager reported 1 firing alert/).first()).toBeVisible();
+  await page.getByRole('link', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Turn off' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Turn off' }).click();
+  await expect(page.getByText('Off. No alert starts a run.')).toBeVisible();
+
   await startRun(page, 'approval');
   await page.getByRole('button', { name: 'Approve once' }).click();
   await expect(page.getByText('Someone else must approve this request')).toBeVisible();
