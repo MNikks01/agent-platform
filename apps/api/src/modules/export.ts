@@ -1,9 +1,11 @@
-import { workspaceParams } from '@platform/contracts';
+import { AppError, workspaceParams } from '@platform/contracts';
 import { schema, withContext, type Database, type Transaction } from '@platform/database';
 import { and, eq, getTableColumns, sql, type SQL } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
-import { Readable } from 'node:stream';
+import { createHash } from 'node:crypto';
+import { PassThrough } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { tenantOf } from '../common/access.ts';
 import type { Config } from '../config.ts';
 import { recordAudit } from './audit.ts';
@@ -86,34 +88,85 @@ const PARTS: Part[] = [
   part('audit_entry', schema.auditLog, ['id']),
 ];
 
-/**
- * One JSON object for each line. Each batch is a transaction of its own, because a slow reader would
- * otherwise hold one open for minutes. So what changes meanwhile can appear in one part and not in another.
- */
-async function* lines(db: Database, context: { userId: string; workspaceId: string }) {
+/** An open snapshot keeps Postgres from cleaning up, and holds a connection of the pool. */
+const MAX_MS = 5 * 60_000;
+/** Longer than the pool's limit, because the person's connection decides how fast it goes. */
+const MAX_STALL = '60s';
+/** In this process. Each needs a connection, and the memory of a batch. */
+const MAX_RUNNING = 2;
+
+interface Written {
+  rows: Record<string, number>;
+  sha256: string;
+}
+
+/** One JSON object for each line. The last one says what a whole file holds. */
+async function* lines(tx: Transaction, workspaceId: string, written: Written) {
+  const hash = createHash('sha256');
   const line = (type: string, data: object) => `${JSON.stringify({ type, data })}\n`;
-  const [workspace] = await withContext(db, context, (tx) =>
-    tx.select().from(schema.workspace).where(eq(schema.workspace.id, context.workspaceId)),
-  );
-  yield line('workspace', { ...workspace, exportedAt: new Date() });
-  const rows: Record<string, number> = {};
+  const counted = (text: string) => {
+    hash.update(text);
+    return text;
+  };
+  const [workspace] = await tx
+    .select()
+    .from(schema.workspace)
+    .where(eq(schema.workspace.id, workspaceId));
+  yield counted(line('workspace', { ...workspace, exportedAt: new Date() }));
   for (const { name, read } of PARTS) {
-    rows[name] = 0;
+    written.rows[name] = 0;
     let after: Row | undefined;
     do {
-      const batch = await withContext(db, context, (tx) => read(tx, context.workspaceId, after));
-      if (batch.length) yield batch.map((row) => line(name, row)).join('');
-      rows[name] += batch.length;
+      const batch = await read(tx, workspaceId, after);
+      if (batch.length) yield counted(batch.map((row) => line(name, row)).join(''));
+      written.rows[name] += batch.length;
       after = batch.length === BATCH ? batch.at(-1) : undefined;
     } while (after);
   }
-  // Without this line the file is not complete.
-  yield line('end', { rows });
+  written.sha256 = hash.digest('hex');
+  yield line('end', written);
+}
+
+/**
+ * Writes the export into `file`. Everything is read in one transaction that sees one moment, so no part
+ * contradicts another. `onOpen` is called when nothing but the reading can fail any more.
+ */
+function write(
+  db: Database,
+  context: { userId: string; workspaceId: string },
+  file: PassThrough,
+  onOpen: () => void,
+) {
+  const { workspaceId } = context;
+  const written: Written = { rows: {}, sha256: '' };
+  return withContext(
+    db,
+    context,
+    async (tx) => {
+      await tx.execute(
+        sql`select set_config('idle_in_transaction_session_timeout', ${MAX_STALL}, true)`,
+      );
+      const { rows } = await tx.execute<{ free: boolean }>(
+        sql`select pg_try_advisory_xact_lock(hashtextextended(${`export ${workspaceId}`}, 0)) as free`,
+      );
+      if (!rows[0]!.free) {
+        throw new AppError('CONFLICT', 'An export of this workspace is running already');
+      }
+      onOpen();
+      await pipeline(lines(tx, workspaceId, written), file, {
+        signal: AbortSignal.timeout(MAX_MS),
+      });
+      return written;
+    },
+    { isolationLevel: 'repeatable read', accessMode: 'read only' },
+  );
 }
 
 export const exportRoutes =
   (db: Database, config: Config): FastifyPluginAsyncZod =>
   async (app) => {
+    let running = 0;
+
     app.get(
       '/workspaces/:workspaceId/export',
       {
@@ -124,26 +177,61 @@ export const exportRoutes =
         schema: {
           tags: ['Workspaces'],
           description:
-            'Everything the workspace holds, as JSON Lines, without credentials. The last line has the type "end".',
+            'Everything the workspace holds at one moment, as JSON Lines, without credentials. Only a file whose last line has the type "end" is whole. That line has the number of objects and a SHA-256 of all lines before it.',
           params: workspaceParams,
         },
       },
       async (request, reply) => {
         const tenant = tenantOf(request);
         const { workspaceId } = tenant;
-        await withContext(db, tenant, (tx) =>
-          recordAudit(tx, request, {
-            workspaceId,
-            action: 'workspace.exported',
-            target: ['workspace', workspaceId],
-          }),
-        );
+        const record = (
+          action: 'workspace.exported' | 'workspace.export_finished',
+          metadata: Record<string, unknown> = {},
+        ) =>
+          withContext(db, tenant, (tx) =>
+            recordAudit(tx, request, {
+              workspaceId,
+              action,
+              target: ['workspace', workspaceId],
+              metadata,
+            }),
+          );
+        if (running >= MAX_RUNNING) {
+          throw new AppError(
+            'UNAVAILABLE',
+            'Other exports are running. Try again in a few minutes',
+          );
+        }
+        running++;
+        const file = new PassThrough();
+        const { promise: opened, resolve, reject } = Promise.withResolvers<true>();
+        // Only a file that was taken to its end counts as received.
+        const received = new Promise((done, fail) => {
+          reply.raw.once('finish', done);
+          reply.raw.once('close', () => fail(new Error('The reader left')));
+        });
+        received.catch(() => file.destroy());
+        const work = async () => {
+          await record('workspace.exported');
+          const { sha256 } = await write(db, tenant, file, () => resolve(true));
+          await received;
+          await record('workspace.export_finished', { sha256 });
+        };
+        void work()
+          .catch((err: unknown) => {
+            request.log.warn({ err }, 'an export was not finished');
+            reject(err);
+            // Breaks the connection, so that nobody takes a part for the whole.
+            file.destroy();
+          })
+          .finally(() => running--);
+        await opened;
         const day = new Date().toISOString().slice(0, 10);
         return reply
           .type('application/x-ndjson')
           .header('content-disposition', `attachment; filename="workspace-${day}.jsonl"`)
           .header('cache-control', 'no-store')
-          .send(Readable.from(lines(db, tenant)));
+          .send(file);
       },
     );
   };

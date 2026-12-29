@@ -3,7 +3,7 @@ import type { AgentEvaluations } from '@platform/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { Bullets, Fact, Failure, Loading } from '../../../../components/ui.tsx';
 import { api } from '../../../../lib/api.ts';
-import { caseRows, changes, passed } from '../../../../lib/evaluations.ts';
+import { caseRows, changes, passed, type Result } from '../../../../lib/evaluations.ts';
 import { dollars, when } from '../../../../lib/format.ts';
 
 const SHOWN = 6;
@@ -19,8 +19,9 @@ export default function Evaluations() {
     <>
       <h1 className="mb-4">Test results</h1>
       <p className="mb-12 max-w-prose text-soft">
-        Each agent works through invented cases with a real AI model, and code checks its answers.
-        The results come with this version of the product. They say nothing about your own runs.
+        Each agent works through invented cases with a real AI model, and code checks its answers. A
+        case that was tried several times counts as passed only if it passed every time. The results
+        come with this version of the product. They say nothing about your own runs.
       </p>
       <Failure error={error} />
       {!data && !error && <Loading />}
@@ -127,9 +128,9 @@ function Results({
                 <th scope="row" className="py-2 pr-8 font-normal first-letter:uppercase">
                   {row.name}
                 </th>
-                {row.results.map((ok, index) => (
+                {row.results.map((result, index) => (
                   <td key={index} className="py-2 pr-8 whitespace-nowrap">
-                    <Mark ok={ok} />
+                    <Mark result={result} />
                   </td>
                 ))}
               </tr>
@@ -152,8 +153,16 @@ function Versions({ of }: { of: string[] | null }) {
   return <span className="font-mono">{of.join(' ')}</span>;
 }
 
-function Mark({ ok }: { ok: boolean | undefined }) {
-  if (ok === undefined) return <span className="text-soft">Not in this test</span>;
+function Mark({ result }: { result: Result | undefined }) {
+  if (!result) return <span className="text-soft">Not in this test</span>;
+  const { ok, tries, passed } = result;
+  if (tries && passed) {
+    return (
+      <span className={ok ? 'text-good' : 'font-semibold text-wait'}>
+        <span aria-hidden>{ok ? '✓' : '~'}</span> Passed {passed} of {tries} times
+      </span>
+    );
+  }
   return ok ? (
     <span className="text-good">
       <span aria-hidden>✓</span> Passed

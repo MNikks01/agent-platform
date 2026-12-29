@@ -74,9 +74,10 @@ Run most of it locally with `pnpm check`. Agent quality is measured apart, becau
 `pnpm eval:research`, `eval:engineering`, `eval:incident`, `eval:security`, `eval:devops`,
 `eval:architecture` and `eval:supervisor`. Run the one whose agent,
 prompts or cases you changed. Each result keeps the model, the agent's version, the commit and fingerprints of the
-prompts and of the cases. **Never change what a case expects only to make it pass.** A changed case shows as another
+prompts and of the cases. A model does not answer the same each time, so add `--tries 3` before a release: a case then
+passes only if it passes every time, and the result says how often it did. **Never change what a case expects only to make it pass.** A changed case shows as another
 version, and the test results page then says that the comparison needs care. When you raise the version of an agent,
-commit a new result with it: CI refuses an agent whose newest result is of another version, or passed less than 80%.
+commit a new result with it: CI refuses an agent whose newest result is of another version, or passed less than 80% of its tries.
 
 GitHub protects `main` and `development`, for the owner too: changes come through a pull request, `4. Everything needed
 has passed` has to be green, and nobody can force a push or delete the branch. It asks for no review, because one person

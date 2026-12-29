@@ -28,9 +28,9 @@ const ask = (name: string, problems: string[] = []): Case => ({
     return problems;
   },
 });
-const evaluated = async (cases: Case[], model: LanguageModel) => {
+const evaluated = async (cases: Case[], model: LanguageModel, tries = 1) => {
   const printed: string[] = [];
-  const outcome = await evaluate(cases, { model, modelName: 'test/model' }, ({ name }) => {
+  const outcome = await evaluate(cases, { model, modelName: 'test/model', tries }, ({ name }) => {
     printed.push(name);
   });
   return { outcome, printed };
@@ -53,6 +53,41 @@ it('collects results, tokens and cost, and counts a crash as a failure', async (
     ],
   });
   expect(printed).toEqual(['a', 'b', 'crash']);
+});
+
+it('tries a case several times, and says how often it passed and all that went wrong', async () => {
+  const answers = [[], ['late'], ['late', 'wrong']];
+  const shaky: Case = {
+    name: 'shaky',
+    judge: async (run) => {
+      await run(diagnosticAgent, { scenario: 'model' });
+      return answers.shift()!;
+    },
+  };
+  const { outcome } = await evaluated([shaky, ask('steady')], modelOf(1), 3);
+  expect(outcome).toMatchObject({
+    tokens: 30,
+    cases: [
+      { name: 'shaky', problems: ['late', 'wrong'], tries: 3, passed: 1 },
+      { name: 'steady', problems: [], tries: 3, passed: 3 },
+    ],
+  });
+});
+
+it('fails an answer that was not looked up', async () => {
+  const test = (name: string, needs: string[]): Case => ({
+    name,
+    needs,
+    judge: async (run) => {
+      await run(diagnosticAgent, { scenario: 'ok' });
+      return [];
+    },
+  });
+  const tests = [test('a', ['diagnostic.echo']), test('b', ['diagnostic.echo', 'web.read'])];
+  expect((await evaluated(tests, modelOf(0))).outcome.cases).toEqual([
+    { name: 'a', problems: [] },
+    { name: 'b', problems: ['it never used web.read'] },
+  ]);
 });
 
 it('never calls an unknown cost free', async () => {

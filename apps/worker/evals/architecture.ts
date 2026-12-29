@@ -13,6 +13,7 @@ const { adapter } = createDockerSandbox(architectureRepositories);
 await main(
   architectureCases.map((test) => ({
     name: test.name,
+    needs: ['repository.read'],
     judge: async (run) => {
       const agent = createArchitectureAgent({ sandbox: adapter });
       const input = { repository: `https://github.com/${test.repository}` };

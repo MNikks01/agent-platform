@@ -13,7 +13,7 @@ const CASES = new URL('../../../packages/agents/evals/', import.meta.url);
 const print = (line: string) => process.stdout.write(`${line}\n`);
 
 /**
- * `pnpm eval:<agent> [--model provider/name] [--case text]`. Calls a real model, so it needs a key
+ * `pnpm eval:<agent> [--model provider/name] [--case text] [--tries 3]`. Calls a real model, so it needs a key
  * and may cost money. A complete evaluation is added to the results that the product shows; one with
  * `--case`, which runs only the cases whose name contains the text, is not.
  */
@@ -29,8 +29,11 @@ export async function main(
     options: {
       model: { type: 'string', default: 'anthropic/claude-sonnet-5-6' },
       case: { type: 'string', default: '' },
+      // A model does not answer the same each time, so one try says little.
+      tries: { type: 'string', default: '1' },
     },
   });
+  const tries = z.coerce.number().int().min(1).max(10).parse(values.tries);
   const config = loadConfig(process.env);
   const providers = configuredProviders(config);
   if (!providers.has(values.model.split('/')[0]!)) {
@@ -53,9 +56,11 @@ export async function main(
         model: createLanguageModel(providers, config.MODEL_PRICES),
         modelName: values.model,
         parallel,
+        tries,
       },
-      ({ name, problems }) => {
-        print(`${problems.length ? 'FAIL' : 'ok  '} ${name}`);
+      ({ name, problems, passed }) => {
+        const share = passed === undefined ? '' : `, ${passed} of ${tries} times`;
+        print(`${problems.length ? 'FAIL' : 'ok  '} ${name}${share}`);
         for (const problem of problems) print(`       ${problem}`);
       },
     );
@@ -65,7 +70,9 @@ export async function main(
       costMicroUsd === null
         ? 'at an unknown cost'
         : `about $${(costMicroUsd / 1_000_000).toFixed(3)}`;
-    print(`${passed} of ${cases.length} passed, ${cost} with ${values.model}`);
+    print(
+      `${passed} of ${cases.length} passed${tries > 1 ? ' every time' : ''}, ${cost} with ${values.model}`,
+    );
     process.exitCode = passed === cases.length ? 0 : 1;
     if (stopped) {
       print(`Stopped early, so the result is not kept. ${stopped}`);
