@@ -1,10 +1,10 @@
 import { ToolError } from '@platform/agent-runtime';
-import type { Cluster, ClusterKind } from '@platform/agents/devops';
+import type { Cluster, ClusterChanges, ClusterKind, Workload } from '@platform/agents/devops';
 import { z } from 'zod';
 import type { Connection, Connections } from './connections.ts';
-import { readBytes, readJson } from './http.ts';
+import { readBytes, readJson, sendChange } from './http.ts';
 
-/** Only these paths are ever asked for, and only with GET. Secrets and config maps are not among them. */
+/** Only these paths are ever read, and only with GET. Secrets and config maps are not among them. */
 const GROUPS: Record<ClusterKind, string> = {
   pods: '/api/v1',
   services: '/api/v1',
@@ -80,3 +80,49 @@ export function createCluster(options: {
     },
   };
 }
+
+/** Restarts workloads, with an account of its own. This is the only place that writes to a cluster. */
+export function createClusterChanges(options: Parameters<typeof createCluster>[0]): ClusterChanges {
+  const { connections, isInternal } = options;
+  const open = async (
+    { kind, namespace, name }: Workload,
+    context: { workspaceId: string; userId: string; signal: AbortSignal },
+  ) => {
+    const { kubernetes: reading, kubernetes_changes: connection } = await connections(context);
+    if (!connection) {
+      throw new ToolError('NOT_CONNECTED', 'the connection for restarts was removed');
+    }
+    // What was checked must be what is changed, and a leaked key for reading must change nothing.
+    if (reading?.url !== connection.url) {
+      throw new ToolError(
+        'OTHER_CLUSTER',
+        'the connections for reading and for restarts have different addresses',
+      );
+    }
+    if (tokenOf(reading) === tokenOf(connection)) {
+      throw new ToolError(
+        'SAME_CREDENTIAL',
+        'the connections for reading and for restarts use the same sign-in details. Give restarts an account of its own',
+      );
+    }
+    const { workspaceId, signal } = context;
+    const [space, own] = [namespace, name].map(encodeURIComponent);
+    const path = `/apis/apps/v1/namespaces/${space}/${kind}s/${own}`;
+    const base = { kind: 'kubernetes_changes' as const, workspaceId, connection, isInternal };
+    return { ...base, signal, path, parameters: {} };
+  };
+  return {
+    connected: async (context) => (await connections(context)).kubernetes_changes !== undefined,
+    read: async (workload, context) => readJson(await open(workload, context), z.unknown()),
+    async annotatePods({ uid, resourceVersion, annotations, ...workload }, context) {
+      const patch = JSON.stringify({
+        // Kubernetes refuses the patch if the object is another one, or changed since it was read.
+        metadata: { uid, resourceVersion },
+        spec: { template: { metadata: { annotations } } },
+      });
+      await sendChange({ ...(await open(workload, context)), patch });
+    },
+  };
+}
+const tokenOf = ({ credential }: Connection) =>
+  credential.type === 'bearer' ? credential.token : JSON.stringify(credential);

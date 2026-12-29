@@ -162,6 +162,13 @@
       "when": 1798553345477,
       "tag": "0022_alerts",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1798554548303,
+      "tag": "0023_restart_connection",
+      "breakpoints": true
     }
   ]
 }

@@ -893,6 +893,62 @@ test('a DevOps report shows problems with their evidence, and a dangerous plan',
   await inspect(page, 'devops');
 });
 
+test('a restart report says what was checked and what became of the problems', async ({ page }) => {
+  await signIn(page, await signUp(page, 'Rosa'));
+  await newWorkspace(page);
+  await page.getByRole('link', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Connect Kubernetes restarts' }).click();
+  await expect(page.getByText(/may only get and patch deployments/)).toBeVisible();
+  await inspect(page, 'connect-restarts');
+  await startRun(page, 'ok');
+  await expect(page.getByText('Finished').first()).toBeVisible();
+  const report: DevopsReport = {
+    request: 'Restart deployment/shop/web',
+    summary: 'Deployment shop/web was restarted.',
+    cluster: {
+      namespace: 'shop',
+      checkedAt: '2026-06-01T10:05:00.000Z',
+      workloads: 2,
+      pods: 3,
+      problems: [],
+    },
+    plan: null,
+    restart: {
+      resource: 'Deployment shop/web',
+      outcome: 'finished',
+      text: 'All 2 pods are new and working.',
+      at: '2026-06-01T10:04:00.000Z',
+      checks: [
+        { state: 'warning', text: 'Not all of its pods are up to date and working at the moment.' },
+        {
+          state: 'unknown',
+          text: 'What the pods keep only in memory or on their own disk is lost.',
+        },
+      ],
+      problems: {
+        gone: [
+          {
+            kind: 'crashing',
+            title: 'A container keeps stopping',
+            resource: 'Deployment shop/web',
+          },
+        ],
+        still: [],
+        added: [],
+        isCertain: true,
+      },
+    },
+    unknowns: [],
+    followUps: [],
+  };
+  await showInstead(page, 'devops', report);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Restart of Deployment shop/web' })).toBeVisible();
+  await expect(page.getByText('All 2 pods are new and working.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'No longer found' })).toBeVisible();
+  await inspect(page, 'restart');
+});
+
 test('an admin turns an agent off, and sets a model for every run', async ({ page }) => {
   await signIn(page, await signUp(page, 'Vera'));
   await newWorkspace(page);
@@ -1030,7 +1086,9 @@ test('the overview, usage, agent and audit screens show what really happened', a
   await inspect(page, 'agents');
   await page.getByRole('link', { name: 'DevOps' }).click();
   await expect(page.getByText('It has not run here yet.')).toBeVisible();
-  await expect(page.getByText('Changing the cluster or applying a plan')).toBeVisible();
+  await expect(
+    page.getByText('Any other change to the cluster, and applying a plan'),
+  ).toBeVisible();
   await inspect(page, 'agent');
   await page.getByRole('link', { name: 'Agents', exact: true }).click();
   await page.getByRole('link', { name: 'Diagnostic' }).click();

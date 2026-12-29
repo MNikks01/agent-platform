@@ -80,7 +80,7 @@ export async function checkConnection(options: {
   isInternal: (address: string) => boolean;
   signal: AbortSignal;
 }): Promise<void> {
-  if (options.kind === 'kubernetes') {
+  if (options.kind === 'kubernetes' || options.kind === 'kubernetes_changes') {
     // Every signed-in account may ask this, whatever else it may read.
     const path = '/apis/apps/v1';
     await readJson({ ...options, path, parameters: {} }, z.object({ kind: z.string() }));
