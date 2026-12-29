@@ -336,7 +336,18 @@ function mistakesIn(
   const unknown = [symptom, ...causes.flatMap((c) => [...c.supports, ...c.contradicts])].filter(
     (id) => !ids.includes(id),
   );
+  const unnamed = statedCauses(causes).flatMap(({ statement, supports }) =>
+    evidence.flatMap((item) => {
+      const version = supports.includes(item.id) ? versionIn(item) : undefined;
+      return version && !statement.includes(version) ? [version] : [];
+    }),
+  );
   return [
+    ...(unnamed.length
+      ? [
+          `A cause that rests on a new version must name it in its "statement": ${[...new Set(unnamed)].slice(0, 3).join(', ')}. If the version has nothing to do with it, take that evidence out of "supports".`,
+        ]
+      : []),
     ...(statedCauses(causes).length < causes.length
       ? [
           'Each "statement" must be a sentence of its own about this incident, naming what broke or changed. Give fewer causes rather than an empty or repeated one.',
@@ -587,6 +598,19 @@ export function speaksAgainst(
   });
 }
 
+/** The version that a piece of evidence says was put in place. */
+const versionIn = ({ kind, repeat }: IncidentEvidence) =>
+  kind === 'change' ? repeat?.labels.version : undefined;
+
+/** New versions that began at the moment of a restart, unless they belong to another job. */
+const releasesAt = (restart: IncidentEvidence, evidence: IncidentEvidence[], stepSeconds: number) =>
+  evidence.filter((item) => {
+    if (!versionIn(item) || !item.at || !restart.at) return false;
+    const [one, other] = [item.repeat?.labels.job, restart.repeat?.labels.job];
+    const apart = Math.abs(Date.parse(item.at) - Date.parse(restart.at));
+    return apart <= stepSeconds * 1000 && (!other || one === other);
+  });
+
 /** Says how far the evidence carries a proposed cause. The model's own confidence plays no part. */
 export function weigh(
   cause: { supports: string[]; contradicts: string[] },
@@ -600,10 +624,23 @@ export function weigh(
   const doubts: string[] = [];
   if (changed.length === 0)
     doubts.push('Nothing that changed supports it, apart from the symptom.');
-  else if (new Set(changed.map(({ query, kind }) => `${kind} ${query}`)).size < 2) {
+  else if (
+    new Set(
+      // What changed at one moment is one event, however many queries show it.
+      changed.map(({ query, kind, at }) =>
+        kind === 'change' ? `change ${at}` : `${kind} ${query}`,
+      ),
+    ).size < 2
+  ) {
     doubts.push('Only one kind of evidence supports it.');
   }
   if (cause.contradicts.length) doubts.push('Some evidence speaks against it.');
+  const restarts = changed.filter((item) => item.kind === 'change' && !versionIn(item));
+  if (
+    !changed.some(versionIn) &&
+    restarts.some((item) => releasesAt(item, evidence, stepSeconds).length)
+  )
+    doubts.push('A new version started at the same moment, which explains the restart.');
   const latest = latestBeginning(evidence, symptomId, stepSeconds);
   const dated = changed.filter(({ at }) => at !== null);
   if (!latest) doubts.push('It is not clear when the symptom began.');
@@ -710,7 +747,7 @@ export function createIncidentAgent(adapters: Partial<IncidentAdapters> = {}) {
 
   return defineAgent({
     id: 'incident-response',
-    version: '11',
+    version: '12',
     name: 'Incident Response',
     description:
       'Investigates an incident from your metrics and logs: what changed, when, and the likely cause. It only reads, and recommends what to do.',
@@ -1026,7 +1063,8 @@ ${QUERY_HELP}`,
 - "symptom": the id of the evidence that best shows what users noticed, such as failed or slow requests. \
 Evidence that already names what is broken belongs under "supports" instead, unless nothing else shows it.
 - "causes": up to three different possible causes, the most likely first. "statement" is one sentence that names \
-what broke or changed, such as a release, a service or a resource, and what it led to. "supports" and "contradicts" list \
+what broke or changed, such as a release, a service or a resource, and what it led to. A restart at the moment \
+of a new version is part of that release, not a cause of its own. "supports" and "contradicts" list \
 evidence ids. Evidence contradicts a cause only if it could hardly be as it is with that cause. \
 So a measurement that did not change contradicts only a cause that would have had to change it. \
 Another change that is unrelated or came later does not. A cause comes before its effect. Do not list a consequence as a cause. If the evidence \

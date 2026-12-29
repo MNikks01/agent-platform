@@ -384,6 +384,8 @@ Decided in code:
 - "No later" allows two points of the series, because sources are not read at the same instant. Rates and
   percentiles look back over four minutes, so they get four minutes more. A release or restart that came later
   weakens the cause, whatever else supports it. What began only after the symptom does not count against a cause.
+- A version and a restart that began at one moment are one event. A restart alone is no strong cause if a new version
+  explains it. A cause that rests on a new version has to name it.
 - With no change at all, the model is not asked for an explanation.
 - When what changed names a pod or comes from the cluster, and it was within the last half hour, it asks
   **DevOps** once. The answer stands apart in the report. It shows the cluster as it is now, so it makes no
