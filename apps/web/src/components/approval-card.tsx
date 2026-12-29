@@ -18,7 +18,7 @@ export function ApprovalCard({ approval, linkToRun }: { approval: Approval; link
   });
   return (
     <article className="max-w-3xl space-y-4 rounded-md bg-wait-ground p-5">
-      <h2>
+      <h2 className="break-words">
         Run <span className="font-mono">{approval.tool}</span> on {approval.target}?
       </h2>
       <div>
