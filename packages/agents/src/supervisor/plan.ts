@@ -143,7 +143,8 @@ export function checkPlan(
 }
 
 const tidy = (text: string) => text.replace(/\s+/g, ' ').trim();
-const MIN_QUOTE = 8;
+/** Shorter passages stand in many places. */
+export const MIN_QUOTE = 8;
 
 /** Every text and number of a report, one after another. */
 function* textsOf(value: unknown): Generator<string> {

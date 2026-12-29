@@ -1,3 +1,4 @@
+import { metrics } from '@opentelemetry/api';
 import { AppError } from '@platform/contracts';
 import type { Guard } from '@platform/messaging';
 import type { FastifyRateLimitStore, FastifyRateLimitStoreCtor } from '@fastify/rate-limit';
@@ -10,6 +11,9 @@ export interface Counted {
   ttl: number;
 }
 export type Counter = (key: string, windowMs: number) => Promise<Counted>;
+
+/** Requests that Redis could not count: `local` ones were counted here, `refused` ones were turned away. */
+const uncounted = metrics.getMeter('api').createCounter('limits.degraded');
 
 /** Enough for many clients, and a bound on memory when someone uses many addresses. */
 const MAX_KEYS = 10_000;
@@ -76,6 +80,7 @@ export function createLimitStore(count: Counter): FastifyRateLimitStoreCtor {
       const name = `${this.prefix}${key}`;
       count(name, windowMs)
         .catch(() => {
+          uncounted.add(1, { outcome: this.isStrict ? 'refused' : 'local' });
           if (!this.isStrict) return countHere(name, windowMs);
           throw new AppError(
             'UNAVAILABLE',

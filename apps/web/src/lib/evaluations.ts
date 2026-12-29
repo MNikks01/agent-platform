@@ -40,3 +40,9 @@ export function changes([newest, ...older]: EvaluationRun[]) {
     newPrompts: known && newest.prompts ? newest.prompts.some((id) => !known.includes(id)) : null,
   };
 }
+
+/** Models that were tested with exactly this version of the agent, each with its newest result. */
+export function testedModels(runs: EvaluationRun[], version: string): EvaluationRun[] {
+  const own = runs.filter(({ agentVersion }) => agentVersion === version);
+  return own.filter((run, at) => own.findIndex(({ model }) => model === run.model) === at);
+}

@@ -17,6 +17,7 @@ import { sql } from 'drizzle-orm';
 import { chooseAgents, loadConfig } from './config.ts';
 import { createSmtpMailer } from './mailer.ts';
 import { configuredProviders, createLanguageModel } from './model.ts';
+import { pricesAreOld } from './prices.ts';
 import { createPageReader } from './agents/deep-research/read-page.ts';
 import { createOsvAdvisories } from './agents/software-engineering/advisories.ts';
 import { createTavilySearch } from './agents/deep-research/search.ts';
@@ -65,6 +66,9 @@ const agents = createAgents({
     earlierReport: reports.devops,
   },
 });
+if (pricesAreOld()) {
+  log.warn('the prices of models are older than half a year. Compare them, or set MODEL_PRICES');
+}
 const runs = chooseAgents(config.WORKER_AGENTS, [...agents.keys()]);
 const worker = startWorker({
   db: database.db,

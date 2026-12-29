@@ -30,9 +30,9 @@ const plan = (agent: string, input: object) => ({
     { id: 'a', agent, task: 'Look', reason: 'Why', needs: [], input: JSON.stringify(input) },
   ],
 });
-const answer = (quote: string) => ({
+const answer = (passage: string) => ({
   summary: 'Sound.',
-  findings: [{ text: 'Sound.', evidence: [{ subtask: 'a', quote }] }],
+  findings: [{ text: 'Sound.', evidence: [passage] }],
   conflicts: [],
   open: [],
 });
@@ -40,16 +40,14 @@ const repository = 'https://github.com/seed/shop';
 
 it('accepts a good answer from the input schemas of the real agents', async () => {
   const good = plan('architecture-review', { repository, focus: 'Circles' });
-  expect(await run('one agent', good, answer('The design is sound'))).toEqual([]);
+  expect(await run('one agent', good, answer('a:1'))).toEqual([]);
   expect(await run('not named', { questions: ['Which repository?'], subtasks: [] })).toEqual([]);
 });
 
 it('says what is wrong with others', async () => {
   const wrong = plan('software-engineering', { kind: 'review', repository, task: 'Find circles' });
-  expect(await run('one agent', wrong, answer('Nothing found.'))).toEqual([
-    'did not ask architecture-review',
-  ]);
+  expect(await run('one agent', wrong, answer('a:1'))).toEqual(['did not ask architecture-review']);
   const good = plan('architecture-review', { repository });
-  expect(await run('one agent', good, answer('This stands nowhere'))).toEqual(['quotes no report']);
-  expect(await run('not named', plan('devops', {}), answer('x'))).toHaveLength(1);
+  expect(await run('one agent', good, answer('a:99'))).toEqual(['quotes no report']);
+  expect(await run('not named', plan('devops', {}), answer('a:1'))).toHaveLength(1);
 });

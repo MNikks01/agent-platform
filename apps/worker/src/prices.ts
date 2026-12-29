@@ -8,10 +8,18 @@ interface Price {
 }
 export type ModelPrice = Price & { over100k?: Price };
 
+/** When somebody last compared the prices below with those of the provider. */
+const CHECKED = new Date('2026-12-26');
+const OLD_DAYS = 180;
+
+/** Prices change, and a budget is only as right as they are. The operator hears it when the worker starts. */
+export const pricesAreOld = (now = new Date()) =>
+  now.getTime() - CHECKED.getTime() > OLD_DAYS * 86_400_000;
+
 /**
- * US dollars per million tokens, from https://platform.claude.com/docs/en/about-claude/pricing on
- * 2026-12-26. Cache writes are the five-minute kind. A model that is missing is not called, because no
- * limit in dollars could stop it. `MODEL_PRICES` adds more.
+ * US dollars per million tokens, from https://platform.claude.com/docs/en/about-claude/pricing. Cache
+ * writes are the five-minute kind. A model that is missing is not called, because no limit in dollars could
+ * stop it. `MODEL_PRICES` adds more.
  */
 const PRICES: Record<string, ModelPrice> = {
   'anthropic/claude-fable-5-2': { input: 8, cacheWrite: 10, cacheRead: 0.2, output: 40 },

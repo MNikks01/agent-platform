@@ -1,4 +1,9 @@
-import { roleHasPermission, type AgentSettings, type Permission } from '@platform/contracts';
+import {
+  roleHasPermission,
+  type AgentEvaluations,
+  type AgentSettings,
+  type Permission,
+} from '@platform/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { useParams } from 'next/navigation';
 import {
@@ -91,6 +96,16 @@ export function usePerformance(days: number, filter: { agentId: string; provider
     select: ({ data }) => data,
     staleTime: 0,
     refetchInterval: 30_000,
+  });
+}
+
+/** The results come with the release, so they never change while the page is open. */
+export function useEvaluations() {
+  return useQuery({
+    queryKey: ['evaluations'],
+    queryFn: () => api<{ data: AgentEvaluations[] }>('GET', '/evaluations'),
+    select: ({ data }) => data,
+    staleTime: Infinity,
   });
 }
 
