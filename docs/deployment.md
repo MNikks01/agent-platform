@@ -37,7 +37,7 @@ docker login ghcr.io
 keep a copy of the file in a password manager. Then:
 
 ```bash
-/opt/platform/platform.sh deploy v0.3.0
+/opt/platform/platform.sh deploy v0.4.0
 cp /opt/platform/cron /etc/cron.d/platform
 ```
 
