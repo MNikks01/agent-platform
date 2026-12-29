@@ -13,6 +13,7 @@ const AUDIT_LABEL: Record<string, string> = {
   'execution.cancelled': 'Cancelled a run',
   'approval.approved': 'Approved an operation',
   'approval.rejected': 'Rejected an operation',
+  'approval.expired': 'Nobody decided in time about an operation',
   'tool.executed': 'An approved operation ran',
   'tool.refused': 'An agent was stopped from using a tool',
   'integration.connected': 'Connected a system',

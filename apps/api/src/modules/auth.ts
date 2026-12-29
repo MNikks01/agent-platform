@@ -9,13 +9,20 @@ import type { Redis } from 'ioredis';
 import { createHash } from 'node:crypto';
 import type { Counter } from '../common/limits.ts';
 import type { Config } from '../config.ts';
+import { needsSession, type AccountLog } from './account-log.ts';
 
 const BASE_PATH = '/api/v1/auth';
 const CLIENT_IP_HEADER = 'x-platform-client-ip';
+const REQUEST_ID_HEADER = 'x-platform-request-id';
 
 export type Auth = ReturnType<typeof createAuth>;
 
-export function createAuth(config: Config, db: Database, log: FastifyBaseLogger) {
+export function createAuth(
+  config: Config,
+  db: Database,
+  log: FastifyBaseLogger,
+  accounts: AccountLog,
+) {
   // Not awaited: waiting would let a caller time responses to learn which emails have accounts.
   const sendLater = (to: string, subject: string, text: string) => {
     queueEmail(db, { to, subject, text }).catch((err: unknown) => {
@@ -36,6 +43,12 @@ export function createAuth(config: Config, db: Database, log: FastifyBaseLogger)
       requireEmailVerification: true,
       minPasswordLength: 12,
       revokeSessionsOnPasswordReset: true,
+      onPasswordReset: async ({ user }, request) => {
+        await accounts.write('account.password_reset', user.id, {
+          ip: request?.headers.get(CLIENT_IP_HEADER) ?? '',
+          requestId: request?.headers.get(REQUEST_ID_HEADER) ?? '',
+        });
+      },
       sendResetPassword: ({ user, url }) =>
         sendLater(user.email, 'Reset your password', `Reset your password: ${url}`),
     },
@@ -109,6 +122,7 @@ export function registerAuthRoutes(
   auth: Auth,
   config: Config,
   counting: Attempts,
+  accounts: AccountLog,
 ): void {
   const attempts = createAttempts(counting);
   app.route({
@@ -129,7 +143,8 @@ export function registerAuthRoutes(
     },
     async handler(request, reply) {
       const { email } = (request.body ?? {}) as { email?: unknown };
-      const isSignIn = request.url.split('?')[0] === `${BASE_PATH}/sign-in/email`;
+      const path = request.url.split('?')[0]!.slice(BASE_PATH.length);
+      const isSignIn = path === '/sign-in/email';
       const account = isSignIn && typeof email === 'string' ? email : undefined;
       if (account !== undefined && !(await attempts.isAllowed(account))) {
         return reply.status(429).send({
@@ -140,6 +155,8 @@ export function registerAuthRoutes(
       const headers = fromNodeHeaders(request.headers);
       headers.delete('content-length');
       headers.set(CLIENT_IP_HEADER, request.ip);
+      headers.set(REQUEST_ID_HEADER, request.id);
+      const session = needsSession(path) ? await auth.api.getSession({ headers }) : null;
       const response = await auth.handler(
         new Request(new URL(request.url, config.API_ORIGIN), {
           method: request.method,
@@ -153,11 +170,32 @@ export function registerAuthRoutes(
           request.log.warn({ err }, 'could not forget the attempts');
         });
       }
+      const text = response.body ? await response.text() : null;
+      if (request.method === 'POST') {
+        await accounts.record({
+          path,
+          email: account,
+          before: session?.user,
+          ok: response.ok,
+          answer: jsonOf(text),
+          ip: request.ip,
+          requestId: request.id,
+        });
+      }
       reply.status(response.status);
       response.headers.forEach((value, name) => void reply.header(name, value));
       // Better Auth's own response with its own content type; helmet adds nosniff and a CSP.
       // nosemgrep: javascript.express.security.audit.xss.direct-response-write.direct-response-write
-      return reply.send(response.body ? await response.text() : null);
+      return reply.send(text);
     },
   });
+}
+
+function jsonOf(text: string | null): unknown {
+  try {
+    return JSON.parse(text ?? 'null');
+  } catch {
+    // Not every answer is JSON, and only JSON ones say who signed in.
+    return null;
+  }
 }

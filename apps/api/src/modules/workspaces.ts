@@ -10,7 +10,7 @@ import {
   workspacePatch,
   type Role,
 } from '@platform/contracts';
-import { schema, withContext, type Database } from '@platform/database';
+import { schema, withContext, writeAccountEvent, type Database } from '@platform/database';
 import { and, asc, eq, gt, sql } from 'drizzle-orm';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { randomUUID } from 'node:crypto';
@@ -149,8 +149,14 @@ export const workspaceRoutes =
           if (outcome !== 'deleted') {
             throw new AppError('FORBIDDEN', 'Only an owner can delete a workspace');
           }
+          // Its own audit log is gone with it.
+          await writeAccountEvent(tx, {
+            actorUserId: userId,
+            action: 'workspace.deleted',
+            target: ['workspace', workspaceId],
+            requestId: request.id,
+          });
         });
-        // Its audit log is gone with it, so this line is the only record.
         request.log.warn({ userId, workspaceId }, 'workspace deleted');
         return reply.status(204).send(null);
       },

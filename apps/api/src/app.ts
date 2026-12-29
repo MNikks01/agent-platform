@@ -21,6 +21,7 @@ import type { Config } from './config.ts';
 import { accountRoutes } from './modules/account.ts';
 import { approvalRoutes } from './modules/approvals.ts';
 import { auditRoutes } from './modules/audit.ts';
+import { createAccountLog } from './modules/account-log.ts';
 import { createAuth, registerAuthRoutes } from './modules/auth.ts';
 import { exportRoutes } from './modules/export.ts';
 import { performanceRoutes } from './modules/performance.ts';
@@ -97,12 +98,13 @@ export async function buildApp({
   const queues = createQueues(redis);
   app.addHook('onClose', () => queues.close());
   const runtime = { config, db, agents, notifier: createNotifier(queues, redis, guard), log };
-  const auth = createAuth(config, db, log);
+  const accounts = createAccountLog(db, log);
+  const auth = createAuth(config, db, log, accounts);
   await app.register(async (routes) => {
     // Inside this scope a route that does not declare who may call it stops startup.
     registerAccessControl(routes, auth, db);
     registerHealthRoutes(routes, db, redis);
-    registerAuthRoutes(routes, auth, config, { count, redis });
+    registerAuthRoutes(routes, auth, config, { count, redis }, accounts);
     await routes.register(
       async (v1) => {
         await v1.register(accountRoutes(db, auth, config));
