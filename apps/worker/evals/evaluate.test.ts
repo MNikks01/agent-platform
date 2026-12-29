@@ -86,5 +86,6 @@ it('names another version of the cases when anything about them changes, but not
 it('names another version of a prompt when its words change, but not when the day does', () => {
   const first = promptVersion('Today is 2026-12-28. Study.');
   expect(promptVersion('Today is 2026-12-29. Study.')).toBe(first);
+  expect(promptVersion('Today is 2026-12-29T06:57Z. Study.')).toBe(first);
   expect(promptVersion('Today is 2026-12-28. Study well.')).not.toBe(first);
 });

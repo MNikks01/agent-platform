@@ -35,9 +35,9 @@ const fingerprint = (...parts: (string | Buffer)[]) => {
   return hash.digest('hex').slice(0, 8);
 };
 
-/** Some prompts name the day, which does not make another version of them. */
+/** Some prompts name the day or the minute, which does not make another version of them. */
 export const promptVersion = (system: string) =>
-  fingerprint(system.replace(/\d{4}-\d{2}-\d{2}/g, 'DATE'));
+  fingerprint(system.replace(/\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}Z)?/g, 'DATE'));
 
 /** Changes with any file that says what a case holds, expects or how it is judged. */
 export function datasetOf(folders: URL[], files: URL[]): string {

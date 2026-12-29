@@ -63,6 +63,8 @@ const schema = z.object({
   E2B_API_KEY: optionalKey,
   /** Signs the seals of the audit log. Only the worker has it. */
   AUDIT_SIGNING_KEY: signingKey,
+  /** `required` stops the start without a bucket. Without copies, whoever runs the database can rewrite the log. */
+  AUDIT_ARCHIVE: z.enum(['required', 'off']).default('off'),
   /** Address of a bucket with object lock, for copies of the audit log. */
   AUDIT_ARCHIVE_URL: optionalKey.refine(
     (value) => value === undefined || /^https:\/\/[^/]/.test(value),
@@ -82,7 +84,12 @@ export function archiveSettings(config: Config) {
     AUDIT_ARCHIVE_ACCESS_KEY_ID: accessKeyId,
     AUDIT_ARCHIVE_SECRET_ACCESS_KEY: secretAccessKey,
   } = config;
-  if (!url && !accessKeyId && !secretAccessKey) return undefined;
+  if (!url && !accessKeyId && !secretAccessKey) {
+    if (config.AUDIT_ARCHIVE === 'off') return undefined;
+    throw new Error(
+      'Set AUDIT_ARCHIVE_URL, or AUDIT_ARCHIVE=off to do without copies of the audit log',
+    );
+  }
   if (!url || !accessKeyId || !secretAccessKey || !config.AUDIT_SIGNING_KEY) {
     throw new Error(
       'Copies of the audit log need AUDIT_SIGNING_KEY, AUDIT_ARCHIVE_URL, AUDIT_ARCHIVE_ACCESS_KEY_ID and AUDIT_ARCHIVE_SECRET_ACCESS_KEY',
