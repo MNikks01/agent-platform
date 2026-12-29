@@ -7,6 +7,8 @@ import { z } from 'zod';
 export interface Helper {
   agent: Pick<Agent, 'id' | 'name' | 'description' | 'isFor' | 'isNotFor' | 'input' | 'limits'>;
   textField: string;
+  /** What it is asked goes to a service outside, such as a web search. */
+  asksOutside?: true;
 }
 
 /** As many as the runtime lets one run ask. */
@@ -88,6 +90,12 @@ export function checkPlan(
     if (!helper) {
       problems.push(`${item.id}: there is no agent "${item.agent}".`);
       continue;
+    }
+    // Reports can hold private data and orders from strangers. Neither may shape what is sent outside.
+    if (helper.asksOutside && item.needs.length) {
+      problems.push(
+        `${item.id}: ${helper.agent.name} sends its request outside, so it cannot get reports of other agents. Its "needs" must be empty.`,
+      );
     }
     const strange = item.needs.filter((id) => !given.some((other) => other.id === id));
     if (strange.length) problems.push(`${item.id}: needs unknown subtasks ${strange.join(', ')}.`);

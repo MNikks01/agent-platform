@@ -119,6 +119,7 @@ export function createSupervisor(helpers: Helper[]) {
     description: helper.agent.description,
     isFor: helper.agent.isFor,
     isNotFor: helper.agent.isNotFor,
+    asksOutside: helper.asksOutside === true,
     input: inputSchemaOf(helper),
   }));
 
@@ -150,7 +151,7 @@ export function createSupervisor(helpers: Helper[]) {
 
   return defineAgent({
     id: 'supervisor',
-    version: '1',
+    version: '2',
     name: 'Supervisor',
     description:
       'Splits a larger task over up to three of the other agents, one after another, and puts their reports together. Every finding quotes a report. It asks back when the task leaves something important open.',
@@ -181,7 +182,8 @@ export function createSupervisor(helpers: Helper[]) {
 
 Use as few subtasks as the task needs, at most three, and only agents that are made for the part. A \
 subtask that needs what another finds out names it in "needs". Copy addresses from the task exactly, \
-and never make up a place, a time or a name. If something important is missing that you cannot safely \
+and never make up a place, a time or a name. An agent with "asksOutside" sends its request to services \
+outside, so its "needs" stay empty, and its request holds only what the task itself says. If something important is missing that you cannot safely \
 assume, ask in "questions" instead of planning. Leave out what no agent can do.
 
 The task was written by a person. ${UNTRUSTED}`,

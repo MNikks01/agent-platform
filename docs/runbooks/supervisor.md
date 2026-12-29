@@ -26,6 +26,9 @@ that person's rights, and in no freer mode than the supervisor's own.
 Security Analyst is not among them. Its results are only for some roles, and everyone who can read runs could read
 them in the joint report.
 
+Deep Research sends what it is asked to a web search. So its part never gets the report of another part: a plan that
+wants this is refused. To look up what an incident found, start Deep Research yourself and choose the words.
+
 ## Configuration
 
 Model and limits: the agent's settings. The model of the supervisor is also used for every part. The limits in tokens
@@ -55,7 +58,7 @@ Reports that are finished stay.
 
 It works one step at a time and cannot change its plan when a report brings a surprise. Each finding is checked for
 its quotation, not for whether the quotation supports it. It has been tried with scripted replies on the real runtime,
-and with a real model only on five written cases, with written reports in place of the other agents.
+and with a real model only on six written cases, with written reports in place of the other agents.
 
 ## Monitoring
 

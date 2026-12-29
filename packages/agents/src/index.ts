@@ -39,7 +39,7 @@ export function createAgents(adapters: AgentAdapters = {}) {
     architecture,
     // Not the Security Analyst: whoever may read a run of the supervisor could read its results there.
     createSupervisor([
-      { agent: research, textField: 'question' },
+      { agent: research, textField: 'question', asksOutside: true },
       { agent: engineering, textField: 'task' },
       { agent: incident, textField: 'description' },
       { agent: devops, textField: 'request' },
