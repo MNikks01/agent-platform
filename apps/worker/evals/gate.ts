@@ -72,7 +72,9 @@ export function shortcomings(runs: readonly EvaluationRun[], shipped: Shipped): 
   const share = ({ problems, tries = 1, passed }: (typeof cases)[number]) =>
     (passed ?? (problems.length ? 0 : tries)) / tries;
   const before = runs.slice(0, -1).findLast((run) => run.model === model);
-  const old = new Map(before?.cases.map((item) => [item.name, share(item)]));
+  // One lucky try is no standard to fall behind.
+  const known = before?.cases.filter(({ tries = 1 }) => tries >= MIN_TRIES) ?? [];
+  const old = new Map(known.map((item) => [item.name, share(item)]));
   const total = cases.reduce((sum, { tries = 1 }) => sum + tries, 0);
   const right = cases.reduce((sum, item) => sum + share(item) * (item.tries ?? 1), 0);
   return [

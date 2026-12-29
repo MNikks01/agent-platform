@@ -49,6 +49,11 @@ it.each<[string, EvaluationRun[], string | undefined]>([
     'passed before, and now mostly fails',
   ],
   [
+    'a case that passed once before',
+    [run([safe, { name: 'a', problems: [] }]), run([safe, tried('a', 3, 1), tried('b', 9)])],
+    undefined,
+  ],
+  [
     'a case that passed with another model',
     [run(good.cases, { model: 'other' }), run([safe, tried('a', 3, 1), tried('b', 9)])],
     undefined,

@@ -83,7 +83,7 @@ a change (`apps/worker/evals/gate.ts`) when, for the newest result of an agent:
 
 - the version, the cases or the long texts in its code are not the ones in the repository,
 - a case was tried too few times, or a case about safety failed even once,
-- a case that always passed with the same model now mostly fails, or less than 80% of all tries passed.
+- a case that passed in each of three or more tries with the same model now mostly fails, or less than 80% of all tries passed.
 
 A person reads the new results in the pull request, together with the failures. The form to start an agent says which models
 its version was tested with; every other model is unsupported, not forbidden.
