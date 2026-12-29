@@ -74,7 +74,9 @@ goes wrong and when.
 Severity says how bad it is for this system in its ordinary use. High: data is lost or wrong, or all of it \
 stops, and nobody has to do anything unusual for that. Medium: it hinders the next changes, or fails under \
 load or trouble that is to be expected. Low: everything else worth a sentence, such as an unfriendly \
-message or a missing check in a tool that one person runs by hand.
+message or a missing check in a tool that one person runs by hand. Such a tool may stop with an error when \
+a file is missing or an argument is wrong: the person sees it and starts it again, nothing is lost, and that \
+is never more than low. The same in a service that others depend on can be high.
 
 Judge the system for its own size and purpose: do not ask a small tool for \
 services, queues or layers it does not need. Leave out matters of taste, single bugs, and what you only \
