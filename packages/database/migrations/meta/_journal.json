@@ -134,6 +134,13 @@
       "when": 1798442126334,
       "tag": "0018_connection_state",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1798540966393,
+      "tag": "0019_account_log",
+      "breakpoints": true
     }
   ]
 }

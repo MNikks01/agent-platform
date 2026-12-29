@@ -342,6 +342,14 @@ export function createToolCaller(options: ToolCallerOptions) {
     if (request.expiresAt <= new Date() && !request.consumedAt) {
       if (request.status === 'PENDING') {
         await tx.update(approval).set({ status: 'EXPIRED' }).where(eq(approval.id, request.id));
+        await writeAudit(tx, {
+          workspaceId: ref.workspaceId,
+          actorUserId: ref.userId,
+          action: 'approval.expired',
+          target: ['approval', request.id],
+          metadata: { tool: tool.name, target: request.target, hash },
+          requestId: ref.executionId,
+        });
       }
       return deny('APPROVAL_EXPIRED', 'The approval ran out of time');
     }

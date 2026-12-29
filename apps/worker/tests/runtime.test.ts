@@ -644,6 +644,10 @@ describe('approval', () => {
     const after = await r.waitFor(expired.id, 'FAILED');
     expect(after.run.error?.code).toBe('APPROVAL_EXPIRED');
     expect(after.approvals[0]?.status).toBe('EXPIRED');
+    const audit = await withContext(r.db, r.owner, (tx) =>
+      tx.select().from(auditLog).where(eq(auditLog.targetId, expired.request.id)),
+    );
+    expect(audit.map((row) => row.action)).toEqual(['approval.expired']);
     expect(test.effects).toEqual([]);
   });
 

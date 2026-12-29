@@ -66,6 +66,13 @@ Versions are those installed, checked against the registry on 26 December 2026.
 A route that declares no access rule prevents startup. A stranger gets the same 404 for a real
 workspace as for an invented one.
 
+Sign-ins, failed sign-ins, changes of the second factor or the password, and deleted accounts and workspaces belong to no
+workspace. They stand in the log of accounts, which is the audit log of a workspace without members (migration 0019). So
+no request can open it, and it is sealed, signed and copied like the others. The operator reads it with
+`select created_at, actor_user_id, action, target_id, metadata from audit_log where workspace_id = '00000000-0000-0000-0000-000000000000' order by id`.
+Attempts for an address without an account are not written, because anyone could fill the log with them. The
+network address of a sign-in stays after the account is deleted, next to a number and no name, so tell your users.
+
 Every ten seconds a worker seals the new audit entries of each workspace: a hash over them and over the seal
 before. The log can be checked at any time, and a fingerprint kept elsewhere shows even a log that was replaced
 as a whole ([ADR 12](adr/0012-sealed-audit-log.md)). If a key and a bucket are set, the worker signs each seal and copies it with
