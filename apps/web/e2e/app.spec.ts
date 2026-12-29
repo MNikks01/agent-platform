@@ -306,7 +306,7 @@ test('a code review shows each finding with its code and place', async ({ page }
     findings: [finding, { ...finding, severity: 'low', category: 'tests', inChange: false }],
     opened: ['src/a b/pager.js'],
     files: 12,
-    gaps: ['1 of 3 findings quoted code that is not in the file, and were left out.'],
+    gaps: ['Not confirmed, because the code quoted for it is not in src/a.js (low): Slow.'],
     untested: { tests: 3, total: 2, files: [{ path: 'src/pay.js', lines: 80, neededBy: 4 }] },
   };
   await showInstead(page, 'software-engineering', report);

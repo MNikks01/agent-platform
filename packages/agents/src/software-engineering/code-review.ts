@@ -59,13 +59,13 @@ export function settle(
     return [{ ...item, line, inChange: added && touched }];
   });
   const order = { high: 0, medium: 1, low: 2 };
-  const dropped = proposed.length - findings.length;
+  const dropped = proposed.filter((_, index) => !lines[index]);
   return {
     findings: findings.sort((a, b) => order[a.severity] - order[b.severity]),
-    gaps: dropped
-      ? [
-          `${dropped} of ${proposed.length} findings quoted code that is not in the file, and were left out.`,
-        ]
-      : [],
+    // Named, so that nobody takes the list for complete. Without the code it stays a suspicion.
+    gaps: dropped.map(
+      ({ severity, file, problem }) =>
+        `Not confirmed, because the code quoted for it is not in ${file.slice(0, 200)} (${severity}): ${problem.slice(0, 400)}`,
+    ),
   };
 }
