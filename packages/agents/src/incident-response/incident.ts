@@ -256,25 +256,6 @@ const input = z.object({
   model: z.string().max(100).default('anthropic/claude-sonnet-5-6').meta({ title: 'Model' }),
 });
 
-// What the model answers at the end.
-const conclusion = z.object({
-  summary: z.string(),
-  impact: z.string(),
-  symptom: z.string(),
-  causes: z.array(
-    z.object({
-      statement: z
-        .string()
-        .describe('One sentence that names what broke or changed, and what it did to users'),
-      supports: z.array(z.string()),
-      contradicts: z.array(z.string()),
-      recommendation: z.string(),
-    }),
-  ),
-  unknowns: z.array(z.string()),
-  followUps: z.array(z.string()),
-});
-
 const state = z.object({
   input,
   window: span,
@@ -291,8 +272,6 @@ const state = z.object({
   seriesRead: z.number(),
   gaps: z.array(z.string()),
   consulted: incidentReport.shape.consulted,
-  /** The first answer, if its causes stayed guesses. Evidence for them is looked for once more. */
-  guess: z.object({ causes: z.array(z.string()), answer: conclusion, seen: z.number() }).optional(),
 });
 type State = z.output<typeof state>;
 
@@ -317,6 +296,23 @@ const request = z.object({
       contains: z.string(),
     }),
   ),
+});
+const conclusion = z.object({
+  summary: z.string(),
+  impact: z.string(),
+  symptom: z.string(),
+  causes: z.array(
+    z.object({
+      statement: z
+        .string()
+        .describe('One sentence that names what broke or changed, and what it did to users'),
+      supports: z.array(z.string()),
+      contradicts: z.array(z.string()),
+      recommendation: z.string(),
+    }),
+  ),
+  unknowns: z.array(z.string()),
+  followUps: z.array(z.string()),
 });
 
 const plain = (text: string) =>
@@ -369,11 +365,6 @@ result by labels, such as status, instance or route. Metrics about single statem
 pg_stat_statements_seconds_total, need "queryid" (PostgreSQL) or "digest" (MySQL) there, or nobody learns which \
 statement it is. Logs: "where" needs labels from the list; \
 "contains" is plain text to look for, or empty.`;
-
-const GUESSES_HELP = `"guesses" are possible causes that too little evidence carries so far. Look for what \
-must have changed if one of them is true, and for what would rule it out: failed requests, the health of what it \
-names, or its log lines.
-`;
 
 const CLUSTER_HELP = `- "cluster" is what another agent found there at "checkedAt", which is after the incident \
 began. Weigh it, and say so if it speaks against a cause. It has no evidence ids.
@@ -620,12 +611,6 @@ const releasesAt = (restart: IncidentEvidence, evidence: IncidentEvidence[], ste
     return apart <= stepSeconds * 1000 && (!other || one === other);
   });
 
-const NO_CHANGE = 'Nothing that changed supports it, apart from the symptom.';
-const ONE_KIND = 'Only one kind of evidence supports it.';
-/** Whether more evidence could still make it a cause, or rule it out. Nothing speaks against it so far. */
-const isThin = ({ doubts }: { doubts: string[] }) =>
-  doubts.length > 0 && doubts.every((doubt) => doubt === NO_CHANGE || doubt === ONE_KIND);
-
 /** Says how far the evidence carries a proposed cause. The model's own confidence plays no part. */
 export function weigh(
   cause: { supports: string[]; contradicts: string[] },
@@ -637,7 +622,8 @@ export function weigh(
   const supports = cause.supports.flatMap((id) => byId.get(id) ?? []);
   const changed = supports.filter(({ state, id }) => state !== 'normal' && id !== symptomId);
   const doubts: string[] = [];
-  if (changed.length === 0) doubts.push(NO_CHANGE);
+  if (changed.length === 0)
+    doubts.push('Nothing that changed supports it, apart from the symptom.');
   else if (
     new Set(
       // What changed at one moment is one event, however many queries show it.
@@ -646,7 +632,7 @@ export function weigh(
       ),
     ).size < 2
   ) {
-    doubts.push(ONE_KIND);
+    doubts.push('Only one kind of evidence supports it.');
   }
   if (cause.contradicts.length) doubts.push('Some evidence speaks against it.');
   const restarts = changed.filter((item) => item.kind === 'change' && !versionIn(item));
@@ -761,7 +747,7 @@ export function createIncidentAgent(adapters: Partial<IncidentAdapters> = {}) {
 
   return defineAgent({
     id: 'incident-response',
-    version: '14',
+    version: '13',
     name: 'Incident Response',
     description:
       'Investigates an incident from your metrics and logs: what changed, when, and the likely cause. It only reads, and recommends what to do.',
@@ -984,7 +970,7 @@ memory, connections and queues, failing dependencies). ${QUERY_HELP}`,
           logQueries: [],
           round: state.round + 1,
         };
-        return { next: state.round < ROUNDS && !state.guess ? 'dig' : 'consult', state: next };
+        return { next: state.round < ROUNDS ? 'dig' : 'consult', state: next };
       },
 
       async dig(context) {
@@ -994,13 +980,12 @@ memory, connections and queues, failing dependencies). ${QUERY_HELP}`,
           `Decide what else to look at, given the evidence so far: up to ${MAX_METRICS} metrics and \
 ${MAX_LOGS} log queries that would tell possible causes apart, or that split a change by label to \
 find where it comes from. Do not repeat a query. Return empty lists when more would not help. \
-${state.guess ? GUESSES_HELP : ''}${QUERY_HELP}`,
+${QUERY_HELP}`,
           request,
           {
             incident: state.input.description,
             window: windowText(state.window),
             evidence: shown(state.evidence),
-            ...(state.guess && { guesses: state.guess.causes }),
             problems: state.gaps,
             metrics: state.metrics.slice(0, MAX_NAMES),
             logLabels: state.logs,
@@ -1013,8 +998,7 @@ ${state.guess ? GUESSES_HELP : ''}${QUERY_HELP}`,
 
       /** Asks DevOps when what changed belongs to Kubernetes. Code decides that, not the model. */
       async consult({ state, call }) {
-        // After a second look, the cluster was asked already.
-        const question = state.guess ? undefined : clusterQuestion(state, Date.now());
+        const question = clusterQuestion(state, Date.now());
         if (!question) return { next: 'conclude', state };
         try {
           const answer = answerOf(await call(askDevops, question), question.evidence);
@@ -1072,13 +1056,9 @@ ${state.guess ? GUESSES_HELP : ''}${QUERY_HELP}`,
             return [];
           },
         );
-        // A second look that found nothing new leaves the first answer as it is.
-        const answer =
-          state.guess?.seen === evidence.length
-            ? state.guess.answer
-            : await askFor(
-                context,
-                `Explain the incident from the evidence, and refer to evidence by id.
+        const answer = await askFor(
+          context,
+          `Explain the incident from the evidence, and refer to evidence by id.
 - "summary": two to four sentences: what happened, and the likely cause if there is one.
 - "impact": what users or other systems noticed, as far as the evidence shows it. Empty if unknown.
 - "symptom": the id of the evidence that best shows what users noticed, such as failed or slow requests. \
@@ -1097,16 +1077,16 @@ does not point to a cause, return none.
 - "followUps": work that would prevent this or show it sooner.
 ${state.consulted ? CLUSTER_HELP : ''}\
 Do not put ids in the text, and do not state numbers that are not in the evidence.`,
-                conclusion,
-                {
-                  incident: state.input.description,
-                  window: windowText(window),
-                  evidence: shown(evidence),
-                  ...(state.consulted?.checkedAt && { cluster: state.consulted }),
-                  problems: gaps,
-                },
-                (written) => mistakesIn(written, evidence),
-              );
+          conclusion,
+          {
+            incident: state.input.description,
+            window: windowText(window),
+            evidence: shown(evidence),
+            ...(state.consulted?.checkedAt && { cluster: state.consulted }),
+            problems: gaps,
+          },
+          (written) => mistakesIn(written, evidence),
+        );
         const ids = new Set(evidence.map((item) => item.id));
         const existing = (list: string[]) => [...new Set(list)].filter((id) => ids.has(id));
         const causes = statedCauses(answer.causes)
@@ -1124,16 +1104,12 @@ Do not put ids in the text, and do not state numbers that are not in the evidenc
             };
             return { ...checked, ...weigh(checked, evidence, answer.symptom, window.step) };
           });
-        const isExplained = causes.some(({ strength }) => strength === 'strong');
-        const thin = causes.filter(isThin).map(({ statement }) => statement);
-        if (!isExplained && !state.guess && thin.length) {
-          const guess = { causes: thin, answer, seen: evidence.length };
-          return { next: 'dig', state: { ...state, guess } };
-        }
         return {
           done: {
             ...base,
-            outcome: isExplained ? 'likely_cause' : 'no_clear_cause',
+            outcome: causes.some(({ strength }) => strength === 'strong')
+              ? 'likely_cause'
+              : 'no_clear_cause',
             summary: answer.summary,
             impact: answer.impact,
             // Strong ones first; the sort keeps the model's order otherwise.

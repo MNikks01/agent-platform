@@ -172,8 +172,8 @@ describe('an investigation', () => {
     });
     expect(tries).toBe(3);
     const complaint = (request: ModelRequest) => JSON.stringify(request.messages.at(-1));
-    expect(complaint(requests.at(-3)!)).toContain('must be a sentence of its own');
-    expect(complaint(requests.at(-2)!)).toContain('no evidence e9');
+    expect(complaint(requests.at(-2)!)).toContain('must be a sentence of its own');
+    expect(complaint(requests.at(-1)!)).toContain('no evidence e9');
     expect(report.causes).toHaveLength(1);
     expect(report.causes[0]).toMatchObject({
       statement: 'The queue filled up',
@@ -211,47 +211,8 @@ describe('an investigation', () => {
         })(),
     });
     expect(tries).toBe(2);
-    expect(JSON.stringify(requests.at(-2)!.messages.at(-1))).toContain('must name it');
+    expect(JSON.stringify(requests.at(-1)!.messages.at(-1))).toContain('must name it');
     expect(report.causes[0]!.statement).toBe(answers[1]);
-  });
-
-  it('looks once more before it settles for a guess', async () => {
-    const { monitoring } = fake({
-      errors: jumpAt(0.75),
-      queue: jumpAt(0.7),
-      workers: jumpAt(0.7, 9, 1),
-    });
-    let answers = 0;
-    const look = (name: string) => () => ({ metrics: [metric(name)], logs: [] });
-    const stopEarly = () => ({ metrics: [], logs: [] });
-    const { report, requests } = await investigate(monitoring, {
-      queries: [
-        () => ({ metrics: [metric('errors'), metric('queue')], logs: [] }),
-        stopEarly,
-        look('workers'),
-      ],
-      conclusion: () => conclusion({ causes: [cause(answers++ ? ['e2', 'e3'] : ['e2'])] })(),
-    });
-    expect(answers).toBe(2);
-    expect(requests.filter((request) => JSON.stringify(request).includes('guesses'))).toHaveLength(
-      1,
-    );
-    expect(report.outcome).toBe('likely_cause');
-  });
-
-  it('keeps its first answer when the second look finds nothing', async () => {
-    const { monitoring } = fake({ errors: jumpAt(0.75), queue: jumpAt(0.7) });
-    let answers = 0;
-    const { report } = await investigate(monitoring, {
-      queries: [() => ({ metrics: [metric('errors'), metric('queue')], logs: [] })],
-      conclusion: () => {
-        answers++;
-        return conclusion({ causes: [cause(['e2'])] })();
-      },
-    });
-    expect(answers).toBe(1);
-    expect(report.outcome).toBe('no_clear_cause');
-    expect(report.causes[0]!.doubts).toEqual(['Only one kind of evidence supports it.']);
   });
 
   it('asks the model for no explanation when nothing changed', async () => {
