@@ -3,7 +3,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
 import type { Connection } from './connections.ts';
-import { checkGithub, createRepositoryAccess } from './github.ts';
+import { checkGithub, createRepositoryAccess, createRepositoryChanges } from './github.ts';
 
 // A stand-in for GitHub. It checks the signature as GitHub does, and nothing here reaches the real one.
 
@@ -137,4 +137,99 @@ it('does not reach an address that nobody allowed', async () => {
   const strict = { connection: github(), isInternal: () => false, signal };
   await expect(checkGithub(strict)).rejects.toMatchObject({ code: 'ADDRESS_REFUSED' });
   expect(seen).toEqual([]);
+});
+
+const COMMIT = 'a'.repeat(40);
+const PULLS = '/repos/me/private/pulls';
+const REFS = '/repos/me/private/git';
+const LOOK = `GET ${PULLS}?state=all&per_page=1&head=me%3Aagent-platform%2F1`;
+const OPENED = { html_url: 'https://github.com/me/private/pull/5' };
+const changes = () =>
+  createRepositoryChanges({ connections: () => Promise.resolve({ github: github() }), isInternal });
+const context = { workspaceId: 'w', userId: 'u', signal };
+const propose = () =>
+  changes().openPullRequest(
+    {
+      repository: 'https://github.com/me/private',
+      commit: COMMIT,
+      base: 'main',
+      branch: 'agent-platform/1',
+      title: 'Round up',
+      body: 'Why',
+      written: [{ path: 'a.js', contents: 'Yg==' }],
+      deleted: ['b.js'],
+    },
+    context,
+  );
+const steps = () => seen.map(({ call }) => call).slice(1, -1);
+const newBranch = (): Record<string, Answer> => ({
+  [LOOK]: [200, []],
+  [`POST ${REFS}/refs`]: [201, { object: { sha: COMMIT } }],
+  'POST /graphql': [200, { data: { createCommitOnBranch: { commit: { oid: 'b' } } } }],
+  [`POST ${PULLS}`]: [201, OPENED],
+});
+
+it('opens a pull request with one commit on a new branch, and ends its key', async () => {
+  Object.assign(answers, newBranch());
+  expect(await propose()).toEqual({ url: OPENED.html_url });
+  expect(JSON.parse(seen[0]!.body)).toEqual({
+    repositories: ['private'],
+    permissions: { contents: 'write', pull_requests: 'write' },
+  });
+  expect(steps()).toEqual([LOOK, `POST ${REFS}/refs`, 'POST /graphql', `POST ${PULLS}`]);
+  expect(seen.at(-1)!.call).toBe(REVOKE);
+  expect(JSON.parse(seen[3]!.body)).toMatchObject({
+    variables: {
+      input: {
+        branch: { repositoryNameWithOwner: 'me/private', branchName: 'agent-platform/1' },
+        expectedHeadOid: COMMIT,
+        fileChanges: {
+          additions: [{ path: 'a.js', contents: 'Yg==' }],
+          deletions: [{ path: 'b.js' }],
+        },
+      },
+    },
+  });
+  expect(JSON.parse(seen[4]!.body)).toMatchObject({ base: 'main', head: 'agent-platform/1' });
+});
+
+it('goes on where an interrupted call stopped, and never opens a second one', async () => {
+  Object.assign(answers, newBranch(), {
+    [`POST ${REFS}/refs`]: [422, {}],
+    [`GET ${REFS}/ref/heads/agent-platform/1`]: [200, { object: { sha: 'b' } }],
+    [`GET ${REFS}/commits/b`]: [200, { parents: [{ sha: COMMIT }] }],
+  });
+  await propose();
+  expect(steps()).not.toContain('POST /graphql');
+  // Somebody else's work on that branch is left alone.
+  answers[`GET ${REFS}/commits/b`] = [200, { parents: [{ sha: 'c' }] }];
+  await expect(propose()).rejects.toMatchObject({ code: 'BRANCH_TAKEN' });
+
+  answers[LOOK] = [200, [OPENED]];
+  seen = [];
+  expect(await propose()).toEqual({ url: OPENED.html_url });
+  expect(steps()).toEqual([LOOK]);
+});
+
+it('says that a branch may be left over when GitHub refuses halfway', async () => {
+  Object.assign(answers, newBranch(), { 'POST /graphql': [200, { errors: [{ message: TOKEN }] }] });
+  const error: unknown = await propose().catch((e: unknown) => e);
+  expect(String(error)).toContain('"agent-platform/1", which may be left over');
+  expect(String(error)).not.toContain(TOKEN);
+  expect(steps()).not.toContain(`POST ${PULLS}`);
+  expect(seen.at(-1)!.call).toBe(REVOKE);
+});
+
+it('finds the branch to propose to, and needs the right to write', async () => {
+  const find = (ref: string) => changes().findBase('https://github.com/me/private', ref, context);
+  answers['GET /repos/me/private'] = [200, { default_branch: 'main' }];
+  answers[`GET ${REFS}/ref/heads/next`] = [200, { object: { sha: 'b' } }];
+  answers[`GET ${REFS}/ref/heads/v1`] = [404];
+  expect(await find('HEAD')).toBe('main');
+  expect(await find('next')).toBe('next');
+  await expect(find('v1')).rejects.toMatchObject({ code: 'NOT_A_BRANCH' });
+  answers[ISSUE] = [422, { message: 'The permissions requested are not granted' }];
+  await expect(find('HEAD')).rejects.toThrow('contents: write and pull_requests: write');
+  answers[ISSUE] = [422, { message: 'no such repository' }];
+  await expect(find('HEAD')).rejects.toMatchObject({ code: 'NOT_CONNECTED' });
 });

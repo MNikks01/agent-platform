@@ -6,7 +6,12 @@ import {
   type StepContext,
   type ToolDefinition,
 } from '@platform/agent-runtime';
-import { codeReview, commandResult, engineeringReport } from '@platform/contracts';
+import {
+  codeReview,
+  commandResult,
+  engineeringReport,
+  type EngineeringReport,
+} from '@platform/contracts';
 import { z } from 'zod';
 import {
   advisoryTool,
@@ -15,6 +20,13 @@ import {
   type PackageVersion,
 } from './advisories.ts';
 import { MAX_FINDINGS, REVIEW_SYSTEM, reviewResult, settle } from './code-review.ts';
+import {
+  describePullRequest,
+  noChanges,
+  pullRequestTools,
+  unfitForPullRequest,
+  type RepositoryChanges,
+} from './pull-request.ts';
 import { untestedTool } from './untested.ts';
 import { listedPackages, newPackages, patchWarnings } from './code-safety.ts';
 import { trimConversation } from '../shared/conversation.ts';
@@ -31,9 +43,10 @@ import {
 import { HIDDEN, hideSecrets, isTestFile } from '../shared/secrets.ts';
 
 /**
- * Changes a public repository and returns a patch. The model may search, read and edit files and run
+ * Changes a repository and returns a patch. The model may search, read and edit files and run
  * the tests; it never writes a command. Whether the patch works is decided by exit codes in a fresh
- * copy. Asked for a review, it only searches and reads, and returns findings. Nothing leaves the sandbox except the report, so nothing here needs approval.
+ * copy. Asked for a review, it only searches and reads, and returns findings. Nothing
+ * leaves the sandbox except the report and, if a person asked for it and approves the exact patch, a pull request.
  */
 
 const MAX_TURNS = 40;
@@ -43,7 +56,7 @@ const MAX_LISTED_LOOKUPS = 60;
 /** What the model gets of a change at once. It can read the rest file by file. */
 const MAX_SHOWN_CHANGE = 100_000;
 
-const input = z.object({
+const fields = z.object({
   kind: z.enum(['fix', 'change', 'review']).default('fix').meta({
     title: 'Fix, change or review',
     description:
@@ -51,7 +64,8 @@ const input = z.object({
   }),
   repository: repositoryUrl.meta({
     title: 'Repository',
-    description: 'A public GitHub repository, such as https://github.com/owner/name.',
+    description:
+      'On GitHub, such as https://github.com/owner/name. A private one needs the GitHub connection under Settings.',
     maxLength: 200,
   }),
   ref: gitRef.default('HEAD').meta({ title: 'Branch, tag or commit', maxLength: 200 }),
@@ -74,7 +88,16 @@ const input = z.object({
     title: 'Test command',
     description: 'Runs only in the sandbox. Left empty, it is chosen from the project files.',
   }),
+  pullRequest: z.boolean().default(false).meta({
+    title: 'Open a pull request',
+    description:
+      'If the tests pass, you are shown the exact change and asked for approval. Needs the GitHub connection under Settings, and the mode Controlled for this agent.',
+  }),
   model: z.string().max(100).default('anthropic/claude-sonnet-5-6').meta({ title: 'Model' }),
+});
+const input = fields.refine(({ kind, pullRequest }) => kind !== 'review' || !pullRequest, {
+  path: ['pullRequest'],
+  error: 'A review changes nothing, so it cannot open a pull request',
 });
 
 const toolCall = z.object({ id: z.string(), name: z.string(), input: z.unknown() });
@@ -106,6 +129,9 @@ const state = z.object({
   untested: codeReview.shape.untested,
   /** The tests gave different results for the same code. */
   isUnsteady: z.boolean(),
+  /** The branch for a pull request, if one was asked for. */
+  target: z.string().optional(),
+  finished: engineeringReport.optional(),
 });
 type State = z.output<typeof state>;
 
@@ -184,17 +210,21 @@ export interface EngineeringAdapters {
   advisories: Advisories;
   /** For repositories that not everybody may read. */
   access?: RepositoryAccess;
+  /** For opening pull requests. */
+  changes: RepositoryChanges;
 }
 const missing: EngineeringAdapters = {
   sandbox: noSandbox,
   advisories: notConfigured('No vulnerability database is set up here'),
+  changes: noChanges,
 };
 
 export function createEngineeringAgent(adapters: Partial<EngineeringAdapters> = {}) {
-  const { sandbox, advisories, access } = { ...missing, ...adapters };
+  const { sandbox, advisories, access, changes } = { ...missing, ...adapters };
   const tools = repositoryTools(sandbox, access);
   const check = advisoryTool(advisories);
   const findUntested = untestedTool(sandbox);
+  const { findBase, propose } = pullRequestTools(sandbox, tools, changes);
   /** One sentence for each package, also when it could not be looked up. */
   const lookUp = async (
     call: StepContext<State>['call'],
@@ -242,19 +272,19 @@ export function createEngineeringAgent(adapters: Partial<EngineeringAdapters> = 
 
   return defineAgent({
     id: 'software-engineering',
-    version: '9',
+    version: '10',
     name: 'Software Engineering',
     description:
-      'Fixes a bug or makes another small change in a public repository, and returns a patch that was tested in a fresh copy. It also reviews a repository or a change. It does not push anything.',
+      'Fixes a bug or makes another small change in a repository, and returns a patch that was tested in a fresh copy. If you ask for it, it opens a pull request after approval. It also reviews a repository or a change.',
     isFor: [
       'Finding and fixing a bug that you describe',
       'Showing with a test that the bug was there and is gone',
       'A small feature, a refactoring, or tests for code that has none',
-      'Returning a patch to review',
+      'Returning a patch to review, or opening a pull request after approval',
       'Reviewing a repository and the packages it names, or what changed between two branches',
     ],
     isNotFor: [
-      'Private repositories, pull requests and pushing',
+      'Merging, or pushing to a branch that exists',
       'Showing that code has no faults. A review only covers what it opened',
       'Databases, deployments and anything outside its sandbox',
     ],
@@ -262,7 +292,7 @@ export function createEngineeringAgent(adapters: Partial<EngineeringAdapters> = 
     input,
     state,
     output: z.union([engineeringReport, codeReview]),
-    tools: [...Object.values(tools), check, findUntested],
+    tools: [...Object.values(tools), check, findUntested, findBase, propose],
     limits: {
       maxSteps: 2 * MAX_TURNS + 20,
       maxToolCalls: 150,
@@ -270,7 +300,7 @@ export function createEngineeringAgent(adapters: Partial<EngineeringAdapters> = 
       maxActiveMs: 50 * 60_000,
     },
     start: (parsed) => ({
-      next: 'open',
+      next: parsed.pullRequest ? 'target' : 'open',
       state: {
         input: parsed,
         sandboxId: '',
@@ -296,6 +326,13 @@ export function createEngineeringAgent(adapters: Partial<EngineeringAdapters> = 
       },
     }),
     steps: {
+      /** Before any work, so that a missing right does not show only at the end. */
+      async target({ state, call }) {
+        const { repository, ref } = state.input;
+        const { base } = await call(findBase, { repository, ref });
+        return { next: 'open', state: { ...state, target: base } };
+      },
+
       async open({ state, call }) {
         const { repository, ref, installCommand, testCommand } = state.input;
         const opened = await call(tools.open, { repository, ref });
@@ -643,22 +680,55 @@ export function createEngineeringAgent(adapters: Partial<EngineeringAdapters> = 
         await closeQuietly(call, state.sandboxId);
         const { after, patch } = state;
         const looked = await lookUp(call, newPackages(patch), MAX_LOOKUPS);
-        return {
-          done: {
-            kind: state.input.kind === 'change' ? 'change' : 'fix',
-            repository: state.input.repository,
-            commit: state.commit,
-            commands: state.commands,
-            outcome: !patch ? 'no_change' : after?.exitCode === 0 ? 'verified' : 'tests_failed',
-            summary: state.summary,
-            patch,
-            before: state.before,
-            after,
-            reproduced: state.reproduced,
-            warnings: [...(state.isUnsteady ? [UNSTEADY] : []), ...patchWarnings(patch), ...looked],
-            concerns: state.concerns,
-          },
+        const finished: EngineeringReport = {
+          kind: state.input.kind === 'change' ? 'change' : 'fix',
+          repository: state.input.repository,
+          commit: state.commit,
+          commands: state.commands,
+          outcome: !patch ? 'no_change' : after?.exitCode === 0 ? 'verified' : 'tests_failed',
+          summary: state.summary,
+          patch,
+          before: state.before,
+          after,
+          reproduced: state.reproduced,
+          warnings: [...(state.isUnsteady ? [UNSTEADY] : []), ...patchWarnings(patch), ...looked],
+          concerns: state.concerns,
         };
+        if (!state.target) return { done: finished };
+        const problem =
+          finished.outcome === 'verified'
+            ? unfitForPullRequest(patch)
+            : 'That needs a change whose tests pass';
+        return problem
+          ? { done: { ...finished, pullRequest: { url: null, problem } } }
+          : { next: 'propose', state: { ...state, finished } };
+      },
+
+      /** Waits for a person. Whatever comes of it, the patch is handed over. */
+      async propose({ state, call }) {
+        const finished = state.finished!;
+        const { repository, commit, patch } = finished;
+        try {
+          const { url } = await call(
+            propose,
+            {
+              repository,
+              commit,
+              base: state.target!,
+              ...describePullRequest(finished, state.input.task),
+              patch,
+            },
+            {
+              reason: 'The person who started this run asked for a pull request.',
+              impact:
+                'A new branch and a pull request, which everybody who can see the repository can read. Its CI runs this code with the rights it has there. Nothing is merged.',
+            },
+          );
+          return { done: { ...finished, pullRequest: { url, problem: null } } };
+        } catch (error) {
+          if (!(error instanceof ToolError)) throw error;
+          return { done: { ...finished, pullRequest: { url: null, problem: error.message } } };
+        }
       },
     },
   });

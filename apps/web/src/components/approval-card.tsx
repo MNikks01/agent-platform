@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { api, type Approval } from '../lib/api.ts';
 import { when } from '../lib/format.ts';
 import { useCan, useWorkspaceId } from '../lib/queries.ts';
+import { PatchText } from './patch-text.tsx';
 import { Button, Failure, Json } from './ui.tsx';
 
 /** The exact operation first. The agent's own words come after, and are labelled as such. */
@@ -26,7 +27,7 @@ export function ApprovalCard({ approval, linkToRun }: { approval: Approval; link
         </h2>
         <div>
           <p className="mb-1 text-sm">It will run with exactly these values:</p>
-          <Json value={approval.parameters} label="Parameters" />
+          <Parameters value={approval.parameters} />
         </div>
         <dl className="grid gap-x-6 gap-y-1 sm:grid-cols-[auto_1fr]">
           <dt className="text-sm sm:pt-0.5">Risk</dt>
@@ -70,5 +71,24 @@ export function ApprovalCard({ approval, linkToRun }: { approval: Approval; link
         )}
       </div>
     </article>
+  );
+}
+
+/** All of them, word for word. Text of several lines, such as a patch, cannot be read inside JSON. */
+function Parameters({ value }: { value: unknown }) {
+  const all = typeof value === 'object' && value !== null ? Object.entries(value) : [];
+  const isLong = ([, part]: [string, unknown]) => typeof part === 'string' && part.includes('\n');
+  const long = all.filter(isLong) as [string, string][];
+  if (!long.length) return <Json value={value} label="Parameters" />;
+  return (
+    <div className="space-y-3">
+      <Json value={Object.fromEntries(all.filter((entry) => !isLong(entry)))} label="Parameters" />
+      {long.map(([name, text]) => (
+        <div key={name}>
+          <p className="mb-1 font-mono text-sm">{name}</p>
+          {name === 'patch' ? <PatchText patch={text} /> : <Json value={text} label={name} />}
+        </div>
+      ))}
+    </div>
   );
 }

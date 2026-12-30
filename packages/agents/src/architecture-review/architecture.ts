@@ -28,7 +28,8 @@ const LAST_TURNS = 3;
 const input = z.object({
   repository: repositoryUrl.meta({
     title: 'Repository',
-    description: 'A public GitHub repository, such as https://github.com/owner/name.',
+    description:
+      'On GitHub, such as https://github.com/owner/name. A private one needs the GitHub connection under Settings.',
     maxLength: 200,
   }),
   ref: gitRef.default('HEAD').meta({ title: 'Branch, tag or commit', maxLength: 200 }),

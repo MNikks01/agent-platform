@@ -315,6 +315,34 @@ test('an engineering report shows the patch and what the tests proved', async ({
   await showInstead(page, 'software-engineering', { ...report, kind: 'change', reproduced: false });
   await page.reload();
   await expect(page.getByText('not that anything new does')).toBeVisible();
+  const url = 'https://github.com/seed/pager/pull/5';
+  await showInstead(page, 'software-engineering', {
+    ...report,
+    pullRequest: { url, problem: null },
+  });
+  await page.reload();
+  await expect(page.getByRole('link', { name: 'Open the pull request' })).toHaveAttribute(
+    'href',
+    url,
+  );
+});
+
+test('an approval shows a patch line by line, next to the other values', async ({ page }) => {
+  await signIn(page, await signUp(page, 'Lin'));
+  await newWorkspace(page);
+  await startRun(page, 'approval');
+  await expect(page.getByText('Waiting for approval')).toBeVisible();
+  await page.route(/\/approvals\?(limit|status)=/, async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as { data: object[] };
+    const parameters = { base: 'main', patch: '--- a/a.js\n+++ b/a.js\n-old\n+new\n' };
+    const data = body.data.map((item) => ({ ...item, tool: 'repository.propose', parameters }));
+    await route.fulfill({ response, json: { ...body, data } });
+  });
+  await page.getByRole('link', { name: /Approvals/ }).click();
+  await expect(page.getByRole('region', { name: 'Parameters' })).toContainText('"base": "main"');
+  await expect(page.getByRole('region', { name: 'Patch' })).toContainText('+new');
+  await inspect(page, 'approval-patch');
 });
 
 test('a code review shows each finding with its code and place', async ({ page }) => {

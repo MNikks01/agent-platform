@@ -349,7 +349,8 @@ local container stands in for the service. It runs only the repositories in this
 Private repositories are opened with the workspace's own GitHub App ([ADR 19](adr/0019-a-github-app-for-each-workspace.md)): a
 key for one repository, only for reading, which ends before anything of the repository runs.
 
-It cannot push yet. That needs approval of the exact change.
+If a person asks for it at the start, a tested patch becomes a pull request ([ADR 20](adr/0020-pull-requests-after-approval.md)), after
+approval of the exact patch, title and text. The key that may write never leaves the worker.
 
 **Fix or change.** A `change` is a feature, a refactoring, tests, a move to TypeScript or documentation. Only the
 order of work that the model is told differs; every check is the same. For a change the report says either that its

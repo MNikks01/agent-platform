@@ -20,6 +20,7 @@ const cluster = agent(
     request: z.string(),
     earlierRun: z.uuid().optional(),
     restart: z.string().optional(),
+    pullRequest: z.boolean().optional(),
     model,
   }),
 );
@@ -75,12 +76,13 @@ describe('a plan', () => {
       earlierRun: 'c0ffee00-0000-4000-8000-000000000000',
       model: 'dear/one',
       restart: 'deployment/shop/web',
+      pullRequest: true,
     };
     expect(checkPlan([item('look', 'cluster', input)], helpers, asked)).toMatchObject({
       subtasks: [{ input: { request: 'Why?', model: 'chosen/model' } }],
     });
     expect(JSON.stringify(inputSchemaOf(helpers.get('cluster')!))).not.toMatch(
-      /earlierRun|model|restart/,
+      /earlierRun|model|restart|pullRequest/,
     );
   });
 
