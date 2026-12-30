@@ -10,6 +10,7 @@ import {
   Field,
   LinkButton,
   Loading,
+  PageHead,
 } from '../../../../components/ui.tsx';
 import { api, type Execution, type Page } from '../../../../lib/api.ts';
 import { isActive, STATUS_LABEL } from '../../../../lib/format.ts';
@@ -54,14 +55,16 @@ export default function Runs() {
   const rows = runs.data?.pages.flatMap((page) => page.data) ?? [];
   return (
     <>
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
-        <h1>Runs</h1>
-        {canRun && (
-          <LinkButton kind="primary" href={`/w/${id}/runs/new`}>
-            Start a run
-          </LinkButton>
-        )}
-      </div>
+      <PageHead
+        title="Runs"
+        action={
+          canRun && (
+            <LinkButton kind="primary" href={`/w/${id}/runs/new`}>
+              Start a run
+            </LinkButton>
+          )
+        }
+      />
       <div className="mb-6 grid max-w-lg gap-4 sm:grid-cols-2">
         <Field label="Show status">
           {(ids) => (

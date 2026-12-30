@@ -1,9 +1,11 @@
 'use client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import * as m from 'motion/react-m';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useMemo, useState, type ReactNode } from 'react';
 import { ApprovalCard } from '../../../../../components/approval-card.tsx';
+import { RunTape } from '../../../../../components/charts/run-tape.tsx';
 import { ReportFeedback } from '../../../../../components/feedback.tsx';
 import { Output } from '../../../../../agents/index.tsx';
 import {
@@ -13,6 +15,8 @@ import {
   Failure,
   Json,
   Loading,
+  Notice,
+  PageHead,
   Status,
 } from '../../../../../components/ui.tsx';
 import { api, type ExecutionDetail } from '../../../../../lib/api.ts';
@@ -34,6 +38,7 @@ export default function Run() {
   const { events, connection } = useEvents(workspaceId, executionId);
   const { data: pending } = usePendingApprovals();
   const entries = useMemo(() => toTimeline(events), [events]);
+  const [arrived] = useState(() => Date.now());
   const [selected, setSelected] = useState<string>();
   if (!run.data) return run.error ? <Failure error={run.error} /> : <Loading />;
   const { data } = run;
@@ -41,11 +46,11 @@ export default function Run() {
   const call = data.toolExecutions.find((tool) => tool.id === selected);
   return (
     <>
-      <div className="flex flex-wrap items-start justify-between gap-x-10 gap-y-4">
-        <h1 className="min-w-0 max-w-3xl break-words">{describeInput(data.input)}</h1>
-        {isActive(data.status) && <Cancel run={data} />}
-      </div>
-      <dl className="mt-4 mb-10 flex flex-wrap gap-x-10 gap-y-3">
+      <PageHead
+        title={describeInput(data.input)}
+        action={isActive(data.status) && <Cancel run={data} />}
+      />
+      <dl className="mb-10 flex flex-wrap gap-x-10 gap-y-4 border-y border-line py-4">
         <Fact name="Status">
           <span aria-live="polite">
             <Status status={data.status} />
@@ -67,7 +72,9 @@ export default function Run() {
         <Fact name="Estimated cost">{dollars(data.usage.estimatedCostUsd)}</Fact>
       </dl>
       {data.error && (
-        <p className="mb-8 max-w-prose border-l-4 border-bad pl-3">{data.error.message}</p>
+        <div className="mb-10 max-w-prose">
+          <Notice kind="bad">{data.error.message}</Notice>
+        </div>
       )}
       {data.status === 'COMPLETED' && (
         <section aria-labelledby="result" className="mb-12">
@@ -80,6 +87,7 @@ export default function Run() {
       {data.status === 'COMPLETED' && (
         <ReportFeedback workspaceId={workspaceId} executionId={executionId} />
       )}
+      <RunTape entries={entries} />
       <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <section aria-labelledby="timeline">
           <h2 id="timeline" className="mb-4">
@@ -103,6 +111,7 @@ export default function Run() {
                 sinceStart={Date.parse(entry.at) - Date.parse(started)}
                 selected={entry.toolExecutionId !== undefined && entry.toolExecutionId === selected}
                 onSelect={setSelected}
+                isNew={Date.parse(entry.at) > arrived}
               >
                 {entry.childExecutionId ? (
                   <Link href={`/w/${workspaceId}/runs/${entry.childExecutionId}`}>
@@ -118,7 +127,10 @@ export default function Run() {
             ))}
           </ol>
         </section>
-        <section aria-labelledby="evidence" className="min-w-0 lg:sticky lg:top-6 lg:self-start">
+        <section
+          aria-labelledby="evidence"
+          className="panel min-w-0 lg:sticky lg:top-6 lg:self-start"
+        >
           <h2 id="evidence" className="mb-4">
             {call ? call.tool : 'Details'}
           </h2>
@@ -169,12 +181,14 @@ function TimelineRow({
   sinceStart,
   selected,
   onSelect,
+  isNew,
   children,
 }: {
   entry: Entry;
   sinceStart: number;
   selected: boolean;
   onSelect: (id: string) => void;
+  isNew: boolean;
   children: ReactNode;
 }) {
   const { toolExecutionId, label, detail, ms, state } = entry;
@@ -192,9 +206,14 @@ function TimelineRow({
     </span>
   );
   return (
-    <li
+    <m.li
+      // Rows that arrive while someone watches slide in; those already there do not.
+      initial={isNew ? { x: -14 } : false}
+      animate={{ x: 0 }}
+      transition={{ type: 'spring', stiffness: 420, damping: 34 }}
       className="pb-2"
       {...(state === 'waiting' && { 'data-waiting': '' })}
+      {...(state === 'bad' && { 'data-bad': '' })}
       {...(state === 'live' && { 'data-live': '' })}
     >
       {toolExecutionId ? (
@@ -210,7 +229,7 @@ function TimelineRow({
         <div className="px-2 py-1">{line}</div>
       )}
       {children && <div className="my-3 px-2">{children}</div>}
-    </li>
+    </m.li>
   );
 }
 

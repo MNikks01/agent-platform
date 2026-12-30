@@ -1,13 +1,12 @@
 'use client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
-import { AccountForm } from '../../../components/account-form.tsx';
-import { TwoFactor } from '../../../components/two-factor.tsx';
-import { Button, Failure, Loading } from '../../../components/ui.tsx';
-import { api, type Account } from '../../../lib/api.ts';
-import { deviceName, when } from '../../../lib/format.ts';
+import { AccountForm } from '../../components/account-form.tsx';
+import { TwoFactor } from '../../components/two-factor.tsx';
+import { Button, Failure, LinkButton, Loading, PageHead } from '../../components/ui.tsx';
+import { api, type Account } from '../../lib/api.ts';
+import { deviceName, when } from '../../lib/format.ts';
 
 export default function AccountPage() {
   const account = useQuery({
@@ -17,20 +16,21 @@ export default function AccountPage() {
   if (!account.data) return account.error ? <Failure error={account.error} /> : <Loading />;
   const { name, email, twoFactorEnabled, sessions } = account.data.data;
   return (
-    <div className="space-y-12">
-      <div>
-        <h1>Your account</h1>
-        <p className="mt-3 break-words text-soft">
+    <>
+      <PageHead
+        title="Your account"
+        action={<LinkButton href="/">Back to your workspace</LinkButton>}
+      >
+        <span className="break-words">
           {name}, {email}
-        </p>
-        <p className="mt-3">
-          <Link href="/">Back to your workspace</Link>
-        </p>
+        </span>
+      </PageHead>
+      <div className="grid gap-6">
+        <TwoFactor enabled={twoFactorEnabled} />
+        <Devices sessions={sessions} />
+        <DeleteAccount />
       </div>
-      <TwoFactor enabled={twoFactorEnabled} />
-      <Devices sessions={sessions} />
-      <DeleteAccount />
-    </div>
+    </>
   );
 }
 
@@ -40,7 +40,7 @@ function DeleteAccount() {
   const [open, setOpen] = useState(false);
   if (!open) {
     return (
-      <section>
+      <section className="panel">
         <h2>Delete your account</h2>
         <p className="mt-3 mb-5">
           Your name, email and sign-in are erased. Runs you started stay in their workspaces, under
@@ -51,7 +51,7 @@ function DeleteAccount() {
     );
   }
   return (
-    <section>
+    <section className="panel">
       <AccountForm
         heading="h2"
         title="Delete your account"
@@ -95,9 +95,9 @@ function Devices({ sessions }: { sessions: Account['sessions'] }) {
     },
   });
   return (
-    <section>
+    <section className="panel">
       <h2>Signed-in devices</h2>
-      <ul className="mt-4 divide-y divide-line border-y border-line">
+      <ul className="mt-4 divide-y divide-line">
         {sessions.map(({ id, current, ipAddress, userAgent, signedInAt }) => {
           const device = deviceName(userAgent) ?? 'Unknown device';
           return (

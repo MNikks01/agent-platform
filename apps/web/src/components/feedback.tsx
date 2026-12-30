@@ -23,7 +23,7 @@ export function ReportFeedback({
   if (!data) return error ? <Failure error={error} /> : null;
   const others = data.filter(({ mine }) => !mine);
   return (
-    <section aria-labelledby="feedback" className="mb-12 max-w-prose">
+    <section aria-labelledby="feedback" className="panel mb-10 max-w-3xl">
       <h2 id="feedback">Was this report useful?</h2>
       <p className="mt-2 mb-5 text-soft">
         Your answer helps people judge and improve this agent. It changes nothing by itself, and no
@@ -128,7 +128,7 @@ function Rating({
         </div>
         <fieldset>
           <legend className="font-semibold">What was wrong, if anything</legend>
-          <div className="mt-2">
+          <div className="mt-2 grid gap-x-6 sm:grid-cols-2">
             {FEEDBACK_PROBLEMS.map((problem) => (
               <label key={problem} className="flex min-h-10 items-center gap-2">
                 <input

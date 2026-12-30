@@ -2,7 +2,7 @@
 import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { ApprovalCard } from '../../../../components/approval-card.tsx';
-import { Failure, Loading } from '../../../../components/ui.tsx';
+import { Failure, Loading, PageHead } from '../../../../components/ui.tsx';
 import { api, type Approval, type Page } from '../../../../lib/api.ts';
 import { when } from '../../../../lib/format.ts';
 import { usePendingApprovals, useWorkspaceId } from '../../../../lib/queries.ts';
@@ -25,14 +25,12 @@ export default function Approvals() {
   const earlier = all.data?.data.filter((approval) => approval.status !== 'PENDING') ?? [];
   return (
     <>
-      <h1 className="mb-6">Approvals</h1>
+      <PageHead title="Approvals">
+        Agents prepare risky operations and stop. Nothing below runs until someone here decides.
+      </PageHead>
       <Failure error={pending.error ?? all.error} />
       {pending.isPending && <Loading />}
-      {pending.data?.length === 0 && (
-        <p className="text-soft">
-          Nothing is waiting. Risky operations stop here until someone decides.
-        </p>
-      )}
+      {pending.data?.length === 0 && <p className="text-soft">Nothing is waiting.</p>}
       <div className="space-y-6">
         {pending.data?.map((approval) => (
           <ApprovalCard key={approval.id} approval={approval} linkToRun />

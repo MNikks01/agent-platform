@@ -32,7 +32,7 @@ export function ResearchReport({ report }: { report: Report }) {
     return (
       <>
         <p className="font-semibold">{claim.statement}</p>
-        <blockquote className="border-l-4 border-line pl-3 text-soft">{claim.quote}</blockquote>
+        <blockquote className="border-l-2 border-mark pl-4 text-soft">{claim.quote}</blockquote>
         <p className="text-sm">
           {CLAIM_STATUS[claim.status]}
           {source && (

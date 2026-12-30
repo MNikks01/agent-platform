@@ -10,7 +10,7 @@ import { Button, controlClass, Failure, Field } from './ui.tsx';
 export function AgentSettings({ agent }: { agent: Agent }) {
   const { data, error } = useAgentSettings(agent.id);
   return (
-    <section aria-labelledby="settings">
+    <section aria-labelledby="settings" className="panel max-w-3xl">
       <h2 id="settings">Settings in this workspace</h2>
       <p className="mt-3 mb-6 max-w-prose text-soft">
         They apply to new runs. A run in progress keeps the settings it started with, but a stricter
@@ -37,7 +37,7 @@ function SettingsForm({ agent, settings }: { agent: Agent; settings: Settings })
   return (
     <form
       aria-label={`Settings of ${agent.name}`}
-      className="max-w-lg space-y-6"
+      className="space-y-6"
       onSubmit={(event) => {
         event.preventDefault();
         const form = new FormData(event.currentTarget);
@@ -97,55 +97,57 @@ function SettingsForm({ agent, settings }: { agent: Agent; settings: Settings })
             />
           )}
         </Field>
-        <Field
-          label="Most dollars for one run"
-          hint="Estimated from list prices. The last answer can pass it. Models without a known price are refused."
-        >
-          {(ids) => (
-            <input
-              {...ids}
-              name="maxCostUsd"
-              type="number"
-              min={0.01}
-              max={10_000}
-              step={0.01}
-              defaultValue={settings.maxCostUsd ?? ''}
-              className={controlClass}
-            />
-          )}
-        </Field>
-        <Field
-          label="Most tokens for one run"
-          hint={`The agent’s own limit is ${limits.maxTokens?.toLocaleString('en')}.`}
-        >
-          {(ids) => (
-            <input
-              {...ids}
-              name="maxTokens"
-              type="number"
-              min={1000}
-              max={limits.maxTokens}
-              defaultValue={settings.maxTokens ?? ''}
-              className={controlClass}
-            />
-          )}
-        </Field>
-        <Field
-          label="Most minutes of work for one run"
-          hint={`The agent’s own limit is ${Math.round((limits.maxActiveMs ?? 0) / 60_000)}.`}
-        >
-          {(ids) => (
-            <input
-              {...ids}
-              name="maxMinutes"
-              type="number"
-              min={1}
-              max={Math.round((limits.maxActiveMs ?? 0) / 60_000)}
-              defaultValue={settings.maxMinutes ?? ''}
-              className={controlClass}
-            />
-          )}
-        </Field>
+        <div className="grid gap-6 sm:grid-cols-3">
+          <Field
+            label="Most dollars for one run"
+            hint="Estimated from list prices. The last answer can pass it. Models without a known price are refused."
+          >
+            {(ids) => (
+              <input
+                {...ids}
+                name="maxCostUsd"
+                type="number"
+                min={0.01}
+                max={10_000}
+                step={0.01}
+                defaultValue={settings.maxCostUsd ?? ''}
+                className={controlClass}
+              />
+            )}
+          </Field>
+          <Field
+            label="Most tokens for one run"
+            hint={`The agent’s own limit is ${limits.maxTokens?.toLocaleString('en')}.`}
+          >
+            {(ids) => (
+              <input
+                {...ids}
+                name="maxTokens"
+                type="number"
+                min={1000}
+                max={limits.maxTokens}
+                defaultValue={settings.maxTokens ?? ''}
+                className={controlClass}
+              />
+            )}
+          </Field>
+          <Field
+            label="Most minutes of work for one run"
+            hint={`The agent’s own limit is ${Math.round((limits.maxActiveMs ?? 0) / 60_000)}.`}
+          >
+            {(ids) => (
+              <input
+                {...ids}
+                name="maxMinutes"
+                type="number"
+                min={1}
+                max={Math.round((limits.maxActiveMs ?? 0) / 60_000)}
+                defaultValue={settings.maxMinutes ?? ''}
+                className={controlClass}
+              />
+            )}
+          </Field>
+        </div>
         {canUpdate && (
           <Button type="submit" kind="primary">
             Save settings

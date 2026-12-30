@@ -102,11 +102,11 @@ export function Abilities({ agent }: { agent: Agent }) {
   return (
     <section aria-labelledby="tools">
       <h2 id="tools">What {agent.name} can do</h2>
-      <ul className="mt-4 space-y-4">
+      <ul className="mt-3 divide-y divide-line">
         {tools.map((tool) => {
           const verdict = decide(mode, tool);
           return (
-            <li key={tool.name}>
+            <li key={tool.name} className="py-3">
               <p>{tool.description}</p>
               <p className={`text-sm ${verdict === 'approve' ? 'text-wait' : 'text-soft'}`}>
                 {VERDICT_LABEL[verdict]}
