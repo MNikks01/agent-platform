@@ -332,7 +332,7 @@ test('an approval shows a patch line by line, next to the other values', async (
   await newWorkspace(page);
   await startRun(page, 'approval');
   await expect(page.getByText('Waiting for approval')).toBeVisible();
-  await page.route(/\/approvals(\?|$)/, async (route) => {
+  await page.route(/\/approvals\?(limit|status)=/, async (route) => {
     const response = await route.fetch();
     const body = (await response.json()) as { data: object[] };
     const parameters = { base: 'main', patch: '--- a/a.js\n+++ b/a.js\n-old\n+new\n' };
