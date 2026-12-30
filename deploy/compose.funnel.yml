@@ -1,0 +1,7 @@
+# Laid over compose.yml by platform.sh if `.env` says FUNNEL=on, for a test site on a computer at home.
+# Tailscale then ends HTTPS, and only programs on this computer reach these ports.
+services:
+  caddy:
+    ports: !override ['127.0.0.1:8480:8080', '127.0.0.1:8481:8081']
+    volumes: !override ['./Caddyfile.funnel:/etc/caddy/Caddyfile:ro', 'caddy:/data']
+    cap_add: !reset []

@@ -47,6 +47,33 @@ silence is an alarm too: you also hear about a server that is gone. Besides stop
 a healthy-looking one can leave behind: runs that wait for 30 minutes or lost their worker, mail that is not sent, an
 audit log that is not sealed, signed or copied, and backups that do not reach the bucket.
 
+## A free test site at home
+
+For trying the platform out with a few people, a computer at home is enough. It needs Docker, `age` and
+[Tailscale](https://tailscale.com), which gives it a name, certificates and a way in, without a domain, an open port in
+the router or a card. The site is away while the computer sleeps. Do not use the development setup for this: its
+secrets are in this repository.
+
+Build the images here, and use the computer's name in Tailscale twice, the second time with port 8443:
+
+```bash
+docker compose --profile app build
+docker tag agent-platform-api agent-platform/api:test && docker tag agent-platform-web agent-platform/web:test
+cp -R deploy ~/platform-test && cd ~/platform-test
+./platform.sh init NAME.ts.net NAME.ts.net:8443 age1...
+```
+
+In `.env` set `FUNNEL=on`, `IMAGES=agent-platform`, `SMTP_URL`, and the rest as above. Then:
+
+```bash
+tailscale serve --bg --https=443 http://127.0.0.1:8480
+tailscale serve --bg --https=8443 http://127.0.0.1:8481
+./platform.sh deploy test
+```
+
+So far only your own devices reach it. The same two commands with `funnel` instead of `serve` open it to **everybody on the
+internet**, and anybody can sign up. `tailscale funnel reset` closes it again.
+
 ## Update and go back
 
 Merging into `main` publishes images under a version that never changes. `platform.sh deploy VERSION`
