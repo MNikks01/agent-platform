@@ -3,7 +3,7 @@ import { controlClass, Field } from './ui.tsx';
 const PERIODS = [7, 30, 90, 365];
 
 export const Period = ({ days, onChange }: { days: number; onChange: (days: number) => void }) => (
-  <div className="mb-10 max-w-60">
+  <div className="mb-8 w-48">
     <Field label="Period">
       {(ids) => (
         <select

@@ -63,6 +63,8 @@ export function AccountForm({
       <Heading>{title}</Heading>
       {before}
       <form
+        // Sent before the page is ready, a GET would put the password into the address.
+        method="post"
         className="mt-8 space-y-5"
         onSubmit={(event) => {
           event.preventDefault();

@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 import { AccountForm, CODE, EMAIL } from '../../../components/account-form.tsx';
-import { Button, Failure } from '../../../components/ui.tsx';
+import { Button, Failure, Notice } from '../../../components/ui.tsx';
 import { api, ApiError } from '../../../lib/api.ts';
 import { safePath } from '../../../lib/format.ts';
 
@@ -51,14 +51,18 @@ export default function SignIn() {
   return (
     <>
       {params.has('verified') && !params.has('error') && (
-        <p role="status" className="mb-6 border-l-4 border-good pl-3">
-          Your email is verified. Sign in to continue.
-        </p>
+        <div className="mb-8">
+          <Notice kind="good" role="status">
+            Your email is verified. Sign in to continue.
+          </Notice>
+        </div>
       )}
       {params.has('error') && (
-        <p role="alert" className="mb-6 border-l-4 border-bad pl-3">
-          That verification link no longer works. Sign in to get a new one.
-        </p>
+        <div className="mb-8">
+          <Notice kind="bad" role="alert">
+            That verification link no longer works. Sign in to get a new one.
+          </Notice>
+        </div>
       )}
       <AccountForm
         title="Sign in"
@@ -107,8 +111,8 @@ function Unverified({ email }: { email: string }) {
       }),
   });
   return (
-    <div role="alert" className="space-y-3 border-l-4 border-bad pl-3">
-      <p>Verify your email before you sign in. The link is in your inbox.</p>
+    <Notice kind="bad" role="alert">
+      <p className="mb-3">Verify your email before you sign in. The link is in your inbox.</p>
       {resend.isSuccess ? (
         <p>A new link is on its way to {email}.</p>
       ) : (
@@ -117,6 +121,6 @@ function Unverified({ email }: { email: string }) {
         </Button>
       )}
       <Failure error={resend.error} />
-    </div>
+    </Notice>
   );
 }

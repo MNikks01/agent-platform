@@ -1,25 +1,49 @@
 'use client';
 import type { AgentEvaluations } from '@platform/contracts';
-import { Bullets, Fact, Failure, Loading } from '../../../../components/ui.tsx';
+import { Bars } from '../../../../components/charts/bars.tsx';
+import { Panel } from '../../../../components/charts/figure.tsx';
+import { Bullets, Fact, Failure, Loading, PageHead } from '../../../../components/ui.tsx';
 import { caseRows, changes, passed, type Result } from '../../../../lib/evaluations.ts';
-import { dollars, when } from '../../../../lib/format.ts';
+import { counted, dollars, when } from '../../../../lib/format.ts';
 import { useEvaluations } from '../../../../lib/queries.ts';
 
 const SHOWN = 6;
 
 export default function Evaluations() {
   const { data, error } = useEvaluations();
+  const tested = (data ?? []).flatMap(({ name, runs: [newest] }) =>
+    newest ? [{ name, newest }] : [],
+  );
   return (
     <>
-      <h1 className="mb-4">Test results</h1>
-      <p className="mb-12 max-w-prose text-soft">
+      <PageHead title="Test results">
         Each agent works through invented cases with a real AI model, and code checks its answers. A
         case that was tried several times counts as passed only if it passed every time. The results
         come with this version of the product. They say nothing about your own runs.
-      </p>
+      </PageHead>
       <Failure error={error} />
       {!data && !error && <Loading />}
-      <div className="space-y-16">
+      {tested.length > 0 && (
+        <Panel title="Newest test of each agent" className="mb-12">
+          <Bars
+            legend
+            rows={tested.map(({ name, newest }) => ({
+              name,
+              text: `${passed(newest)} of ${newest.cases.length}`,
+              parts: [
+                { name: 'Passed every time', value: passed(newest), tone: 'main' },
+                {
+                  name: 'Not every time',
+                  value: newest.cases.length - passed(newest),
+                  tone: 'bad',
+                },
+              ],
+            }))}
+            format={(value) => counted(value, 'case')}
+          />
+        </Panel>
+      )}
+      <div className="space-y-14">
         {data?.map((agent) => (
           <Agent key={agent.agentId} {...agent} />
         ))}
@@ -102,14 +126,14 @@ function Results({
         role="group"
         aria-label={`Cases of ${name}, newest test first`}
       >
-        <table className="text-left">
+        <table className="border-separate border-spacing-x-1 border-spacing-y-1 text-left">
           <thead className="text-sm text-soft">
-            <tr className="border-b border-line align-bottom">
+            <tr className="align-bottom">
               <th scope="col" className="min-w-56 py-2 pr-8 font-normal">
                 Case
               </th>
               {shown.map((run) => (
-                <th key={run.finishedAt} scope="col" className="max-w-48 py-2 pr-8 font-normal">
+                <th key={run.finishedAt} scope="col" className="max-w-48 px-3 py-2 font-normal">
                   <span className="block whitespace-nowrap">{when(run.finishedAt)}</span>
                   <span className="block break-words">{run.model.split('/').at(-1)}</span>
                 </th>
@@ -118,12 +142,12 @@ function Results({
           </thead>
           <tbody>
             {caseRows(shown).map((row) => (
-              <tr key={row.name} className="border-b border-line">
-                <th scope="row" className="py-2 pr-8 font-normal first-letter:uppercase">
+              <tr key={row.name}>
+                <th scope="row" className="py-1 pr-6 font-normal first-letter:uppercase">
                   {row.name}
                 </th>
                 {row.results.map((result, index) => (
-                  <td key={index} className="py-2 pr-8 whitespace-nowrap">
+                  <td key={index} className="rounded-md bg-panel px-3 py-1.5 whitespace-nowrap">
                     <Mark result={result} />
                   </td>
                 ))}

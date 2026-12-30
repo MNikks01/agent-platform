@@ -1,32 +1,76 @@
 'use client';
 import { useState } from 'react';
+import { Bars } from '../../../../components/charts/bars.tsx';
+import { Panel } from '../../../../components/charts/figure.tsx';
 import { Budget } from '../../../../components/budget.tsx';
 import { DayChart } from '../../../../components/day-chart.tsx';
 import { Period } from '../../../../components/period.tsx';
-import { Failure, Loading, Row, Table } from '../../../../components/ui.tsx';
+import { Failure, Loading, PageHead, Row, Table } from '../../../../components/ui.tsx';
 import { dollars } from '../../../../lib/format.ts';
 import { useAgentName, useUsage } from '../../../../lib/queries.ts';
+
+const compact = (value: number) =>
+  new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(value);
 
 export default function Usage() {
   const [days, setDays] = useState(30);
   const { data, error } = useUsage(days);
   const nameOf = useAgentName();
   const unanswered = data?.models.reduce((all, row) => all + row.unanswered, 0) ?? 0;
+  const agentName = (agentId: string | null) =>
+    agentId === null ? 'Agents your role may not see' : nameOf(agentId);
+  const paid = data?.agents.filter((row) => row.estimatedCostUsd) ?? [];
   return (
     <>
-      <h1 className="mb-6">Usage and costs</h1>
+      <PageHead title="Usage and costs">
+        What the models read and wrote, and what that costs.
+      </PageHead>
       <Period days={days} onChange={setDays} />
       <Failure error={error} />
       {!data && !error && <Loading />}
       {data && (
-        <div className="space-y-14">
-          <div className="grid gap-12 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+        <div className="space-y-12">
+          <div className="grid gap-6 xl:grid-cols-[minmax(0,1.9fr)_minmax(0,1fr)]">
             <DayChart
               title="Estimated cost per day"
               days={data.days.map(({ day, estimatedCostUsd: value }) => ({ day, value }))}
               format={({ value }) => dollars(value)}
+              tick={dollars}
+              line
             />
             <Budget spent={data.spentThisMonthUsd} />
+            {paid.length > 0 && (
+              <Panel title="Where the money went" note="Estimated cost by agent">
+                <Bars
+                  rows={paid
+                    .toSorted((a, b) => (b.estimatedCostUsd ?? 0) - (a.estimatedCostUsd ?? 0))
+                    .map(({ agentId, estimatedCostUsd }) => ({
+                      name: agentName(agentId),
+                      text: dollars(estimatedCostUsd),
+                      parts: [
+                        { name: 'Estimated cost', value: estimatedCostUsd ?? 0, tone: 'main' },
+                      ],
+                    }))}
+                  format={dollars}
+                />
+              </Panel>
+            )}
+            {data.models.length > 0 && (
+              <Panel title="Tokens by model">
+                <Bars
+                  legend
+                  rows={data.models.map(({ model, inputTokens, outputTokens }) => ({
+                    name: model,
+                    text: compact(inputTokens + outputTokens),
+                    parts: [
+                      { name: 'Read', value: inputTokens, tone: 'main' },
+                      { name: 'Written', value: outputTokens, tone: 'light' },
+                    ],
+                  }))}
+                  format={compact}
+                />
+              </Panel>
+            )}
           </div>
           <section aria-labelledby="by-agent">
             <h2 id="by-agent" className="mb-2">
@@ -41,7 +85,7 @@ export default function Usage() {
                   <Row
                     key={row.agentId}
                     cells={[
-                      row.agentId === null ? 'Agents your role may not see' : nameOf(row.agentId),
+                      agentName(row.agentId),
                       row.runs,
                       row.completed,
                       row.failed,

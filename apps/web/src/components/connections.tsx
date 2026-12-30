@@ -32,7 +32,7 @@ const SIGN_IN: Record<Integration['credentialType'], string> = {
 export function Connections() {
   const { data, error } = useIntegrations();
   return (
-    <section aria-labelledby="connections" className="max-w-lg space-y-8">
+    <section aria-labelledby="connections" className="panel space-y-6">
       <div className="space-y-2">
         <h2 id="connections">Connected systems</h2>
         <p className="text-soft">
@@ -74,7 +74,7 @@ function System({ kind, current }: { kind: IntegrationKind; current: Integration
   });
   const result = check.data?.data;
   return (
-    <section aria-labelledby={kind} className="space-y-3">
+    <section aria-labelledby={kind} className="space-y-3 border-t border-line pt-6">
       <h3 id={kind}>{name}</h3>
       {current ? (
         <p className="break-words">

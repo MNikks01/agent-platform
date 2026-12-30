@@ -2,13 +2,14 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { AccountForm } from '../../../components/account-form.tsx';
+import { EntryLayout } from '../../../components/entry-layout.tsx';
 import { api, type Workspace } from '../../../lib/api.ts';
 
 export default function NewWorkspace() {
   const router = useRouter();
   const cache = useQueryClient();
   return (
-    <main className="mx-auto w-full max-w-md px-5 py-16 sm:py-24">
+    <EntryLayout>
       <AccountForm
         title="Create a workspace"
         action="Create workspace"
@@ -29,6 +30,6 @@ export default function NewWorkspace() {
       >
         <p>Runs, approvals and members belong to one workspace. Others cannot see them.</p>
       </AccountForm>
-    </main>
+    </EntryLayout>
   );
 }

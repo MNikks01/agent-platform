@@ -2,7 +2,7 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { AuditCheckForm } from '../../../../components/audit-check.tsx';
-import { Button, Failure, Loading, Table } from '../../../../components/ui.tsx';
+import { Button, Failure, Loading, PageHead, Table } from '../../../../components/ui.tsx';
 import { api, type AuditEntry, type Page } from '../../../../lib/api.ts';
 import { describeAudit } from '../../../../lib/describe.ts';
 import { when } from '../../../../lib/format.ts';
@@ -26,23 +26,20 @@ export default function Audit() {
   const entries = log.data?.pages.flatMap((page) => page.data) ?? [];
   return (
     <>
-      <h1 className="mb-3">Audit log</h1>
+      <PageHead title="Audit log">
+        Who did what in this workspace. Entries cannot be changed or deleted here.
+      </PageHead>
       {!canRead ? (
         <p className="text-soft">Only owners, admins and security analysts can read it.</p>
       ) : (
-        <>
-          <p className="mb-10 max-w-prose text-soft">
-            Who did what in this workspace. Entries cannot be changed or deleted here.
-          </p>
-          <AuditCheckForm />
-        </>
+        <AuditCheckForm />
       )}
       <Failure error={log.error} />
       {canRead && log.isPending && <Loading />}
       {entries.length > 0 && (
         <Table label="Audit log" headings={['When', 'Who', 'What', 'Details']}>
           {entries.map((entry) => (
-            <tr key={entry.id} className="border-b border-line align-top">
+            <tr key={entry.id} className="border-b border-line align-top hover:bg-panel">
               <td className="py-3 pr-4 whitespace-nowrap">{when(entry.createdAt)}</td>
               <td className="py-3 pr-4">{entry.actorName}</td>
               <td className="py-3 pr-4">

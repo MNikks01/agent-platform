@@ -1,14 +1,15 @@
 'use client';
 import type { ExecutionStatus } from '@platform/contracts';
+import * as m from 'motion/react-m';
 import Link from 'next/link';
 import { useEffect, useId, useRef, type ComponentProps, type ReactNode } from 'react';
 import { messageOf } from '../lib/api.ts';
 import { STATUS_LABEL } from '../lib/format.ts';
 
 const BUTTON = {
-  primary: 'bg-ink text-ground hover:opacity-90',
-  plain: 'border border-control hover:bg-panel',
-  danger: 'border border-bad text-bad hover:bg-panel',
+  primary: 'bg-accent text-accent-ink hover:bg-accent-strong',
+  plain: 'border border-control hover:border-accent hover:bg-raised',
+  danger: 'border border-bad text-bad hover:bg-raised',
 };
 const buttonClass = (kind: keyof typeof BUTTON) =>
   `inline-flex min-h-10 items-center justify-center rounded-md px-4 font-semibold disabled:opacity-50 ${BUTTON[kind]}`;
@@ -29,7 +30,7 @@ export function LinkButton({
 }
 
 export const controlClass =
-  'block w-full min-h-10 rounded-md border border-control bg-ground px-3 py-2 text-ink';
+  'block w-full min-h-10 rounded-md border border-control bg-ground px-3 py-2 text-ink hover:border-accent';
 
 /** A label tied to its control, with room for a hint. */
 export function Field({
@@ -60,14 +61,15 @@ export function Field({
 export function Failure({ error }: { error: unknown }) {
   if (!error) return null;
   return (
-    <p role="alert" className="border-l-4 border-bad pl-3 whitespace-pre-line text-bad">
-      {messageOf(error)}
-    </p>
+    <Notice kind="bad" role="alert">
+      <p className="whitespace-pre-line text-bad">{messageOf(error)}</p>
+    </Notice>
   );
 }
 
 export const Loading = () => (
-  <p role="status" className="text-soft">
+  <p role="status" className="flex items-center gap-3 text-soft">
+    <span aria-hidden className="h-5 w-1 animate-pulse rounded-full bg-mark" />
     Loading
   </p>
 );
@@ -105,11 +107,43 @@ export const Json = ({ value, label }: { value: unknown; label: string }) => (
     tabIndex={0}
     aria-label={label}
     role="region"
-    className="max-h-96 overflow-auto rounded-md bg-ground p-3 font-mono text-sm break-words whitespace-pre-wrap"
+    className="max-h-96 overflow-auto rounded-md border border-line bg-ground p-3 font-mono text-sm break-words whitespace-pre-wrap"
   >
     {typeof value === 'string' ? value : JSON.stringify(value, null, 2)}
   </pre>
 );
+
+/** The top of a screen: what it is, what it is for, and the one thing to do from here. */
+export const PageHead = ({
+  title,
+  children,
+  action,
+}: {
+  title: ReactNode;
+  children?: ReactNode;
+  action?: ReactNode;
+}) => (
+  <div className="mb-8 flex flex-wrap items-start justify-between gap-x-10 gap-y-4">
+    <div className="min-w-0 max-w-3xl">
+      <h1 className="break-words">{title}</h1>
+      {children && <div className="mt-2 max-w-prose text-soft">{children}</div>}
+    </div>
+    {action}
+  </div>
+);
+
+/** Something a person should read before the rest. */
+export const Notice = ({
+  kind,
+  children,
+  ...props
+}: ComponentProps<'div'> & { kind: 'good' | 'bad' | 'wait' }) => (
+  <div {...props} className="flex gap-3">
+    <span aria-hidden className={`w-1 shrink-0 rounded-full ${NOTICE[kind]}`} />
+    <div className="min-w-0 py-1">{children}</div>
+  </div>
+);
+const NOTICE = { good: 'bg-good', bad: 'bg-bad', wait: 'tape-wait' };
 
 /** Scrolls sideways on its own when the screen is narrow. */
 export const Table = ({
@@ -126,7 +160,7 @@ export const Table = ({
   <div className="overflow-x-auto" tabIndex={0} role="group" aria-label={label}>
     <table className={`w-full text-left ${narrow ? '' : 'min-w-3xl'}`}>
       <thead className="text-sm text-soft">
-        <tr className="border-b border-line">
+        <tr className="border-b border-control">
           {headings.map((heading) => (
             <th key={heading} scope="col" className="py-2 pr-4 font-normal">
               {heading}
@@ -141,7 +175,7 @@ export const Table = ({
 
 /** The first cell names the row. */
 export const Row = ({ cells }: { cells: ReactNode[] }) => (
-  <tr className="border-b border-line">
+  <tr className="border-b border-line hover:bg-panel">
     {cells.map((cell, index) => (
       <td key={index} className={`py-3 pr-4 ${index ? 'whitespace-nowrap' : 'font-semibold'}`}>
         {typeof cell === 'number' ? cell.toLocaleString() : cell}
@@ -215,11 +249,14 @@ export function Confirm({
   const titleId = useId();
   useEffect(() => dialog.current?.showModal(), []);
   return (
-    <dialog
+    <m.dialog
       ref={dialog}
+      initial={{ scale: 0.94, y: 10 }}
+      animate={{ scale: 1, y: 0 }}
+      transition={{ type: 'spring', stiffness: 520, damping: 34 }}
       aria-labelledby={titleId}
       onClose={onClose}
-      className="m-auto w-[min(28rem,calc(100vw-2rem))] rounded-lg border border-line bg-panel p-6 text-ink"
+      className="m-auto w-[min(28rem,calc(100vw-2rem))] rounded-2xl border border-line bg-panel p-6 text-ink shadow-2xl"
     >
       <h2 id={titleId}>{title}</h2>
       <div className="mt-2 space-y-3 text-soft">{children}</div>
@@ -230,6 +267,6 @@ export function Confirm({
         </Button>
         <Button onClick={() => dialog.current?.close()}>Keep it</Button>
       </div>
-    </dialog>
+    </m.dialog>
   );
 }

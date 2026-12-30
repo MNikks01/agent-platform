@@ -3,7 +3,7 @@ import { useMutation } from '@tanstack/react-query';
 import { api, type AuditCheck } from '../lib/api.ts';
 import { counted, when } from '../lib/format.ts';
 import { useWorkspaceId } from '../lib/queries.ts';
-import { Button, controlClass, Failure, Field } from './ui.tsx';
+import { Button, controlClass, Failure, Field, Notice } from './ui.tsx';
 
 /** Asks the server to compute every seal of the log again. */
 export function AuditCheckForm() {
@@ -16,7 +16,7 @@ export function AuditCheckForm() {
       ),
   });
   return (
-    <section aria-labelledby="check" className="mb-12 max-w-prose">
+    <section aria-labelledby="check" className="panel mb-10 max-w-3xl">
       <h2 id="check">Has anyone changed the log?</h2>
       <p className="mt-3 mb-5 text-soft">
         New entries are sealed every few seconds, and each seal builds on the one before. A change
@@ -61,10 +61,12 @@ function Outcome({ check }: { check: AuditCheck }) {
   return (
     <div className="space-y-3">
       {broken ? (
-        <p className="border-l-4 border-bad pl-3 text-bad">
-          The log was changed. Seal {broken.number}, made {when(broken.sealedAt)}, no longer fits.
-          Entries from then on cannot be trusted.
-        </p>
+        <Notice kind="bad">
+          <p className="text-bad">
+            The log was changed. Seal {broken.number}, made {when(broken.sealedAt)}, no longer fits.
+            Entries from then on cannot be trusted.
+          </p>
+        </Notice>
       ) : (
         <p>
           {check.sealed
@@ -80,10 +82,12 @@ function Outcome({ check }: { check: AuditCheck }) {
         </p>
       )}
       {matches === false && (
-        <p className="border-l-4 border-bad pl-3 text-bad">
-          The fingerprint you noted does not belong to this log. The log was replaced or shortened,
-          or the fingerprint is from another workspace.
-        </p>
+        <Notice kind="bad">
+          <p className="text-bad">
+            The fingerprint you noted does not belong to this log. The log was replaced or
+            shortened, or the fingerprint is from another workspace.
+          </p>
+        </Notice>
       )}
       {matches && <p>The fingerprint you noted still fits.</p>}
       {check.unsealed > 0 && (

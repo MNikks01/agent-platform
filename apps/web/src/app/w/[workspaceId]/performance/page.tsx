@@ -1,17 +1,19 @@
 'use client';
 import Link from 'next/link';
 import { useState } from 'react';
+import { Bars, Ranges, Share, type Span } from '../../../../components/charts/bars.tsx';
+import { Panel } from '../../../../components/charts/figure.tsx';
 import { Period } from '../../../../components/period.tsx';
 import {
   controlClass,
-  Fact,
   Failure,
   Field,
   Loading,
+  PageHead,
   Row,
   Table,
 } from '../../../../components/ui.tsx';
-import { dollars, duration, when } from '../../../../lib/format.ts';
+import { counted, dollars, duration, when } from '../../../../lib/format.ts';
 import { useAgentName, usePerformance, useWorkspaceId } from '../../../../lib/queries.ts';
 
 function Choice({
@@ -28,7 +30,7 @@ function Choice({
   onChange: (value: string) => void;
 }) {
   return (
-    <div className="mb-10 w-60">
+    <div className="mb-8 w-56">
       <Field label={label}>
         {(ids) => (
           <select
@@ -54,6 +56,53 @@ function Choice({
   );
 }
 
+const SHOWN_PLACES = 16;
+
+/** One square for each run that can work at the same time, filled while it is in use. */
+const Places = ({ used, all }: { used: number; all: number | null }) =>
+  all !== null &&
+  all <= SHOWN_PLACES && (
+    <span aria-hidden className="ml-3 inline-flex gap-1 align-middle">
+      {Array.from({ length: Math.max(all, used) }, (_, place) => (
+        <span
+          key={place}
+          className={`size-2.5 rounded-[3px] ${place < used ? 'bg-mark' : 'border border-line'}`}
+        />
+      ))}
+    </span>
+  );
+
+const LONGEST = 10;
+
+/** Only what was measured, slowest first. The table below has all rows. */
+function Speed({
+  rows,
+}: {
+  rows: { name: string; medianMs: number | null; p95Ms: number | null; p99Ms?: number | null }[];
+}) {
+  const spans = rows
+    .flatMap(({ name, medianMs, p95Ms, p99Ms }): Span[] =>
+      medianMs === null || p95Ms === null
+        ? []
+        : [{ name, half: medianMs, most95: p95Ms, ...(p99Ms && { most99: p99Ms }) }],
+    )
+    .toSorted((a, b) => b.most95 - a.most95)
+    .slice(0, LONGEST);
+  if (!spans.length) return null;
+  return (
+    <div className="panel mt-4 mb-4">
+      <Ranges rows={spans} format={duration} />
+    </div>
+  );
+}
+
+/** The same reason can stop several agents; the table keeps them apart. */
+function reasons(failures: { code: string; runs: number }[]) {
+  const byCode = new Map<string, number>();
+  for (const { code, runs } of failures) byCode.set(code, (byCode.get(code) ?? 0) + runs);
+  return [...byCode].toSorted(([, a], [, b]) => b - a).slice(0, 6);
+}
+
 const time = (ms: number | null) => (ms === null ? 'Not measured' : duration(ms));
 
 export default function Performance() {
@@ -65,11 +114,10 @@ export default function Performance() {
   const nameOf = useAgentName();
   return (
     <>
-      <h1 className="mb-3">Performance</h1>
-      <p className="mb-6 max-w-prose text-soft">
+      <PageHead title="Performance">
         How long runs take, what fails, how approvals go and what is waiting now.
-      </p>
-      <div className="flex flex-wrap gap-x-6">
+      </PageHead>
+      <div className="flex flex-wrap gap-x-5">
         <Period days={days} onChange={setDays} />
         <Choice
           label="Agent"
@@ -89,7 +137,7 @@ export default function Performance() {
       <Failure error={error} />
       {!data && !error && <Loading />}
       {data && (
-        <div className="space-y-14">
+        <div className="space-y-12">
           {data.hidden && (
             <p className="text-soft">Agents your role may not see are left out of this page.</p>
           )}
@@ -122,7 +170,10 @@ export default function Performance() {
                       (row.workers ?? 'Not known')
                     ),
                     row.places ?? 'Not known',
-                    row.running,
+                    <span key="running" className="whitespace-nowrap">
+                      {row.running}
+                      <Places used={row.running} all={row.places} />
+                    </span>,
                     row.queued,
                     row.oldestQueuedMs === null ? 'None waits' : duration(row.oldestQueuedMs),
                     row.lost,
@@ -141,6 +192,7 @@ export default function Performance() {
             </h2>
             {data.agents.length ? (
               <>
+                <Speed rows={data.agents.map((row) => ({ name: nameOf(row.agentId), ...row }))} />
                 <Table
                   label="Runs that ended"
                   headings={[
@@ -183,6 +235,38 @@ export default function Performance() {
               <p className="text-soft">No run ended in this period.</p>
             )}
           </section>
+          <div className="grid gap-6 lg:grid-cols-2">
+            {data.failures.length > 0 && (
+              <Panel title="Most frequent failures">
+                <Bars
+                  rows={reasons(data.failures).map(([code, runs]) => ({
+                    name: code,
+                    text: counted(runs, 'run'),
+                    parts: [{ name: code, value: runs, tone: 'bad' }],
+                  }))}
+                  format={(runs) => counted(runs, 'run')}
+                />
+              </Panel>
+            )}
+            <Panel
+              title="Approvals"
+              note={
+                data.approvals.medianDecisionMs === null
+                  ? 'Nobody had to decide yet'
+                  : `Half decided within ${duration(data.approvals.medianDecisionMs)}`
+              }
+            >
+              <Share
+                parts={[
+                  { name: 'Approved', value: data.approvals.approved, tone: 'main' },
+                  { name: 'Rejected', value: data.approvals.rejected, tone: 'bad' },
+                  { name: 'Ran out of time', value: data.approvals.expired, tone: 'light' },
+                  { name: 'Cancelled', value: data.approvals.cancelled, tone: 'quiet' },
+                  { name: 'Waiting', value: data.approvals.pending, tone: 'wait' },
+                ]}
+              />
+            </Panel>
+          </div>
           <section aria-labelledby="failures">
             <h2 id="failures" className="mb-2">
               Why runs failed
@@ -213,6 +297,7 @@ export default function Performance() {
             </h2>
             {data.models.length ? (
               <>
+                <Speed rows={data.models.map((row) => ({ name: row.model, ...row }))} />
                 <Table
                   label="Models"
                   headings={[
@@ -247,42 +332,32 @@ export default function Performance() {
               <p className="text-soft">No model was asked in this period.</p>
             )}
           </section>
-          <section aria-labelledby="approvals">
-            <h2 id="approvals" className="mb-4">
-              Approvals
-            </h2>
-            <dl className="flex flex-wrap gap-x-12 gap-y-4">
-              <Fact name="Approved">{data.approvals.approved.toLocaleString()}</Fact>
-              <Fact name="Rejected">{data.approvals.rejected.toLocaleString()}</Fact>
-              <Fact name="Ran out of time">{data.approvals.expired.toLocaleString()}</Fact>
-              <Fact name="Cancelled">{data.approvals.cancelled.toLocaleString()}</Fact>
-              <Fact name="Waiting">{data.approvals.pending.toLocaleString()}</Fact>
-              <Fact name="Half decided within">{time(data.approvals.medianDecisionMs)}</Fact>
-            </dl>
-          </section>
           <section aria-labelledby="tools">
             <h2 id="tools" className="mb-2">
               Tools
             </h2>
             {data.tools.length ? (
-              <Table
-                label="Tools"
-                headings={['Tool', 'Calls', 'Failed', 'Refused', 'Half within', '95% within']}
-              >
-                {data.tools.map((row) => (
-                  <Row
-                    key={row.tool}
-                    cells={[
-                      row.tool,
-                      row.calls,
-                      row.failed,
-                      row.refused,
-                      time(row.medianMs),
-                      time(row.p95Ms),
-                    ]}
-                  />
-                ))}
-              </Table>
+              <>
+                <Speed rows={data.tools.map((row) => ({ name: row.tool, ...row }))} />
+                <Table
+                  label="Tools"
+                  headings={['Tool', 'Calls', 'Failed', 'Refused', 'Half within', '95% within']}
+                >
+                  {data.tools.map((row) => (
+                    <Row
+                      key={row.tool}
+                      cells={[
+                        row.tool,
+                        row.calls,
+                        row.failed,
+                        row.refused,
+                        time(row.medianMs),
+                        time(row.p95Ms),
+                      ]}
+                    />
+                  ))}
+                </Table>
+              </>
             ) : (
               <p className="text-soft">No tool was used in this period.</p>
             )}

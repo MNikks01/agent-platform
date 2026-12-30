@@ -42,7 +42,7 @@ export function Alerts() {
   const made = make.data?.data;
   const source = data?.source;
   return (
-    <section aria-labelledby="alerts" className="max-w-lg space-y-4">
+    <section aria-labelledby="alerts" className="panel space-y-4">
       <h2 id="alerts">Start from alerts</h2>
       <p className="text-soft">
         Your Prometheus Alertmanager can start Incident Response by itself. An alert that repeats
