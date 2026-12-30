@@ -81,6 +81,13 @@ export const gitRef = z.string().regex(/^[\w][\w./-]{0,199}$/, 'Use a branch, ta
 const command = z.string().max(500);
 const common = { version: '1', permission: 'execution:run', risk: 'low' } as const;
 
+/** Versions 10 and 11 each read their own name. */
+const PNPM_OFFLINE = [
+  'export npm_config_manage_package_manager_versions=false',
+  'export pnpm_config_pm_on_fail=ignore',
+  'export pnpm_config_verify_deps_before_run=false',
+].join('\n');
+
 /** Runs scripts of this project, never of a person or a model. */
 export function createSandboxShell(sandbox: SandboxAdapter) {
   /** Output is cut inside the sandbox, so a flood never reaches this process. */
@@ -124,6 +131,9 @@ export function repositoryTools(sandbox: SandboxAdapter) {
     const note = exitCode === 124 ? `\nStopped after ${COMMAND_MS / 60_000} minutes.` : '';
     return { exitCode, output: hideSecrets(output).slice(-MAX_OUTPUT) + note };
   }
+  /** Tests run without a network. There pnpm would wait minutes for a version or a package to come. */
+  const testCommand = (id: string, line: string, signal: AbortSignal) =>
+    userCommand(id, `${PNPM_OFFLINE}\n${line}`, signal);
   /**
    * Installs, then cuts the sandbox off. A package can leave a program behind that waits for its
    * moment, so those are ended. That the network is gone is tried out and not taken on trust. The
@@ -313,7 +323,7 @@ export function repositoryTools(sandbox: SandboxAdapter) {
     maxOutputBytes: 100_000,
     maxPerMinute: 60,
     target: (input) => input.command,
-    execute: (input, { signal }) => userCommand(input.sandboxId, input.command, signal),
+    execute: (input, { signal }) => testCommand(input.sandboxId, input.command, signal),
   });
 
   const search = defineTool({
@@ -493,14 +503,14 @@ export function repositoryTools(sandbox: SandboxAdapter) {
         let testsOnly;
         if (includes.length) {
           await must(id, inRepo(`git apply ${includes.join(' ')} ../change.patch`), signal);
-          testsOnly = await userCommand(id, input.test, signal);
+          testsOnly = await testCommand(id, input.test, signal);
           // Back to the original, keeping what was installed.
           await must(id, inRepo(`git apply -R ${includes.join(' ')} ../change.patch`), signal);
         }
         await must(id, inRepo('git apply ../change.patch'), signal);
         // A patch can bring a test that passes only sometimes.
-        const once = await userCommand(id, input.test, signal);
-        const result = once.exitCode === 0 ? await userCommand(id, input.test, signal) : once;
+        const once = await testCommand(id, input.test, signal);
+        const result = once.exitCode === 0 ? await testCommand(id, input.test, signal) : once;
         return { ...(testsOnly && { testsOnly }), result };
       } finally {
         await sandbox.destroy(id);

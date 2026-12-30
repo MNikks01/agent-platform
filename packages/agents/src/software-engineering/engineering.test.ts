@@ -9,11 +9,20 @@ import { createEngineeringAgent, detectCommands } from './engineering.ts';
 describe('commands', () => {
   const withTests = JSON.stringify({ scripts: { test: 'vitest' } });
   it.each([
-    [['package.json', 'pnpm-lock.yaml'], 'npx --yes pnpm install --frozen-lockfile'],
-    [['package.json', 'package-lock.json'], 'npm ci'],
-    [['package.json'], 'npm install'],
-  ])('installs %j with %s', (files, install) => {
-    expect(detectCommands(files, withTests)).toEqual({ install, test: 'npm test' });
+    [
+      ['package.json', 'pnpm-lock.yaml'],
+      'npx --yes pnpm install --frozen-lockfile',
+      'npx --yes --offline pnpm test',
+    ],
+    [
+      ['package.json', 'yarn.lock'],
+      'npx --yes yarn install --frozen-lockfile',
+      'npx --yes --offline yarn test',
+    ],
+    [['package.json', 'package-lock.json'], 'npm ci', 'npm test'],
+    [['package.json'], 'npm install', 'npm test'],
+  ])('installs %j with %s, and tests with %s', (files, install, test) => {
+    expect(detectCommands(files, withTests)).toEqual({ install, test });
   });
   it('does not invent a test command', () => {
     expect(detectCommands(['package.json'], '{}').test).toBeUndefined();

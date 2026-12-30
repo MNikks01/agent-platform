@@ -160,9 +160,12 @@ export function detectCommands(files: string[], packageJson: string) {
     } catch {
       // Not valid JSON, so npm could not read it either.
     }
-    const test =
-      typeof scripts === 'object' && scripts && 'test' in scripts ? 'npm test' : undefined;
-    return { install, test };
+    // A script may call the package manager by name. The installation left it in the cache of npx.
+    const runner = /^npx --yes (?:pnpm|yarn)/
+      .exec(install)?.[0]
+      .replace('--yes', '--yes --offline');
+    const hasTest = typeof scripts === 'object' && scripts && 'test' in scripts;
+    return { install, test: hasTest ? `${runner ?? 'npm'} test` : undefined };
   }
   const venv = 'python3 -m venv ~/venv && . ~/venv/bin/activate && pip install -q pytest';
   const pytest = '. ~/venv/bin/activate && python -m pytest -q';
