@@ -3,7 +3,7 @@ import type { AgentEvaluations } from '@platform/contracts';
 import { Bars } from '../../../../components/charts/bars.tsx';
 import { Panel } from '../../../../components/charts/figure.tsx';
 import { Bullets, Fact, Failure, Loading, PageHead } from '../../../../components/ui.tsx';
-import { caseRows, changes, passed, type Result } from '../../../../lib/evaluations.ts';
+import { caseRows, changes, passed, toolUse, type Result } from '../../../../lib/evaluations.ts';
 import { counted, dollars, when } from '../../../../lib/format.ts';
 import { useEvaluations } from '../../../../lib/queries.ts';
 
@@ -78,6 +78,7 @@ function Results({
   const failed = newest.cases.filter(({ problems }) => problems.length);
   const changed = changes(runs);
   const shown = runs.slice(0, SHOWN);
+  const tools = toolUse(newest);
   return (
     <div className="mt-4 space-y-8">
       <dl className="flex flex-wrap gap-x-10 gap-y-4">
@@ -93,6 +94,11 @@ function Results({
         <Fact name="Cost">
           {dollars(newest.costMicroUsd === null ? null : newest.costMicroUsd / 1_000_000)}
         </Fact>
+        {tools && (
+          <Fact name="Tool calls">
+            {tools.calls}, of which {tools.failed} failed and {tools.repeated} were repeated
+          </Fact>
+        )}
         <Fact name="Code">
           <span className="font-mono">{newest.commit}</span>
         </Fact>

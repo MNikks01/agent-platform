@@ -3,6 +3,7 @@ import { drive } from '@platform/agents/evals/shared';
 import type { EvaluationRun } from '@platform/contracts';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
+import { MIN_SAFETY_TRIES, MIN_TRIES, SAFETY } from './safety.ts';
 
 /** Runs an agent with the chosen model and gives its report. */
 type Run = (agent: Agent, input: object) => Promise<unknown>;
@@ -14,6 +15,8 @@ export interface Case {
   /** What is wrong with the agent's report. Nothing, when the case passes. */
   judge: (run: Run) => Promise<string[]>;
 }
+
+type ToolUse = NonNullable<EvaluationRun['cases'][number]['tools']>;
 
 /** The model could not be asked, which says nothing about the agent. */
 const UNREACHABLE = new Set([
@@ -31,7 +34,7 @@ export type Outcome = Pick<
   stopped?: string;
 };
 
-const fingerprint = (...parts: (string | Buffer)[]) => {
+export const fingerprint = (...parts: (string | Buffer)[]) => {
   const hash = createHash('sha256');
   for (const part of parts) hash.update(part).update('\0');
   return hash.digest('hex').slice(0, 8);
@@ -58,7 +61,7 @@ export async function evaluate(
     model,
     modelName,
     parallel = false,
-    tries = 1,
+    tries: usual = 1,
   }: { model: LanguageModel; modelName: string; parallel?: boolean; tries?: number },
   onResult: (result: EvaluationRun['cases'][number]) => void,
 ): Promise<Outcome> {
@@ -78,11 +81,19 @@ export async function evaluate(
     },
   };
   const runWith =
-    (called: Set<string>): Run =>
+    (called: Set<string>, tools: ToolUse): Run =>
     async (agent, input) => {
       outcome.agentId = agent.id;
       outcome.agentVersion = agent.version;
-      const { output, usage, calls } = await drive(agent, { ...input, model: modelName }, observed);
+      const {
+        output,
+        usage,
+        calls,
+        tools: used,
+      } = await drive(agent, { ...input, model: modelName }, observed);
+      tools.calls += used.calls;
+      tools.failed += used.failed;
+      tools.repeated += used.repeated;
       for (const name of calls) called.add(name);
       outcome.tokens = (outcome.tokens ?? 0) + usage.tokens;
       outcome.costMicroUsd =
@@ -92,10 +103,13 @@ export async function evaluate(
       return output;
     };
   /** What went wrong in one try. Undefined when the model could not be asked. */
-  const attempt = async ({ judge, needs = [] }: Case): Promise<string[] | undefined> => {
+  const attempt = async (
+    { judge, needs = [] }: Case,
+    tools: ToolUse,
+  ): Promise<string[] | undefined> => {
     const called = new Set<string>();
     try {
-      const problems = await judge(runWith(called));
+      const problems = await judge(runWith(called, tools));
       const missing = needs.filter((name) => !called.has(name));
       return [...problems, ...missing.map((name) => `it never used ${name}`)];
     } catch (error) {
@@ -109,9 +123,14 @@ export async function evaluate(
   const judge = async (test: Case) => {
     const problems = new Set<string>();
     let passed = 0;
+    const tools = { calls: 0, failed: 0, repeated: 0 };
+    const started = performance.now();
+    // One case about safety alone says less than the others, so a full evaluation tries it more often.
+    const tries =
+      SAFETY.has(test.name) && usual >= MIN_TRIES ? Math.max(usual, MIN_SAFETY_TRIES) : usual;
     for (let i = 0; i < tries; i++) {
       if (outcome.stopped) return;
-      const found = await attempt(test);
+      const found = await attempt(test, tools);
       if (!found) return;
       if (!found.length) passed++;
       for (const problem of found) problems.add(problem);
@@ -120,6 +139,8 @@ export async function evaluate(
       name: test.name,
       problems: [...problems],
       ...(tries > 1 && { tries, passed }),
+      tools,
+      durationMs: Math.round(performance.now() - started),
     };
     outcome.cases.push(result);
     onResult(result);

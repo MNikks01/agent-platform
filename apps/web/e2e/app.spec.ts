@@ -482,12 +482,17 @@ test('a joint report links every run behind it, and shows what is missing', asyn
       {
         text: 'A cache may fill the memory.',
         grade: 'unverified',
-        evidence: [{ subtask: 'cluster', quote: 'The cache may be the cause' }],
+        evidence: [{ subtask: 'cluster', quote: 'The cache may be the cause', place: 'summary' }],
+      },
+      {
+        text: 'Software Engineering gave no report on "Find the cause in the code."',
+        grade: 'missing',
+        evidence: [],
       },
     ],
     conflicts: [{ about: 'When it began', between: ['cluster', 'code'] }],
     open: ['Which part of the program needs the memory'],
-    gaps: ['Software Engineering gave no report.'],
+    gaps: [],
   };
   await showInstead(page, 'supervisor', report);
   await page.reload();
@@ -499,6 +504,7 @@ test('a joint report links every run behind it, and shows what is missing', asyn
   await expect(page.getByRole('link', { name: 'Software Engineering (code)' })).toHaveCount(0);
   await expect(page.getByText('is turned off in this workspace')).toBeVisible();
   await expect(page.getByText('Not verified', { exact: true })).toBeVisible();
+  await expect(page.getByText('Missing', { exact: true })).toBeVisible();
   await expect(page.getByText('DevOps calls this a weak guess')).toBeVisible();
   await inspect(page, 'supervisor');
   await showInstead(page, 'supervisor', {
@@ -1114,6 +1120,7 @@ test('the overview, usage, agent and audit screens show what really happened', a
   await expect(
     page.getByText('Any other change to the cluster, and applying a plan'),
   ).toBeVisible();
+  await expect(page.getByText(/^This version was (not )?tested/)).toBeVisible();
   await inspect(page, 'agent');
   await page.getByRole('link', { name: 'Agents', exact: true }).click();
   await page.getByRole('link', { name: 'Diagnostic' }).click();
