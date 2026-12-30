@@ -45,8 +45,8 @@ export const planShape = z.object({
   ),
 });
 
-/** Set by code, or only for a person: which run to go on from, and what to restart. */
-const NOT_FOR_THE_MODEL = ['model', 'earlierRun', 'restart'];
+/** Set by code, or only for a person: which run to go on from, what to restart, whether to push. */
+const NOT_FOR_THE_MODEL = ['model', 'earlierRun', 'restart', 'pullRequest'];
 const ADDRESS = /https?:\/\/[^\s"'<>)]+/g;
 const bare = (address: string) => address.replace(/(\.git)?[/.,;]*$/, '').toLowerCase();
 

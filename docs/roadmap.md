@@ -45,7 +45,7 @@ Each step is usable and tested before the next.
 - [x] 3.2a Software Engineering for public repositories: workflow, sandbox adapter, tested patch, report view, evaluation set. _Tested with scripted model replies, real git and real commands in containers._
 - [x] 3.2b The same with a real model and a real sandbox. _On 30 December 2026, with a free model in Vercel Sandbox: a real bug in `jshttp/cookie` was repaired, and the test that the project itself wrote for it later fails without the patch and passes with it. In `unjs/ufo` the agent used up its turns and said so. Tests of projects with pnpm hung without a network, which is corrected. E2B was never used._
 - [x] 3.2c Private repositories through a workspace's own GitHub App ([ADR 19](adr/0019-a-github-app-for-each-workspace.md)). _Tested with a stand-in for GitHub that checks the signature, and in a container that was searched for the key afterwards. Not yet with the real GitHub: the owner has to create the App._
-- [ ] 3.2d Pull requests after approval
+- [x] 3.2d Pull requests after approval of the exact patch ([ADR 20](adr/0020-pull-requests-after-approval.md)). _Tested with a stand-in for GitHub and the real runtime. Not yet with the real GitHub._
 - [x] 3.3a Incident Response from metrics and logs: encrypted connections, Prometheus and Loki adapters, workflow, report view, evaluation set. _Tested with scripted model replies and real Prometheus and Loki in containers._
 - [ ] 3.3b The same with a real model: `pnpm eval:incident` passes, then a real incident.
 - [ ] 3.3c Deployments from GitHub, traces
