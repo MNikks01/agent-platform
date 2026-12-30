@@ -81,6 +81,10 @@ why each gives equal safety for less work. Any of them can be reversed; the last
   way to upgrade. The choice is E2B: its free plan needs no card and stops when the credit is used,
   outbound network can be switched off per sandbox, and upgrading changes the plan, not the code. It sits
   behind an interface shared by the agents that work on repositories, so the provider can be replaced.
+- **Vercel Sandbox next to E2B** (30 December 2026). E2B asks the owner's account for 5 dollars, and nothing may cost
+  money until the product is ready. Vercel's free plan includes 5 processor hours a month and stops instead of
+  charging. Each sandbox is a small virtual machine, and its network can be closed while it runs. The plan is for
+  personal, non-commercial use, so a live product needs another plan or E2B. An installation sets up one of the two.
 
 - **All five agents are built** (27 December 2026), in the order of the brief. The proposal to stop after
   two for now is settled by "let's continue with next".

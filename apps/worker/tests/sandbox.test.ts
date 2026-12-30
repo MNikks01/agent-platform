@@ -6,6 +6,7 @@ import { promisify } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createE2bSandbox } from '../src/sandbox.ts';
+import { createVercelSandbox } from '../src/vercel-sandbox.ts';
 
 /**
  * A repository that attacks the machine it runs on. The network is a real one, closed to the world:
@@ -149,17 +150,31 @@ it('cuts a flood of output, and keeps its end', async () => {
   await tools.close.execute({ sandboxId }, context);
 });
 
-/** Only this proves anything about the real service. It needs a key, and uses a little of its credit. */
-const key = process.env.E2B_API_KEY;
-describe.skipIf(!key)('the real sandbox service', () => {
-  it('is cut off for good, holds no secrets and ends', async () => {
-    const real = createE2bSandbox(key!);
+/** Only this proves anything about a real service. It needs a key, and uses a little of its credit. */
+const {
+  E2B_API_KEY,
+  VERCEL_SANDBOX_TOKEN,
+  VERCEL_SANDBOX_TEAM_ID: teamId = '',
+  VERCEL_SANDBOX_PROJECT_ID: projectId = '',
+} = process.env;
+describe.each([
+  { name: 'E2B', key: E2B_API_KEY, connect: createE2bSandbox },
+  {
+    name: 'Vercel',
+    key: VERCEL_SANDBOX_TOKEN,
+    connect: (token: string) => createVercelSandbox({ token, teamId, projectId }),
+  },
+])('the real sandbox service $name', ({ key, connect }) => {
+  it.skipIf(!key)('is cut off for good, holds no secrets and ends', async () => {
+    const real = connect(key!);
     const own = repositoryTools(real);
     const { signal } = context;
     const id = await real.create({ signal });
     const run = (script: string) => real.exec(id, script, { signal, timeoutMs: 30_000 });
     try {
       await run('mkdir -p repo');
+      await real.write(id, 'repo/new/file.txt', 'written', { signal });
+      expect((await run('cat ~/repo/new/file.txt')).stdout).toBe('written');
       expect((await run('curl -s -m 10 -o /dev/null https://registry.npmjs.org/')).exitCode).toBe(
         0,
       );

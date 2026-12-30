@@ -65,7 +65,11 @@ OPENROUTER_API_KEY=
 # Prices of further models: <provider>/<model>=<dollars per million tokens in>:<out>, with commas.
 MODEL_PRICES=
 TAVILY_API_KEY=
+# One sandbox service: E2B, or all three of Vercel.
 E2B_API_KEY=
+VERCEL_SANDBOX_TOKEN=
+VERCEL_SANDBOX_TEAM_ID=
+VERCEL_SANDBOX_PROJECT_ID=
 # A bucket with object lock, for copies of the audit log that nobody can change. Without one, whoever runs
 # this server can rewrite the log unnoticed. If you accept that, write AUDIT_ARCHIVE=off.
 AUDIT_ARCHIVE=required

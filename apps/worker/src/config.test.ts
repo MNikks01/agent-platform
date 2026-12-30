@@ -31,3 +31,16 @@ it('does not even read the key that signs the audit log', () => {
   );
   expect(names.filter((name) => name.startsWith('AUDIT'))).toEqual([]);
 });
+
+it('wants all three settings of Vercel Sandbox, and only one sandbox service', () => {
+  const vercel = {
+    VERCEL_SANDBOX_TOKEN: 'made-up',
+    VERCEL_SANDBOX_TEAM_ID: 'team',
+    VERCEL_SANDBOX_PROJECT_ID: 'project',
+  };
+  expect(loadConfig({ ...env, ...vercel, E2B_API_KEY: '' })).toMatchObject(vercel);
+  expect(() => loadConfig({ ...env, VERCEL_SANDBOX_TOKEN: 'made-up' })).toThrow(
+    /VERCEL_SANDBOX_TEAM_ID.*\n.*VERCEL_SANDBOX_PROJECT_ID/,
+  );
+  expect(() => loadConfig({ ...env, ...vercel, E2B_API_KEY: 'made-up' })).toThrow('E2B_API_KEY');
+});
