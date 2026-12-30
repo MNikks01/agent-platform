@@ -35,8 +35,9 @@ In the mode `ADVISORY` or stricter only reviews work, because a fix has to insta
 `E2B_API_KEY`, or `VERCEL_SANDBOX_TOKEN` with `VERCEL_SANDBOX_TEAM_ID` and `VERCEL_SANDBOX_PROJECT_ID`, in the worker's `.env`. The platform's other keys never reach the sandbox. Model and limits: the
 agent's settings. A run can take up to 50 minutes and 1.5 million tokens, so set a limit in dollars first.
 
-Vercel's free plan ends a sandbox after 45 minutes, so a longer run stops with `SANDBOX_GONE`. Its token can change
-everything in its team, also a website there. Give it an end date, and use a team without anything else in it if you can.
+Vercel's free plan ends a sandbox after 45 minutes, so a longer run stops with `SANDBOX_GONE`. Make an
+empty project for it, with `npx vercel project add NAME`, and a token whose scope is only that project, with an end date.
+A token for the whole team could also change websites there. On a paid plan, Vercel charges for what is used.
 
 ## Common failures
 
