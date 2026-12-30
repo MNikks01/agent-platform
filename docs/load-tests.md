@@ -78,6 +78,21 @@ failed. Such a call now stays open and is repeated if that is safe. A test cover
 A provider that fails, a crash in the middle of a tool call, dropped connections, two workers racing for a
 run, and a run that keeps killing its worker are covered by `apps/worker/tests/runtime.test.ts`.
 
+## Connections to the database
+
+`apps/worker/tests/pool.test.ts` runs in CI. It puts 14 runs at once on one pool, each with a call that takes longer than
+its lease, so that only heartbeats keep them. The lease is 5 seconds and the heartbeat 1 second there, against 30 and 2
+seconds in production. The test itself uses the same pool to look at every run 20 times a second, so there is more
+traffic than in a real worker. On the Mac, 29 December 2026:
+
+| Pool                                    | Wait for a connection, median | 95th percentile | Longest | Runs lost |
+| --------------------------------------- | ----------------------------- | --------------- | ------- | --------- |
+| 10, as in production                    | 0 ms                          | 11 ms           | 54 ms   | 0         |
+| 10, with 8 of them held by slow queries | 7 ms                          | 16 ms           | 30 ms   | 0         |
+| 3                                       | 6 ms                          | 15 ms           | 58 ms   | 0         |
+
+So a connection only for heartbeats is not needed. A slow tool holds no connection while it works.
+
 ## Not covered
 
 - Real models and their rate limits. That comes with the tests with real keys.

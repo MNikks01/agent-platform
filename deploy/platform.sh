@@ -142,6 +142,17 @@ select count(*) from agent_execution where finished_at is null
 SQL
 }
 
+# What is in progress. Runs go on after the start, and approvals keep their time limit.
+in_progress() {
+  psql -d platform -At <<'SQL'
+select format('%s runs are open. %s approvals wait for a person. %s calls to models have no known cost yet, at most $%s',
+  (select count(*) from agent_execution where finished_at is null),
+  (select count(*) from approval where status = 'PENDING' and expires_at > now()),
+  count(*), round(coalesce(sum(cost_micro_usd), 0) / 1000000.0, 2))
+from usage_record u join agent_execution e on e.id = u.execution_id where u.is_estimate and e.finished_at is null
+SQL
+}
+
 deploy() {
   [ $# -eq 1 ] || usage
   local new=$1 old lost
@@ -152,6 +163,7 @@ deploy() {
   VERSION=$new compose pull --quiet --policy missing || fail "version $new cannot be fetched"
   VERSION=$new compose up --detach --wait postgres redis
   if [ -n "$old" ]; then
+    say "$(in_progress || echo 'could not count what is in progress')"
     if lost=$(ending "$new"); then
       [ "$lost" = 0 ] || say "$lost unfinished runs belong to other versions of their agents and will end. Ctrl+C stops here"
       [ "$lost" = 0 ] || sleep "${GRACE_SECONDS:-10}"

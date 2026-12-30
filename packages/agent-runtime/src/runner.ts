@@ -36,6 +36,9 @@ const tracer = trace.getTracer('agent-runtime');
 const meter = metrics.getMeter('agent-runtime');
 const duration = meter.createHistogram('agent.execution.active_time', { unit: 'ms' });
 const tokens = meter.createCounter('agent.model.tokens');
+const missedNotices = meter.createCounter('agent.notification.failed');
+const leasesLost = meter.createCounter('agent.lease.lost');
+const recoveries = meter.createCounter('agent.recovery.runs');
 const modelTime = meter.createHistogram('agent.model.duration', { unit: 'ms' });
 
 export interface Notifier {
@@ -70,7 +73,10 @@ const MAX_CRASHES = 5;
 
 /** Notifications must never fail a run whose state is already saved. */
 async function notify(deps: RuntimeDependencies, work: Promise<void>): Promise<void> {
-  await work.catch((err: unknown) => deps.log.warn({ err }, 'notification failed'));
+  await work.catch((err: unknown) => {
+    missedNotices.add(1);
+    deps.log.warn({ err }, 'notification failed');
+  });
 }
 
 /** Takes a queued run and works on it until it finishes, pauses or is taken away. */
@@ -524,6 +530,7 @@ class Run {
       if (error instanceof RunStopped) {
         switch (error.reason) {
           case 'lease_lost': {
+            leasesLost.add(1);
             deps.log.warn({ executionId }, 'lease lost, leaving the run to its new owner');
             return;
           }
@@ -714,20 +721,35 @@ function checkSize(value: unknown, maxBytes: number): void {
   }
 }
 
+export type FailedRecoveries = Map<string, { failures: number; until: number }>;
+const RECOVERY_PAUSE_MS = 5_000;
+const MAX_RECOVERY_PAUSE_MS = 5 * 60_000;
+
 /**
  * Finds runs whose worker died, whose job was lost or whose approval expired, and requeues them. Ends
- * runs made for another one that has finished, or that took too long for it.
+ * runs made for another one that has finished, or that took too long for it. A run that could not be
+ * recovered is tried again after a pause that grows. `failing` remembers it from one round to the next.
  */
 export async function recoverExecutions(
   deps: RuntimeDependencies,
   queuedGraceMs: number,
+  failing: FailedRecoveries = new Map(),
 ): Promise<number> {
+  const now = Date.now();
+  // They come first again each time, so they must not take the places of the others.
+  const resting = [...failing.values()].filter(({ until }) => until > now).length;
   const due = await deps.db.execute<{
     execution_id: string;
     workspace_id: string;
     user_id: string;
-  }>(sql`select * from due_executions(${queuedGraceMs} * interval '1 millisecond', 100)`);
+  }>(
+    sql`select * from due_executions(${queuedGraceMs} * interval '1 millisecond', ${100 + resting})`,
+  );
+  const isDue = new Set(due.rows.map((row) => row.execution_id));
+  for (const id of failing.keys()) if (!isDue.has(id)) failing.delete(id);
   for (const row of due.rows) {
+    const before = failing.get(row.execution_id);
+    if (before && before.until > now) continue;
     const ref = {
       executionId: row.execution_id,
       workspaceId: row.workspace_id,
@@ -740,9 +762,15 @@ export async function recoverExecutions(
       }
       if (recovered && isFinished(recovered.status)) await enqueueParent(deps, ref, recovered);
       await notify(deps, deps.notifier.changed(ref.executionId));
+      failing.delete(ref.executionId);
+      recoveries.add(1, { outcome: recovered ? 'recovered' : 'not_needed' });
     } catch (err) {
-      // The next round finds it first again, so it must not keep the others from being recovered.
-      deps.log.error({ err, executionId: ref.executionId }, 'could not recover a run');
+      const failures = (before?.failures ?? 0) + 1;
+      const pauseMs = Math.min(RECOVERY_PAUSE_MS * 2 ** (failures - 1), MAX_RECOVERY_PAUSE_MS);
+      failing.set(ref.executionId, { failures, until: now + pauseMs });
+      recoveries.add(1, { outcome: 'failed' });
+      const { executionId } = ref;
+      deps.log.error({ err, executionId, failures, pauseMs }, 'could not recover a run');
     }
   }
   return due.rows.length;

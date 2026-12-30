@@ -4,7 +4,11 @@ import { setTimeout as delay } from 'node:timers/promises';
 /** Runs a call to Redis, or refuses it at once while Redis is known not to answer. */
 export type Guard = <T>(call: () => Promise<T>) => Promise<T>;
 
-const failed = metrics.getMeter('messaging').createCounter('redis.calls.failed');
+const meter = metrics.getMeter('messaging');
+const failed = meter.createCounter('redis.calls.failed');
+const callTime = meter.createHistogram('redis.calls.duration', { unit: 'ms' });
+/** 1 while Redis answers. 0 from the third failure in a row until it answers again. */
+const available = meter.createGauge('redis.available');
 
 /** Longer than Redis ever takes, and short enough for a person who waits. */
 const WAIT_MS = 1_000;
@@ -19,6 +23,7 @@ const OPEN_MS = 5_000;
 export function createGuard(onChange: (isAway: boolean, cause?: unknown) => void): Guard {
   let failures = 0;
   let openUntil = 0;
+  available.record(1);
   return async (call) => {
     if (Date.now() < openUntil) {
       failed.add(1, { asked: false });
@@ -26,23 +31,31 @@ export function createGuard(onChange: (isAway: boolean, cause?: unknown) => void
     }
     // One call finds out whether it is back. The others go on without waiting.
     if (openUntil) openUntil = Date.now() + OPEN_MS;
+    const started = performance.now();
     const timer = new AbortController();
     const tooLate = delay(WAIT_MS, undefined, { signal: timer.signal }).then(() => {
       throw new Error('Redis did not answer in time');
     });
     try {
       const result = await Promise.race([call(), tooLate]);
-      if (openUntil) onChange(false);
+      if (openUntil) {
+        available.record(1);
+        onChange(false);
+      }
       failures = 0;
       openUntil = 0;
       return result;
     } catch (cause) {
       failures++;
       failed.add(1, { asked: true });
-      if (failures === FAILURES_TO_OPEN) onChange(true, cause);
+      if (failures === FAILURES_TO_OPEN) {
+        available.record(0);
+        onChange(true, cause);
+      }
       if (failures >= FAILURES_TO_OPEN) openUntil = Date.now() + OPEN_MS;
       throw cause;
     } finally {
+      callTime.record(performance.now() - started);
       timer.abort();
       tooLate.catch(() => undefined);
     }
