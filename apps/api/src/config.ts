@@ -34,6 +34,12 @@ const schema = z
     AUTH_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(1).default(20),
     /** Unfinished runs a workspace may have at once. */
     MAX_ACTIVE_RUNS: z.coerce.number().int().min(1).default(20),
+    /** Suggested in the form of each agent, and used when a request names none. Needs a key in the worker. */
+    DEFAULT_MODEL: z
+      .string()
+      .regex(/^[\w-]+\/\S+$/)
+      .max(100)
+      .default('anthropic/claude-sonnet-5-6'),
   })
   .superRefine((env, ctx) => {
     if (env.NODE_ENV !== 'production') return;

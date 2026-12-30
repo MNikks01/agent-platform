@@ -63,7 +63,8 @@ cp -R deploy ~/platform-test && cd ~/platform-test
 ./platform.sh init NAME.ts.net NAME.ts.net:8443 age1...
 ```
 
-In `.env` set `FUNNEL=on`, `IMAGES=agent-platform`, `SMTP_URL`, and the rest as above. Then:
+In `.env` set `FUNNEL=on`, `IMAGES=agent-platform`, `SMTP_URL`, and the rest as above. Set `DEFAULT_MODEL` to a model whose key
+is there, or whoever starts an agent has to type one. Then:
 
 ```bash
 tailscale serve --bg --https=443 http://127.0.0.1:8480

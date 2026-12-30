@@ -69,6 +69,8 @@ OPENROUTER_API_KEY=
 # Free, for tests: they may keep what they are sent.
 NVIDIA_API_KEY=
 GEMINI_API_KEY=
+# Suggested when somebody starts an agent. Name one that has a key above.
+DEFAULT_MODEL=anthropic/claude-sonnet-5-6
 # Prices of further models: <provider>/<model>=<dollars per million tokens in>:<out>, with commas.
 MODEL_PRICES=
 TAVILY_API_KEY=

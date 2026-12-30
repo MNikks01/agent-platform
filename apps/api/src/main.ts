@@ -1,4 +1,4 @@
-import { createAgents } from '@platform/agents';
+import { createAgents, withDefaultModel } from '@platform/agents';
 import { createDatabase } from '@platform/database';
 import { createLogger } from '@platform/observability';
 import { stopTelemetry } from '@platform/observability/telemetry';
@@ -26,7 +26,7 @@ const app = await buildApp({
   db: database.db,
   redis,
   log,
-  agents: createAgents(),
+  agents: withDefaultModel(createAgents(), config.DEFAULT_MODEL),
 });
 
 /** Stops accepting requests, lets running ones finish, then releases connections. */
