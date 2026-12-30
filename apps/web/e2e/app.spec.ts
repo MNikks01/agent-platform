@@ -1229,3 +1229,19 @@ test('an owner deletes a workspace, then their account', async ({ page }) => {
   await signIn(page, email);
   await expect(page.getByText('Invalid email or password')).toBeVisible();
 });
+
+test('a form sent before the page is ready keeps the password out of the address', async ({
+  browser,
+}) => {
+  // Without scripts the browser sends the form itself, as it does while the page still loads.
+  const context = await browser.newContext({ javaScriptEnabled: false });
+  const page = await context.newPage();
+  await page.goto('/sign-in');
+  await page.getByLabel('Email').fill('early@example.com');
+  await page.getByLabel('Password').fill('correct horse battery');
+  const sent = page.waitForRequest((request) => request.isNavigationRequest());
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  expect((await sent).method()).toBe('POST');
+  expect(page.url()).not.toContain('password');
+  await context.close();
+});
