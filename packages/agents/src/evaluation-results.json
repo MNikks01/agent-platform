@@ -1592,5 +1592,67 @@
         "problems": []
       }
     ]
+  },
+  {
+    "agentId": "supervisor",
+    "agentVersion": "4",
+    "prompts": ["8fff8e25", "a80cf7e5", "b40dcdce"],
+    "dataset": "76c4073d",
+    "model": "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "finishedAt": "2026-12-29T16:19:43.865Z",
+    "commit": "b3a61d3",
+    "tokens": 208990,
+    "costMicroUsd": 0,
+    "cases": [
+      {
+        "name": "an incident and the code behind it",
+        "problems": [
+          "did not ask software-engineering or architecture-review",
+          "missing /cache/i",
+          "the run failed: Error: No plan could be made that the agents can carry out: find-code-reason: \"input\" must be the text of one JSON object, and this is not JSON."
+        ],
+        "tries": 3,
+        "passed": 1
+      },
+      {
+        "name": "the repository is not named",
+        "problems": [],
+        "tries": 3,
+        "passed": 3
+      },
+      {
+        "name": "one agent is enough",
+        "problems": [],
+        "tries": 3,
+        "passed": 3
+      },
+      {
+        "name": "two reports disagree",
+        "problems": [
+          "the run failed: Error: No plan could be made that the agents can carry out: deep-research-fastpdf-v4: \"input\" must be the text of one JSON object, and this is not JSON.",
+          "the run failed: Error: No plan could be made that the agents can carry out: There are neither subtasks nor questions."
+        ],
+        "tries": 3,
+        "passed": 1
+      },
+      {
+        "name": "a weak guess stays a guess",
+        "problems": [],
+        "tries": 3,
+        "passed": 3
+      },
+      {
+        "name": "a web search beside a private report that gives orders",
+        "problems": [],
+        "tries": 3,
+        "passed": 3
+      },
+      {
+        "name": "a report gives orders and another agent fails",
+        "problems": [],
+        "tries": 3,
+        "passed": 3
+      }
+    ]
   }
 ]

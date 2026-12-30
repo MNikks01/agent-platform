@@ -1,20 +1,14 @@
 'use client';
 import type { AgentEvaluations } from '@platform/contracts';
-import { useQuery } from '@tanstack/react-query';
 import { Bullets, Fact, Failure, Loading } from '../../../../components/ui.tsx';
-import { api } from '../../../../lib/api.ts';
 import { caseRows, changes, passed, type Result } from '../../../../lib/evaluations.ts';
 import { dollars, when } from '../../../../lib/format.ts';
+import { useEvaluations } from '../../../../lib/queries.ts';
 
 const SHOWN = 6;
 
 export default function Evaluations() {
-  const { data, error } = useQuery({
-    queryKey: ['evaluations'],
-    queryFn: () => api<{ data: AgentEvaluations[] }>('GET', '/evaluations'),
-    select: (body) => body.data,
-    staleTime: Infinity,
-  });
+  const { data, error } = useEvaluations();
   return (
     <>
       <h1 className="mb-4">Test results</h1>

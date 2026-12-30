@@ -32,6 +32,7 @@ const helper = (id: string, answer: (about: string) => unknown): Agent =>
     description: `Knows the ${id}`,
     isFor: [],
     isNotFor: [],
+    data: { readsPrivate: false, asksOutside: false },
     input: z.object({
       request: z.string().min(5),
       place: z.string().default(''),
@@ -119,13 +120,9 @@ it('asks one agent after the other, hands on what is known, and quotes their rep
       findings: [
         {
           text: 'The limit is low and the cache has none.',
-          evidence: [
-            { subtask: 'cluster', quote: 'memory limit of 128Mi is too low' },
-            { subtask: 'code', quote: 'src/cache.ts keeps everything' },
-            { subtask: 'code', quote: 'memory limit of 128Mi is far too low' },
-          ],
+          evidence: ['cluster:1', '[code:1]', 'code:7'],
         },
-        { text: 'Made up.', evidence: [{ subtask: 'cluster', quote: 'The disk is full.' }] },
+        { text: 'Made up.', evidence: ['disk:1'] },
       ],
       conflicts: [
         { about: 'The cause', between: ['cluster', 'code'] },
@@ -145,7 +142,10 @@ it('asks one agent after the other, hands on what is known, and quotes their rep
     ['code', 'completed', children[1]!.id],
   ]);
   expect(report.findings).toHaveLength(1);
-  expect(report.findings[0]!.evidence).toHaveLength(2);
+  expect(report.findings[0]!.evidence).toMatchObject([
+    { subtask: 'cluster', place: 'cause', quote: 'The memory limit of 128Mi is too low.' },
+    { subtask: 'code', place: 'found' },
+  ]);
   // Nothing is known about how these two agents grade themselves.
   expect(report.findings[0]!.grade).toBe('unverified');
   expect(report.cautions).toEqual([]);
@@ -154,12 +154,10 @@ it('asks one agent after the other, hands on what is known, and quotes their rep
     { about: 'The cause', between: ['cluster', 'code'] },
     { about: 'Nothing', between: ['cluster'] },
   ]);
-  expect(report.gaps).toEqual([
-    '1 of 2 findings quoted nothing that stands in a report, and were left out.',
-  ]);
+  expect(report.gaps).toEqual(['1 of 2 findings named no passage of a report, and were left out.']);
   // It heard what was wrong twice, and what was right counts all the same.
   expect(requests.map(({ kind }) => kind)).toEqual(['plan', 'text', 'result', 'result', 'result']);
-  expect(requests.at(-1)!.correction).toContain('The disk is full.');
+  expect(requests.at(-1)!.correction).toContain('disk:1');
 });
 
 it('leaves out what needed a failed part, and still answers with the rest', async () => {
@@ -189,7 +187,9 @@ it('leaves out what needed a failed part, and still answers with the rest', asyn
     fix: 'skipped',
     look: 'completed',
   });
-  expect(report.gaps.join('\n')).toContain('No cluster is connected');
+  const missing = report.findings.filter(({ grade }) => grade === 'missing');
+  expect(missing.map(({ text }) => text).join('\n')).toContain('No cluster is connected');
+  expect(missing).toHaveLength(2);
   expect(requests.at(-1)!.material.reports!.map(({ subtask }) => subtask)).toEqual(['look']);
 });
 
@@ -208,7 +208,7 @@ it('says so when no part could be done, without asking the model for an answer',
       throw new RunError('NOTHING_CONNECTED', 'No cluster is connected');
     },
   );
-  expect(report).toMatchObject({ outcome: 'failed', findings: [] });
+  expect(report).toMatchObject({ outcome: 'failed', findings: [{ grade: 'missing' }] });
   expect(requests.map(({ kind }) => kind)).toEqual(['plan']);
 });
 

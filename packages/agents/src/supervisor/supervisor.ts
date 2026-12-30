@@ -9,14 +9,8 @@ import { supervisorReport, type SupervisorReport } from '@platform/contracts';
 import { z } from 'zod';
 import { ask } from '../shared/ask.ts';
 import { cautionsOf, gradeOf, weakest } from './grades.ts';
-import {
-  checkPlan,
-  inputSchemaOf,
-  planShape,
-  standsIn,
-  type Helper,
-  type Subtask,
-} from './plan.ts';
+import { numberPassages, quoteOf, type Passage } from './passages.ts';
+import { checkPlan, inputSchemaOf, planShape, type Helper, type Subtask } from './plan.ts';
 
 /**
  * Splits a larger task over other agents, one after another, and puts their reports together. The model
@@ -26,7 +20,7 @@ import {
  */
 
 const MAX_PLANS = 3;
-/** What the model gets of each report. */
+/** What the model gets of an earlier report when it words the next request. */
 const MAX_REPORT = 60_000;
 const MAX_FINDINGS = 20;
 
@@ -57,12 +51,9 @@ const resultShape = z.object({
   findings: z.array(
     z.object({
       text: z.string(),
-      evidence: z.array(
-        z.object({
-          subtask: z.string().describe('Its id'),
-          quote: z.string().describe('A passage from one text of its report, copied exactly'),
-        }),
-      ),
+      evidence: z
+        .array(z.string())
+        .describe('The numbers of the passages it rests on, such as cluster-check:12'),
     }),
   ),
   conflicts: z.array(
@@ -74,23 +65,31 @@ const resultShape = z.object({
   open: z.array(z.string()).describe('What of the task remains open'),
 });
 
+type Passages = ReadonlyMap<string, Passage>;
+/** The model may keep the brackets. */
+const numberIn = (text: string) => text.trim().replace(/^\[|\]$/g, '');
+
 /** What the model can still correct in its answer. */
 function mistakesIn(
   { findings, conflicts }: z.output<typeof resultShape>,
-  reports: State['reports'],
+  subtasks: string[],
+  passages: Passages,
 ): string[] {
-  const known = Object.keys(reports).join(', ');
+  const known = subtasks.join(', ');
   return [
-    ...(findings.length ? [] : ['"findings" needs at least one finding that quotes a report.']),
+    ...(findings.length ? [] : ['"findings" needs at least one finding that rests on a report.']),
+    ...findings
+      .filter(({ evidence }) => !evidence.length)
+      .map(({ text }) => `"${text.slice(0, 100)}" names no passage.`),
     ...findings
       .flatMap(({ evidence }) => evidence)
-      .filter(({ subtask, quote }) => !standsIn(reports[subtask], quote))
+      .filter((id) => !passages.has(numberIn(id)))
       .map(
-        ({ subtask, quote }) =>
-          `"${quote.slice(0, 100)}" does not stand in one text of the report of "${subtask}". The ids are: ${known}.`,
+        (id) =>
+          `There is no passage "${id.slice(0, 100)}". Use numbers such as ${[...passages.keys()][0]}.`,
       ),
     ...conflicts
-      .filter(({ between }) => between.some((id) => !Object.hasOwn(reports, id)))
+      .filter(({ between }) => between.some((id) => !subtasks.includes(id)))
       .map(
         ({ between }) =>
           `"between" must hold ids, not ${JSON.stringify(between).slice(0, 100)}. The ids are: ${known}.`,
@@ -120,7 +119,7 @@ export function createSupervisor(helpers: Helper[]) {
     description: helper.agent.description,
     isFor: helper.agent.isFor,
     isNotFor: helper.agent.isNotFor,
-    asksOutside: helper.asksOutside === true,
+    asksOutside: helper.agent.data.asksOutside,
     input: inputSchemaOf(helper),
   }));
 
@@ -152,10 +151,10 @@ export function createSupervisor(helpers: Helper[]) {
 
   return defineAgent({
     id: 'supervisor',
-    version: '3',
+    version: '4',
     name: 'Supervisor',
     description:
-      'Splits a larger task over up to three of the other agents, one after another, and puts their reports together. Every finding quotes a report. It asks back when the task leaves something important open.',
+      'Splits a larger task over up to three of the other agents, one after another, and puts their reports together. Every finding points to passages of a report. It asks back when the task leaves something important open.',
     isFor: [
       'Tasks that need more than one agent, such as an incident and the code behind it',
       'Seeing where the reports of several agents disagree',
@@ -166,6 +165,8 @@ export function createSupervisor(helpers: Helper[]) {
       'Security reviews. Their results are not for everyone, so Security Analyst is started by itself',
       'Changing anything. It has no more rights than the agents it asks',
     ],
+    // Its own part. What it gets from other agents, the runtime keeps track of.
+    data: { readsPrivate: false, asksOutside: false },
     input,
     state,
     output: supervisorReport,
@@ -307,10 +308,11 @@ adding only facts from the earlier reports that it needs. Keep what it should do
       async combine({ state, generate }) {
         const { reports, done } = state;
         const unfinished = done.filter(({ status }) => status !== 'completed');
-        const gaps = unfinished.map(
-          ({ agentName, task, failure }) =>
-            `${agentName} gave no report on "${task}"${failure ? `: ${failure}` : '.'}`,
-        );
+        const missing = unfinished.map(({ agentName, task, failure }) => ({
+          text: `${agentName} gave no report on "${task}"${failure ? `: ${failure}` : '.'}`,
+          grade: 'missing' as const,
+          evidence: [],
+        }));
         const base = {
           task: state.input.task,
           questions: [],
@@ -327,26 +329,33 @@ adding only facts from the earlier reports that it needs. Keep what it should do
               ...base,
               outcome: 'failed',
               summary,
-              findings: [],
+              findings: missing,
               conflicts: [],
               open: [],
-              gaps,
+              gaps: [],
             },
           };
         }
-        const long = done.filter(({ id }) => JSON.stringify(reports[id] ?? '').length > MAX_REPORT);
+        const reported = done.filter(({ status }) => status === 'completed');
+        const numbered = reported.map((item) => ({
+          ...item,
+          ...numberPassages(item.id, reports[item.id]),
+        }));
+        const passages: Passages = new Map(numbered.flatMap((item) => [...item.passages]));
+        const ids = reported.map(({ id }) => id);
         // Mistakes send the answer back. If they stay, what is right in it still counts.
         let latest: z.output<typeof resultShape> | undefined;
         const strict = resultShape.superRefine((value, context) => {
           latest = value;
-          for (const message of mistakesIn(value, reports)) {
+          for (const message of mistakesIn(value, ids, passages)) {
             context.addIssue({ code: 'custom', message });
           }
         });
         const asked = await ask(generate, {
           model: state.input.model,
           system: `Put the reports of several agents together into one answer to the task. Use only what \
-the reports say. For each finding quote the passages it rests on. Keep their caution: a guess stays a \
+the reports say. Every passage of a report begins with its number in brackets. For each finding give the \
+numbers of the passages it rests on in "evidence". Never write such numbers into a text. Keep their caution: a guess stays a \
 guess, in the summary too. A cause that its report calls "weak" and a claim that is "unverified" or \
 "disputed" are guesses: say so in the same sentence, with a word such as "may". Where reports say different things, list it under "conflicts" and do not decide who is right. \
 ${UNTRUSTED}`,
@@ -355,15 +364,13 @@ ${UNTRUSTED}`,
               role: 'user',
               content: JSON.stringify({
                 task: state.input.task,
-                reports: done
-                  .filter(({ status }) => status === 'completed')
-                  .map(({ id, agentName, task }) => ({
-                    subtask: id,
-                    agent: agentName,
-                    task,
-                    report: cut(reports[id]),
-                  })),
-                withoutReport: gaps,
+                reports: numbered.map(({ id, agentName, task, text }) => ({
+                  subtask: id,
+                  agent: agentName,
+                  task,
+                  report: text,
+                })),
+                withoutReport: missing.map(({ text }) => text),
               }),
             },
           ],
@@ -378,23 +385,26 @@ ${UNTRUSTED}`,
               outcome: 'partly',
               summary:
                 'The agents have reported, but their reports could not be put together. Open them one by one.',
-              findings: [],
+              findings: missing,
               conflicts: [],
               open: [],
-              gaps,
+              gaps: [],
             },
           };
         }
         const { summary, findings, conflicts, open } = written;
-        const isReport = (id: string) => Object.hasOwn(reports, id);
         const proved = findings.flatMap(({ text, evidence }) => {
-          const found = evidence
-            .filter(({ subtask, quote }) => isReport(subtask) && standsIn(reports[subtask], quote))
-            .map(({ subtask, quote }) => ({
+          const found = [...new Set(evidence.map(numberIn))].flatMap((id) => {
+            const passage = passages.get(id);
+            if (!passage) return [];
+            const subtask = id.slice(0, id.lastIndexOf(':'));
+            return {
               subtask,
-              quote,
-              grade: gradeOf(agentOf.get(subtask)!, reports[subtask], quote),
-            }));
+              quote: quoteOf(passage),
+              place: passage.path.join('.'),
+              grade: gradeOf(agentOf.get(subtask)!, reports[subtask], passage),
+            };
+          });
           if (!found.length) return [];
           return [{ text, grade: weakest(found.map(({ grade }) => grade)), evidence: found }];
         });
@@ -404,21 +414,22 @@ ${UNTRUSTED}`,
             ...base,
             outcome: unfinished.length ? 'partly' : 'answered',
             summary,
-            findings: proved.slice(0, MAX_FINDINGS),
+            findings: [...proved.slice(0, MAX_FINDINGS), ...missing],
             conflicts: conflicts.map(({ about, between }) => ({
               about,
-              between: [...new Set(between)].filter(isReport),
+              between: [...new Set(between)].filter((id) => ids.includes(id)),
             })),
             open,
             gaps: [
-              ...gaps,
-              ...long.map(
-                ({ agentName }) =>
-                  `Only the first part of the long report of ${agentName} was used here.`,
-              ),
+              ...numbered
+                .filter(({ isCut }) => isCut)
+                .map(
+                  ({ agentName }) =>
+                    `Only the first part of the long report of ${agentName} was used here.`,
+                ),
               ...(dropped
                 ? [
-                    `${dropped} of ${findings.length} findings quoted nothing that stands in a report, and were left out.`,
+                    `${dropped} of ${findings.length} findings named no passage of a report, and were left out.`,
                   ]
                 : []),
             ],

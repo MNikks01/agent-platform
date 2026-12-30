@@ -484,6 +484,7 @@ export function createSecurityAgent(adapters: Partial<SecuritySources> = {}) {
       'Attacking or scanning systems',
       'Known vulnerabilities, network traffic and cloud accounts',
     ],
+    data: { readsPrivate: true, asksOutside: false },
     input,
     state,
     output: securityReport,

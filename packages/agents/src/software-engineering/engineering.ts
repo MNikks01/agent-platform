@@ -252,6 +252,7 @@ export function createEngineeringAgent(adapters: Partial<EngineeringAdapters> = 
       'Showing that code has no faults. A review only covers what it opened',
       'Databases, deployments and anything outside its sandbox',
     ],
+    data: { readsPrivate: true, asksOutside: false },
     input,
     state,
     output: z.union([engineeringReport, codeReview]),

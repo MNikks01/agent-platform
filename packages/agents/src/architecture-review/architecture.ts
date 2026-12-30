@@ -97,6 +97,7 @@ export function createArchitectureAgent({
       'Finding single bugs or repairing anything. Software Engineering does that',
       'Measuring speed or load. It reads code and runs none',
     ],
+    data: { readsPrivate: true, asksOutside: false },
     input,
     state,
     output: architectureReport,

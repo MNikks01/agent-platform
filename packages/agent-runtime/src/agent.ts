@@ -57,6 +57,14 @@ export type Step<S> = (context: StepContext<S>) => Promise<StepResult<S>>;
 /** Input and state are objects of plain JSON, because that is how they are stored. */
 type JsonObject = z.ZodType<Record<string, unknown>>;
 
+/** Which way information can go through an agent. Every agent has to say it, and code keeps the two apart. */
+export interface DataFlow {
+  /** It reads what only the workspace may know, itself and not through other agents. */
+  readsPrivate: boolean;
+  /** What it is asked goes to a service outside, such as a web search. */
+  asksOutside: boolean;
+}
+
 export interface AgentDefinition<I extends JsonObject, S extends JsonObject, O extends z.ZodType> {
   id: string;
   /** Change it whenever steps or state change. A run only continues on the version it began with. */
@@ -66,6 +74,7 @@ export interface AgentDefinition<I extends JsonObject, S extends JsonObject, O e
   /** Its duties and its limits, for people. What it can reach is decided by `tools` alone. */
   isFor: string[];
   isNotFor: string[];
+  data: DataFlow;
   input: I;
   state: S;
   output: O;
@@ -87,6 +96,7 @@ export interface Agent {
   description: string;
   isFor: string[];
   isNotFor: string[];
+  data: DataFlow;
   input: z.ZodType;
   tools: ToolDefinition[];
   readPermission: Permission;
@@ -107,6 +117,7 @@ export function defineAgent<I extends JsonObject, S extends JsonObject, O extend
     description,
     isFor: definition.isFor,
     isNotFor: definition.isNotFor,
+    data: definition.data,
     input,
     tools,
     readPermission: definition.readPermission ?? 'execution:read',
@@ -137,7 +148,7 @@ export const hiddenFrom = (agents: AgentRegistry, role: Role): string[] =>
 export function createRegistry(agents: Agent[]): AgentRegistry {
   const registry = new Map(agents.map((agent) => [agent.id, agent]));
   if (registry.size !== agents.length) throw new Error('Two agents share an id');
-  for (const { id, tools, readPermission } of agents) {
+  for (const { id, tools, readPermission, data } of agents) {
     if (new Set(tools.map((tool) => tool.name)).size !== tools.length) {
       throw new Error(`Agent ${id} has two tools with one name`);
     }
@@ -151,6 +162,11 @@ export function createRegistry(agents: Agent[]): AgentRegistry {
       if (!handoff) continue;
       const target = registry.get(handoff.to);
       if (!target) throw new Error(`Agent ${id} hands over to unknown agent "${handoff.to}"`);
+      if (data.readsPrivate && target.data.asksOutside) {
+        throw new Error(
+          `${id} reads private data, so it must not ask ${handoff.to}, which asks outside`,
+        );
+      }
       // Whoever may read a report may read what it took from the other agent.
       if (![readPermission, 'execution:read'].includes(target.readPermission)) {
         throw new Error(`Runs of ${id} would show results of ${handoff.to} to people who may not`);

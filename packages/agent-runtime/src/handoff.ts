@@ -89,6 +89,13 @@ export async function prepareHandoff(
   if (settings?.enabled === false) {
     return new ToolError('AGENT_OFF', `${agent.name} is turned off in this workspace`);
   }
+  // Checked here for every agent, whatever its own plan says. Reports can also hold orders from strangers.
+  if (agent.data.asksOutside && (await hasPrivateData(tx, run, agents))) {
+    return new ToolError(
+      'PRIVATE_DATA',
+      `${agent.name} asks a service outside, and this request has already read private data`,
+    );
+  }
   const line = await ancestry(tx, run);
   if (line.includes(agent.id)) {
     return new ToolError('CIRCULAR_HANDOFF', `${agent.name} already works on this request`);
@@ -189,4 +196,26 @@ async function ancestry(tx: Transaction, run: Execution): Promise<string[]> {
     )
     select agent_id from line`);
   return rows.map((row) => row.agent_id);
+}
+
+/** Whether any run of the same request, above, beside or below this one, may have read private data. */
+async function hasPrivateData(
+  tx: Transaction,
+  run: Execution,
+  agents: AgentRegistry,
+): Promise<boolean> {
+  const { rows } = await tx.execute<{ agent_id: string }>(sql`
+    with recursive line as (
+      select id, parent_execution_id from agent_execution where id = ${run.id}
+      union all
+      select e.id, e.parent_execution_id
+      from agent_execution e join line l on e.id = l.parent_execution_id
+    ), family as (
+      select id from line where parent_execution_id is null
+      union all
+      select e.id from agent_execution e join family f on e.parent_execution_id = f.id
+    )
+    select distinct agent_id from agent_execution where id in (select id from family)`);
+  // An agent that is not here any more could have read anything.
+  return rows.some((row) => agents.get(row.agent_id)?.data.readsPrivate !== false);
 }

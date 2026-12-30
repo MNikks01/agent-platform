@@ -235,6 +235,9 @@ importers:
       '@fastify/swagger-ui':
         specifier: ^6.1.5
         version: 6.1.5
+      '@opentelemetry/api':
+        specifier: ^1.10.0
+        version: 1.10.0
       '@platform/agent-runtime':
         specifier: workspace:*
         version: link:../../packages/agent-runtime
