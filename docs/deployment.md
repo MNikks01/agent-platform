@@ -75,6 +75,33 @@ tailscale serve --bg --https=8443 http://127.0.0.1:8481
 So far only your own devices reach it. The same two commands with `funnel` instead of `serve` open it to **everybody on the
 internet**, and anybody can sign up. `tailscale funnel reset` closes it again.
 
+## A free server at Oracle Cloud
+
+_Prepared on 30 December 2026. Not tried on a real server yet._
+
+Oracle's [Always Free](https://docs.oracle.com/en-us/iaas/Content/FreeTier/resourceref.htm) servers have ARM processors, 2 cores and
+12 GB of memory in all. Oracle asks for a card to identify you. **It charges nothing as long as the account is not upgraded**, so never
+choose "Upgrade" or "Pay As You Go". Oracle can change what is free, and halved it in 2026, so keep backups in another place.
+
+Create the server in the home region with these values. Everything must carry the label "Always Free-eligible".
+
+- **Image and shape:** Ubuntu 24.04, `VM.Standard.A1.Flex` with 2 cores and 3 GB. Oracle may take back a server that uses less than a
+  fifth of its processor, network and memory for a week, so do not take more memory than needed.
+- **Boot volume:** the default size. All volumes together may have 200 GB.
+- **Cloud-init script:** [`deploy/cloud-init.yml`](../deploy/cloud-init.yml). It installs what `platform.sh` needs.
+- **SSH key:** the public half of a key of your own. "Out of host capacity" means sold out for now: try again later.
+
+The site is reached through Tailscale, as at home, so no port has to be opened. The images in the registry are for Intel
+processors. Bring your own from a computer with an ARM processor, such as a newer Mac:
+
+```bash
+docker save agent-platform/api:TAG agent-platform/web:TAG | gzip | ssh ubuntu@SERVER 'gunzip | docker load'
+```
+
+To move a site that exists, stop the old one first, so that it takes no more changes. Then copy `deploy/` and `.env` to
+`/opt/platform`, give the server its own name in `APP_DOMAIN` and `API_DOMAIN`, start `tailscale serve` as above, `deploy` the same version
+and `restore` the newest backup.
+
 ## Update and go back
 
 Merging into `main` publishes images under a version that never changes. `platform.sh deploy VERSION`
