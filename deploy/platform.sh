@@ -21,7 +21,11 @@ say() { echo "platform: $*"; }
 fail() { say "$*" >&2; exit 1; }
 setting() { sed -n "s/^$1=//p" .env | tail -1; }
 current() { cat .version 2>/dev/null || true; }
-compose() { VERSION=${VERSION:-$(current)} docker compose --env-file .env -f compose.yml "$@"; }
+compose() {
+  local files=(-f compose.yml)
+  [ "$(setting FUNNEL)" != on ] || files+=(-f compose.funnel.yml)
+  VERSION=${VERSION:-$(current)} docker compose --env-file .env "${files[@]}" "$@"
+}
 psql() { compose exec -T postgres psql -U postgres -v ON_ERROR_STOP=1 -q "$@"; }
 is_ready() {
   # Without Redis the API answers "degraded". It keeps working, but it is not what a deployment should end with.
@@ -62,6 +66,11 @@ MAIL_FROM="Agent Platform <no-reply@$1>"
 ANTHROPIC_API_KEY=
 OPENAI_API_KEY=
 OPENROUTER_API_KEY=
+# Free, for tests: they may keep what they are sent.
+NVIDIA_API_KEY=
+GEMINI_API_KEY=
+# Suggested when somebody starts an agent. Name one that has a key above.
+DEFAULT_MODEL=anthropic/claude-sonnet-5-6
 # Prices of further models: <provider>/<model>=<dollars per million tokens in>:<out>, with commas.
 MODEL_PRICES=
 TAVILY_API_KEY=
@@ -78,6 +87,8 @@ AUDIT_ARCHIVE_REGION=us-east-1
 AUDIT_ARCHIVE_ACCESS_KEY_ID=
 AUDIT_ARCHIVE_SECRET_ACCESS_KEY=
 AUDIT_ARCHIVE_DAYS=365
+# "on" for a test site behind Tailscale instead of a server with its own address, see docs/deployment.md.
+FUNNEL=off
 # Called after each good check, and with /fail added after a bad one (healthchecks.io understands this).
 ALERT_URL=
 TEXT
@@ -258,7 +269,8 @@ check() {
     case $state in healthy | running) ;; *) add "$service is $state" ;; esac
   done
   is_ready || add 'the site does not answer over HTTPS'
-  openssl s_client -connect 127.0.0.1:443 -servername "$(setting API_DOMAIN)" </dev/null 2>/dev/null |
+  # Tailscale renews its own.
+  [ "$(setting FUNNEL)" = on ] || openssl s_client -connect 127.0.0.1:443 -servername "$(setting API_DOMAIN)" </dev/null 2>/dev/null |
     openssl x509 -noout -checkend "$((${CERTIFICATE_DAYS:-10} * 86400))" >/dev/null 2>&1 ||
     add 'the certificate is about to expire'
   used=$(df -P . | awk 'NR == 2 { print int($5) }')

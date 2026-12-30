@@ -195,3 +195,38 @@ it('estimates a call at the full price, and says when the price is not known', (
   expect(model.estimate?.('anthropic/claude-sonnet-5-6', 1_000, 8_000)).toBe(82_000);
   expect(model.estimate?.('openai/unheard-of', 1_000, 8_000)).toBeNull();
 });
+
+it('waits for a provider that is busy, but not without end, and not for one without credit', async () => {
+  const refuse = (responseBody: string) =>
+    new APICallError({
+      message: 'refused',
+      url: 'https://x.test',
+      requestBodyValues: {},
+      statusCode: 429,
+      responseBody,
+      responseHeaders: { 'retry-after-ms': '1' },
+    });
+  const ask = (doGenerate: () => Promise<Result>) => {
+    const mock = new MockLanguageModelV4({ doGenerate });
+    const model = createLanguageModel(new Map([['anthropic', () => mock]]), undefined, [1, 1]);
+    const signal = new AbortController().signal;
+    return { mock, answered: model.generate(request, { signal, maxRetries: 1 }) };
+  };
+
+  let refusals = 3;
+  const busy = ask(() =>
+    refusals-- > 0
+      ? Promise.reject(refuse('too many requests'))
+      : Promise.resolve(answer([{ type: 'text', text: 'hi' }])),
+  );
+  expect(await busy.answered).toMatchObject({ text: 'hi' });
+  expect(busy.mock.doGenerateCalls).toHaveLength(4);
+
+  const always = ask(() => Promise.reject(refuse('too many requests')));
+  await expect(always.answered).rejects.toMatchObject({ code: 'MODEL_FAILED' });
+  expect(always.mock.doGenerateCalls).toHaveLength(6);
+
+  const poor = ask(() => Promise.reject(refuse('{"error":{"code":"insufficient_quota"}}')));
+  await expect(poor.answered).rejects.toMatchObject({ code: 'MODEL_NO_CREDIT' });
+  expect(poor.mock.doGenerateCalls).toHaveLength(2);
+});

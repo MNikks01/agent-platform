@@ -19,6 +19,7 @@ import {
   type ModelMessage,
   type LanguageModel as SdkModel,
 } from 'ai';
+import { setTimeout as delay } from 'node:timers/promises';
 import type { Config } from './config.ts';
 import { costMicroUsd, priceOf, type ModelPrice } from './prices.ts';
 
@@ -57,10 +58,14 @@ export function configuredProviders(config: Keys): Map<string, Provider> {
   return providers;
 }
 
+/** Providers count requests by the minute, and the quick retries of the library are over in seconds. */
+const BUSY_WAITS_MS = [20_000, 40_000, 60_000];
+
 /** The only file that knows the vendor library. */
 export function createLanguageModel(
   providers: ReadonlyMap<string, Provider>,
   prices: ReadonlyMap<string, ModelPrice> = new Map(),
+  busyWaitsMs: readonly number[] = BUSY_WAITS_MS,
 ): LanguageModel {
   return {
     async generate(request, { signal, maxRetries }) {
@@ -77,8 +82,8 @@ export function createLanguageModel(
           `The price of "${request.model}" is not known, so no budget could limit it`,
         );
       }
-      try {
-        const result = await generateText({
+      const ask = () =>
+        generateText({
           model: provider(request.model.slice(slash + 1)),
           instructions: request.system,
           messages: request.messages.map(toSdkMessage),
@@ -88,6 +93,20 @@ export function createLanguageModel(
           ...(request.tools && { tools: toSdkTools(request.tools) }),
           ...(request.schema && { output: Output.object({ schema: request.schema }) }),
         });
+      const askPatiently = async () => {
+        for (const wait of maxRetries ? busyWaitsMs : []) {
+          try {
+            return await ask();
+          } catch (error) {
+            if (!isBusy(error)) throw error;
+            // Not all at the same moment, if several runs were refused together.
+            await delay(wait * (0.5 + Math.random() / 2), undefined, { signal });
+          }
+        }
+        return ask();
+      };
+      try {
+        const result = await askPatiently();
         return respond(price, result, {
           // A model may call tools instead of answering; reading `output` would then throw.
           object: request.schema && result.finishReason === 'stop' ? result.output : undefined,
@@ -138,9 +157,21 @@ function respond(
 /** Anthropic says it in a sentence, or with status 402; OpenAI with a code, on status 429. */
 const NO_CREDIT = /credit balance is too low|"billing_error"|"insufficient_quota"/;
 
+const lastOf = (error: unknown) => (RetryError.isInstance(error) ? error.lastError : error);
+
+/** Too many requests right now. Waiting does not help an account without credit. */
+function isBusy(error: unknown): boolean {
+  const last = lastOf(error);
+  return (
+    APICallError.isInstance(last) &&
+    last.statusCode === 429 &&
+    !NO_CREDIT.test(last.responseBody ?? '')
+  );
+}
+
 /** The library's errors carry the whole prompt, so only what is written here leaves this file. */
 function describeFailure(error: unknown): RunError {
-  const last = RetryError.isInstance(error) ? error.lastError : error;
+  const last = lastOf(error);
   if (!APICallError.isInstance(last))
     return new RunError('MODEL_NO_ANSWER', 'The model call failed without an answer');
   const { statusCode, responseBody = '' } = last;

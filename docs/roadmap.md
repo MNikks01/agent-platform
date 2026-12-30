@@ -43,7 +43,7 @@ Each step is usable and tested before the next.
 - [x] 3.1a Deep Research: workflow, search adapter, guarded fetcher, report view, evaluation set, monthly budget. _Tested with scripted model replies._
 - [x] 3.1b Deep Research with a real model and search key: `pnpm eval:research` passes, then real questions. _With a free model: 6 of 6 cases, then two real questions with real web search, one of them asked again after a fix. The default model is still open._
 - [x] 3.2a Software Engineering for public repositories: workflow, sandbox adapter, tested patch, report view, evaluation set. _Tested with scripted model replies, real git and real commands in containers._
-- [ ] 3.2b The same with a real model and E2B key: `pnpm eval:engineering` passes, then a real repository. Check that the network is really off after installing.
+- [x] 3.2b The same with a real model and a real sandbox. _On 30 December 2026, with a free model in Vercel Sandbox: a real bug in `jshttp/cookie` was repaired, and the test that the project itself wrote for it later fails without the patch and passes with it. In `unjs/ufo` the agent used up its turns and said so. Tests of projects with pnpm hung without a network, which is corrected. E2B was never used._
 - [ ] 3.2c GitHub App: private repositories, and pull requests after approval
 - [x] 3.3a Incident Response from metrics and logs: encrypted connections, Prometheus and Loki adapters, workflow, report view, evaluation set. _Tested with scripted model replies and real Prometheus and Loki in containers._
 - [ ] 3.3b The same with a real model: `pnpm eval:incident` passes, then a real incident.
@@ -138,7 +138,7 @@ The owner's third document, of 28 December 2026: [next evolution](next-evolution
 - [x] 8h2 More test engineering in Software Engineering: a review names files that no test reaches, and tests that pass only sometimes are noticed. _Tested in local containers. 4 of 4 cases with a free real model._
 - [x] 8h4 Scenarios that needed no new account: plans for a new version and for going back (DO-16, DO-17), misused tokens (SA-05), which database query is slow (IR-04), and reviews by a real model, also of how a database is used (SE-01, SE-06, SE-07, SE-08, SE-16). _The plans were carried out in a real cluster._
 - [ ] 8h3 Costs in DevOps. Waits for an AWS account.
-- [x] 8i Vercel Sandbox as a second sandbox service. _Run against the real service on 30 December 2026: after the installation nothing could be reached, also as root, and the ended sandbox stayed ended. No agent has worked in it yet (3.2b)._
+- [x] 8i Vercel Sandbox as a second sandbox service. _Run against the real service on 30 December 2026: after the installation nothing could be reached, also as root, and the ended sandbox stayed ended. An agent worked in it (3.2b)._
 - [x] 8i A supervisor on top of handoffs ([ADR 15](adr/0015-supervisor-on-handoffs.md)): up to three agents, one after the other, then one report that quotes theirs and shows where they disagree. _Tested on the real runtime and in the browser. 5 of 5 cases with a free real model, which had written reports in place of the other agents._
 
 ## Phase 9: Closing gaps
@@ -152,6 +152,7 @@ From a review of the architecture on 29 December 2026.
 - [x] 9e A workspace can require a second factor for approvals. _Tested against a real database: refused without one, and again when it was turned off between the approval and the operation._
 - [x] 9f The key that signs the audit log is in a container of its own ([ADR 16](adr/0016-separate-signer.md)). _Tested in the server rehearsal: the worker does not have it, and the signed log verifies._
 - [x] 9g Before the first tool that changes something: after a crash or an error the outside system is asked whether the change was made. _Tested with an adapter that acts and then times out. No agent has such a tool yet, so no real system was asked._
+- [x] 9h A test site on a computer at home, behind Tailscale ([how](deployment.md#a-free-test-site-at-home)), and a model that each installation suggests. _On the owner's Mac, for own devices only: HTTPS, sign-up by mail, a backup restored from Backblaze B2, valid copies of the audit log there, and a faked client address that was ignored. It was not opened to the internet._
 
 ## Risks
 

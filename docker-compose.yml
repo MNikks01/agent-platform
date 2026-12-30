@@ -64,6 +64,7 @@ services:
       AUTH_SECRET: development-only-secret-do-not-deploy
       ENCRYPTION_KEYS: &encryption-keys ZGV2ZWxvcG1lbnQtb25seS1kby1ub3QtZGVwbG95ISE=
       INTEGRATION_NETWORKS: &integration-networks 172.16.0.0/12,192.168.0.0/16
+      DEFAULT_MODEL: ${DEFAULT_MODEL:-anthropic/claude-sonnet-5-6}
       # Browser tests sign up many people from one address.
       AUTH_RATE_LIMIT_PER_MINUTE: 500
       # The next two and the worker's concurrency are raised for load tests (docs/load-tests.md).
