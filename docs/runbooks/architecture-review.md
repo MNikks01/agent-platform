@@ -25,14 +25,14 @@ strictest mode.
 
 ## Configuration
 
-`E2B_API_KEY` in the worker's `.env`. Model and limits: the agent's settings. A run can take up to 30 minutes and a
+`E2B_API_KEY`, or `VERCEL_SANDBOX_TOKEN` with `VERCEL_SANDBOX_TEAM_ID` and `VERCEL_SANDBOX_PROJECT_ID`, in the worker's `.env`. Model and limits: the agent's settings. A run can take up to 30 minutes and a
 million tokens, so set a limit in dollars first.
 
 ## Common failures
 
 | Code                                    | Meaning                                                    | Do                                                       |
 | --------------------------------------- | ---------------------------------------------------------- | -------------------------------------------------------- |
-| `NOT_CONFIGURED`                        | No key for the sandbox service                             | Set `E2B_API_KEY`, deploy the same version               |
+| `NOT_CONFIGURED`                        | No key for the sandbox service                             | Set up a sandbox service, deploy the same version        |
 | `SANDBOX_KEY_REJECTED`, `SANDBOX_LIMIT` | The service refuses the key, or the plan has no room       | Replace the key; wait for other runs, or change the plan |
 | `SANDBOX_GONE`                          | The sandbox ended before the run did                       | Start again                                              |
 | `NETWORK_STILL_OPEN`                    | The sandbox could still reach the internet. It was removed | **Turn the agent off** and escalate. Do not start again  |

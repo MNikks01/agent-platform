@@ -15,6 +15,7 @@
     "@platform/integrations": "workspace:*",
     "@platform/messaging": "workspace:*",
     "@platform/observability": "workspace:*",
+    "@vercel/sandbox": "^5.4.1",
     "ai": "^7.1.18",
     "aws4fetch": "1.0.20",
     "bullmq": "^6.9.0",
