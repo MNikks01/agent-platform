@@ -5,7 +5,7 @@ What is the same for all agents is in the [overview](README.md).
 
 ## Operate
 
-Give the address of a public repository, what to do, and a branch or commit if it is not the default one. If the
+Give the address of a repository, what to do, and a branch or commit if it is not the default one. If the
 project has no lock file or an unusual setup, give the commands for installing and testing. A review runs nothing of
 the repository.
 
@@ -15,8 +15,26 @@ passed in a second, fresh sandbox. It does not mean that the change is right.
 ## Integrations
 
 - **A sandbox service:** E2B. Required.
-- **Public Git repositories** over HTTPS. Private ones need the GitHub App, which does not exist yet.
+- **Git repositories on github.com.** Public ones need nothing. For private ones [connect a GitHub App](#private-repositories).
 - **osv.dev** for known vulnerabilities. Without it the report says that packages were not checked.
+
+### Private repositories
+
+Each workspace connects a GitHub App of its own. It costs nothing.
+
+1. On GitHub open Settings, Developer settings, GitHub Apps, **New GitHub App**. For an organisation start in its settings.
+2. Give it a name and any address as the homepage. Turn **Webhook, Active** off.
+3. Under Repository permissions set **Contents** to **Read-only**. GitHub adds Metadata by itself. Nothing else is needed.
+4. Choose **Only on this account** and create it. Copy the **App ID** from the next page.
+5. Under Private keys choose **Generate a private key**. A `.pem` file is downloaded.
+6. Choose **Install App**, then your account, then **Only select repositories**, and select them.
+7. The address of the page that follows ends with a number. That is the **Installation ID**.
+8. In the platform open Settings, Connected systems, **Connect GitHub**, and paste the three. The check says whether they fit.
+   Then delete the `.pem` file, or keep it in a password manager.
+
+Everybody who may start runs in the workspace can then have these repositories read, and parts of the code go to the
+model provider. Free models may keep what they receive, so do not use them for private code. To take the right back, remove
+the connection here or uninstall the App on GitHub. Both work at once.
 
 ## Permissions
 
@@ -41,20 +59,21 @@ A token for the whole team could also change websites there. On a paid plan, Ver
 
 ## Common failures
 
-| Code                                                                | Meaning                                                                     | Do                                                                   |
-| ------------------------------------------------------------------- | --------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| `NOT_CONFIGURED`                                                    | No key for the sandbox service                                              | Set up a sandbox service, deploy the same version                    |
-| `SANDBOX_KEY_REJECTED`, `SANDBOX_LIMIT`                             | The service refuses the key, or the plan has no room                        | Replace the key; wait for other runs, or change the plan             |
-| `SANDBOX_GONE`                                                      | The sandbox ended before the run did                                        | Start again                                                          |
-| `NETWORK_STILL_OPEN`                                                | The sandbox could still reach the internet. It was removed                  | **Turn the agent off** and escalate. Do not start again              |
-| `REPOSITORY_FAILED`                                                 | The repository, branch or commit cannot be read                             | Check the address, and that it is public                             |
-| `INSTALL_FAILED`                                                    | Dependencies did not install                                                | Give the right command. Packages from private registries do not work |
-| `NO_TEST_COMMAND`                                                   | No tests were recognised                                                    | Give the test command                                                |
-| `NOTHING_CHANGED`                                                   | A review found no difference to the other branch                            | Check the name of the branch                                         |
-| `CHANGE_TOO_LARGE`, `PATCH_TOO_LARGE`, `FILE_TOO_LARGE`             | Too much for one run                                                        | Split the task, or review a smaller part                             |
-| `PASSAGE_NOT_UNIQUE`, `SEARCH_FAILED`, `NOT_FOUND`, `SECRET_HIDDEN` | A call of the model did not fit. The run goes on                            | Nothing                                                              |
-| `STRUCTURE_FAILED`                                                  | The imports could not be listed. The run goes on without the untested files | Nothing                                                              |
-| `ADVISORIES_FAILED`                                                 | osv.dev did not answer. The run goes on                                     | Check new packages yourself                                          |
+| Code                                                                                | Meaning                                                                     | Do                                                                                        |
+| ----------------------------------------------------------------------------------- | --------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `NOT_CONFIGURED`                                                                    | No key for the sandbox service                                              | Set up a sandbox service, deploy the same version                                         |
+| `SANDBOX_KEY_REJECTED`, `SANDBOX_LIMIT`                                             | The service refuses the key, or the plan has no room                        | Replace the key; wait for other runs, or change the plan                                  |
+| `SANDBOX_GONE`                                                                      | The sandbox ended before the run did                                        | Start again                                                                               |
+| `NETWORK_STILL_OPEN`                                                                | The sandbox could still reach the internet. It was removed                  | **Turn the agent off** and escalate. Do not start again                                   |
+| `REPOSITORY_FAILED`                                                                 | The repository, branch or commit cannot be read                             | Check the address. A private one must be selected in the GitHub App                       |
+| `SIGN_IN_REJECTED`, `NOT_INSTALLED`, `NOT_PERMITTED`, `SUSPENDED`, `KEY_UNREADABLE` | GitHub does not accept the App as it was connected                          | Compare the three values, the permission Contents, and whether the App is still installed |
+| `INSTALL_FAILED`                                                                    | Dependencies did not install                                                | Give the right command. Packages from private registries do not work                      |
+| `NO_TEST_COMMAND`                                                                   | No tests were recognised                                                    | Give the test command                                                                     |
+| `NOTHING_CHANGED`                                                                   | A review found no difference to the other branch                            | Check the name of the branch                                                              |
+| `CHANGE_TOO_LARGE`, `PATCH_TOO_LARGE`, `FILE_TOO_LARGE`                             | Too much for one run                                                        | Split the task, or review a smaller part                                                  |
+| `PASSAGE_NOT_UNIQUE`, `SEARCH_FAILED`, `NOT_FOUND`, `SECRET_HIDDEN`                 | A call of the model did not fit. The run goes on                            | Nothing                                                                                   |
+| `STRUCTURE_FAILED`                                                                  | The imports could not be listed. The run goes on without the untested files | Nothing                                                                                   |
+| `ADVISORIES_FAILED`                                                                 | osv.dev did not answer. The run goes on                                     | Check new packages yourself                                                               |
 
 ## Troubleshooting
 
@@ -72,7 +91,7 @@ itself within an hour. It can also be ended in the E2B dashboard.
 
 ## Known limitations
 
-It has not yet run in the real sandbox service, only in local containers. It cannot push or open pull requests. It
+It cannot push or open pull requests. It
 installs what the project's lock file or your command says. Hidden faults in tests that already pass stay hidden.
 
 ## Monitoring

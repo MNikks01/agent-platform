@@ -346,7 +346,10 @@ Decided in code:
 A run that ends early leaves its sandbox to end by itself, within an hour. In tests and evaluations a
 local container stands in for the service. It runs only the repositories in this codebase.
 
-It cannot push yet. That needs the GitHub App, and approval of the exact change.
+Private repositories are opened with the workspace's own GitHub App ([ADR 19](adr/0019-a-github-app-for-each-workspace.md)): a
+key for one repository, only for reading, which ends before anything of the repository runs.
+
+It cannot push yet. That needs approval of the exact change.
 
 **Fix or change.** A `change` is a feature, a refactoring, tests, a move to TypeScript or documentation. Only the
 order of work that the model is told differs; every check is the same. For a change the report says either that its

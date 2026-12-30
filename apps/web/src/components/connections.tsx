@@ -1,5 +1,5 @@
 'use client';
-import type { IntegrationKind } from '@platform/contracts';
+import { GITHUB_API, type IntegrationKind } from '@platform/contracts';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api, type Integration, type IntegrationCheck } from '../lib/api.ts';
@@ -20,6 +20,7 @@ const SYSTEMS: Record<IntegrationKind, { name: string; what: string; example: st
     what: 'restarts',
     example: 'https://203.0.113.10:6443',
   },
+  github: { name: 'GitHub', what: 'private repositories', example: GITHUB_API },
 };
 type State = Integration['states'][number];
 const inWords = ({ ok, problem }: State) => (ok ? 'Works' : `Does not work: ${problem}`);
@@ -27,6 +28,7 @@ const SIGN_IN: Record<Integration['credentialType'], string> = {
   none: 'without sign-in',
   basic: 'with a user name and password',
   bearer: 'with a token',
+  github_app: 'as a GitHub App',
 };
 
 export function Connections() {
@@ -37,7 +39,8 @@ export function Connections() {
         <h2 id="connections">Connected systems</h2>
         <p className="text-soft">
           Incident Response reads metrics and logs from here, Security Analyst reads logs, and
-          DevOps reads the cluster. The connection for restarts is the only one through which
+          DevOps reads the cluster. Software Engineering and Architecture Review open private
+          repositories on GitHub. The connection for restarts is the only one through which
           something can change: DevOps restarts a workload with it, and only after somebody
           approved.
         </p>
@@ -186,8 +189,11 @@ function ConnectForm({
   onSaved: () => Promise<void>;
 }) {
   const { name, example } = SYSTEMS[kind];
+  const isGithub = kind === 'github';
   const isCluster = kind.startsWith('kubernetes');
-  const [type, setType] = useState<Integration['credentialType']>(isCluster ? 'bearer' : 'none');
+  const [type, setType] = useState<Integration['credentialType']>(
+    isGithub ? 'github_app' : isCluster ? 'bearer' : 'none',
+  );
   const save = useMutation({
     mutationFn: (body: object) => api('PUT', `${path}/${kind}`, body),
     onSuccess: onSaved,
@@ -213,46 +219,55 @@ function ConnectForm({
       onSubmit={(event) => {
         event.preventDefault();
         const { url: address, ...details } = Object.fromEntries(new FormData(event.currentTarget));
-        save.mutate({ url: address, credential: details });
+        save.mutate({
+          url: isGithub ? GITHUB_API : address,
+          credential: isGithub ? { type, ...details } : details,
+        });
       }}
     >
-      <Field label="Address" hint={`Such as ${example}. A path is kept.`}>
-        {(ids) => (
-          <input
-            {...ids}
-            name="url"
-            type="url"
-            required
-            maxLength={500}
-            defaultValue={url}
-            className={controlClass}
-          />
-        )}
-      </Field>
-      <Field
-        label="Sign-in"
-        hint={
-          kind === 'kubernetes_changes'
-            ? 'Use the token of a service account of its own that may only get and patch deployments, stateful sets and daemon sets. The runbook of DevOps shows how to make one. It is stored encrypted.'
-            : isCluster
-              ? 'Use the token of a service account with the role “view”, which cannot read secrets. It is stored encrypted.'
-              : 'Use an account that can only read. It is stored encrypted.'
-        }
-      >
-        {(ids) => (
-          <select
-            {...ids}
-            name="type"
-            value={type}
-            onChange={({ target }) => setType(target.value as typeof type)}
-            className={controlClass}
+      {isGithub ? (
+        <GithubFields />
+      ) : (
+        <>
+          <Field label="Address" hint={`Such as ${example}. A path is kept.`}>
+            {(ids) => (
+              <input
+                {...ids}
+                name="url"
+                type="url"
+                required
+                maxLength={500}
+                defaultValue={url}
+                className={controlClass}
+              />
+            )}
+          </Field>
+          <Field
+            label="Sign-in"
+            hint={
+              kind === 'kubernetes_changes'
+                ? 'Use the token of a service account of its own that may only get and patch deployments, stateful sets and daemon sets. The runbook of DevOps shows how to make one. It is stored encrypted.'
+                : isCluster
+                  ? 'Use the token of a service account with the role “view”, which cannot read secrets. It is stored encrypted.'
+                  : 'Use an account that can only read. It is stored encrypted.'
+            }
           >
-            <option value="none">None</option>
-            <option value="basic">User name and password</option>
-            <option value="bearer">Token</option>
-          </select>
-        )}
-      </Field>
+            {(ids) => (
+              <select
+                {...ids}
+                name="type"
+                value={type}
+                onChange={({ target }) => setType(target.value as typeof type)}
+                className={controlClass}
+              >
+                <option value="none">None</option>
+                <option value="basic">User name and password</option>
+                <option value="bearer">Token</option>
+              </select>
+            )}
+          </Field>
+        </>
+      )}
       {type === 'basic' && text('User name', 'username', 'text')}
       {type === 'basic' && text('Password', 'password', 'password')}
       {type === 'bearer' && text('Token', 'token', 'password')}
@@ -281,5 +296,64 @@ function ConnectForm({
         <Button onClick={onClose}>Cancel</Button>
       </div>
     </form>
+  );
+}
+
+function GithubFields() {
+  return (
+    <>
+      <p className="max-w-prose text-soft">
+        Make a GitHub App of your own with the permission “Contents: read-only”, install it on the
+        repositories the agents may read, and copy these three things. The runbook of Software
+        Engineering shows how. Everybody who may start runs here can then have these repositories
+        read, and parts of the code go to the model provider.
+      </p>
+      <Field label="App ID" hint="On the settings page of the App.">
+        {(ids) => (
+          <input
+            {...ids}
+            name="appId"
+            required
+            maxLength={100}
+            autoComplete="off"
+            className={controlClass}
+          />
+        )}
+      </Field>
+      <Field
+        label="Installation ID"
+        hint="The number at the end of the address when you open the installation."
+      >
+        {(ids) => (
+          <input
+            {...ids}
+            name="installationId"
+            required
+            inputMode="numeric"
+            pattern="[0-9]+"
+            maxLength={20}
+            autoComplete="off"
+            className={controlClass}
+          />
+        )}
+      </Field>
+      <Field
+        label="Private key"
+        hint="The whole .pem file that GitHub gave you. It is stored encrypted, and never sent to GitHub, a model or a sandbox."
+      >
+        {(ids) => (
+          <textarea
+            {...ids}
+            name="privateKey"
+            required
+            rows={5}
+            maxLength={10_000}
+            spellCheck={false}
+            autoComplete="off"
+            className={`${controlClass} font-mono text-sm`}
+          />
+        )}
+      </Field>
+    </>
   );
 }

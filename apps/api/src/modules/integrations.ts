@@ -1,6 +1,7 @@
 import {
   AppError,
   dataOf,
+  fitsKind,
   integration as integrationSchema,
   integrationCheck,
   integrationInput,
@@ -93,6 +94,9 @@ export const integrationRoutes =
         const tenant = tenantOf(request);
         const { workspaceId } = tenant;
         const { kind } = request.params;
+        if (!fitsKind(kind, request.body)) {
+          throw new AppError('VALIDATION_FAILED', 'This way to sign in does not fit the system');
+        }
         const data = await withContext(db, tenant, async (tx) => {
           const saved = await saveConnection(tx, box, workspaceId, kind, request.body);
           await recordAudit(tx, request, {

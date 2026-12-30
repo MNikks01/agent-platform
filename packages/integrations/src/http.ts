@@ -18,6 +18,7 @@ const NAMES: Record<IntegrationKind, string> = {
   loki: 'Loki',
   kubernetes: 'Kubernetes',
   kubernetes_changes: 'Kubernetes',
+  github: 'GitHub',
 };
 
 /** Kept in memory, so each process finds out for itself. */
@@ -33,6 +34,9 @@ function authorization(credential: Connection['credential']): Record<string, str
     }
     case 'bearer':
       return { authorization: `Bearer ${credential.token}` };
+    case 'github_app':
+      // Its private key signs, and is never sent. See github.ts.
+      throw new Error('A GitHub App does not sign in this way');
   }
 }
 
@@ -160,7 +164,7 @@ async function send(request: SystemRequest, name: string): Promise<Buffer> {
         ...(request.patch && { 'content-type': 'application/strategic-merge-patch+json' }),
         ...authorization(connection.credential),
       },
-      ...(request.patch && { patch: request.patch }),
+      ...(request.patch && { method: 'PATCH', body: request.patch }),
       isAllowed: (address) => isInternal(address) || (mayBePublic && isPublicAddress(address)),
     });
     const status = response.statusCode ?? 0;

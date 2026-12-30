@@ -3,6 +3,7 @@ import { createDatabase, withContext } from '@platform/database';
 import {
   createAuditSource,
   createReportSource,
+  createRepositoryAccess,
   createCluster,
   createMemberSessions,
   createClusterChanges,
@@ -45,6 +46,7 @@ const systems: Parameters<typeof createMonitoring>[0] = {
 };
 const reports = createReportSource(database.db);
 const monitoring = createMonitoring(systems);
+const access = createRepositoryAccess(systems);
 const sandbox = config.E2B_API_KEY
   ? { sandbox: createE2bSandbox(config.E2B_API_KEY) }
   : config.VERCEL_SANDBOX_TOKEN && {
@@ -61,8 +63,8 @@ const agents = createAgents({
     earlierResearch: reports.research,
     ...(config.TAVILY_API_KEY && { search: createTavilySearch(config.TAVILY_API_KEY) }),
   },
-  'software-engineering': { advisories: createOsvAdvisories(), ...sandbox },
-  'architecture-review': { ...sandbox },
+  'software-engineering': { advisories: createOsvAdvisories(), access, ...sandbox },
+  'architecture-review': { access, ...sandbox },
   'incident-response': { monitoring, reports },
   'security-analyst': {
     monitoring,

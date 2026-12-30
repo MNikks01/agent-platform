@@ -906,6 +906,20 @@ test('a restart report says what was checked and what became of the problems', a
   await page.getByRole('button', { name: 'Connect Kubernetes restarts' }).click();
   await expect(page.getByText(/may only get and patch deployments/)).toBeVisible();
   await inspect(page, 'connect-restarts');
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await page.getByRole('button', { name: 'Connect GitHub' }).click();
+  await expect(page.getByLabel('Address')).toHaveCount(0);
+  await inspect(page, 'connect-github');
+  await page.getByLabel('App ID').fill('42');
+  await page.getByLabel('Installation ID').fill('7');
+  await page
+    .getByLabel('Private key')
+    .fill('-----BEGIN RSA PRIVATE KEY-----\nbm90IGEga2V5\n-----END RSA PRIVATE KEY-----');
+  await page.getByRole('button', { name: 'Save GitHub' }).click();
+  // Not a real key, so it is refused before GitHub is asked.
+  await expect(
+    page.getByText(/private key of the GitHub App cannot be read/).first(),
+  ).toBeVisible();
   await startRun(page, 'ok');
   await expect(page.getByText('Finished').first()).toBeVisible();
   const report: DevopsReport = {

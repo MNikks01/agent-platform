@@ -183,6 +183,13 @@
       "when": 1798555723810,
       "tag": "0025_execution_counts",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1798625252729,
+      "tag": "0026_github_connection",
+      "breakpoints": true
     }
   ]
 }

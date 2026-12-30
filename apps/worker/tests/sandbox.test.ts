@@ -116,6 +116,30 @@ it('leaves a hostile repository no way out after the installation, and nothing t
   await tools.close.execute({ sandboxId }, context);
 });
 
+it('leaves no trace of the key with which a private repository was fetched', async () => {
+  const token = randomUUID();
+  let used = 0;
+  const from = repositoryTools(adapter, {
+    readKey: () =>
+      Promise.resolve({
+        token,
+        revoke: () => {
+          used++;
+          return Promise.resolve();
+        },
+      }),
+  });
+  const id = await open('flood', from);
+  expect(used).toBe(1);
+  const pair = Buffer.from(`x-access-token:${token}`).toString('base64');
+  // The pattern is put together inside, or this search would find itself.
+  const [start, end] = [pair.slice(0, 20), pair.slice(20)];
+  const look = `p=${start}; p=\${p}${end}; grep -rlsF -e "$p" ~ /tmp /proc/[0-9]*/environ | wc -l; ls ~/repo/.git/config | wc -l`;
+  const { stdout } = await adapter.exec(id, look, { signal: context.signal, timeoutMs: 30_000 });
+  expect(stdout.trim().split(/\s+/)).toEqual(['0', '1']);
+  await adapter.destroy(id);
+});
+
 it('refuses to go on when the network did not go away', async () => {
   const broken: SandboxAdapter = { ...adapter, disconnect: () => Promise.resolve() };
   const from = repositoryTools(broken);
