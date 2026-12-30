@@ -31,25 +31,37 @@ export function createAuditArchive(settings: {
       const name = `${seal.workspaceId}/${String(seal.number).padStart(10, '0')}.json`;
       const address = `${url.replace(/\/+$/, '')}/${name}`;
       const body = JSON.stringify(seal);
-      const checksum = createHash('sha256').update(body);
-      const response = await request(address, {
-        method: 'PUT',
-        body,
-        headers: {
-          'content-type': 'application/json',
-          // Never over something that exists.
-          'if-none-match': '*',
-          'x-amz-checksum-sha256': checksum.digest('base64'),
-          'x-amz-object-lock-mode': 'COMPLIANCE',
-          'x-amz-object-lock-retain-until-date': new Date(Date.now() + days * DAY_MS).toISOString(),
-        },
-      });
+      const checksum = createHash('sha256').update(body).digest('base64');
+      const put = (condition: Record<string, string>) =>
+        request(address, {
+          method: 'PUT',
+          body,
+          headers: {
+            'content-type': 'application/json',
+            ...condition,
+            'x-amz-checksum-sha256': checksum,
+            'x-amz-object-lock-mode': 'COMPLIANCE',
+            'x-amz-object-lock-retain-until-date': new Date(
+              Date.now() + days * DAY_MS,
+            ).toISOString(),
+          },
+        });
+      // Never over something that exists.
+      const response = await put({ 'if-none-match': '*' });
       if (response.ok) return;
-      if (response.status !== 412) {
+      // Backblaze B2 does not know the condition, so there we look first. If two write at once, both
+      // versions stay, and docs/deployment.md says how to notice.
+      const unconditional = response.status === 501;
+      if (!unconditional && response.status !== 412) {
         throw new Error(`The archive answered ${response.status}`);
       }
-      // Written before a crash, or by another worker. Or the log in the database is not the one it was.
       const existing = await request(address, { method: 'GET' });
+      if (unconditional && existing.status === 404) {
+        const second = await put({});
+        if (!second.ok) throw new Error(`The archive answered ${second.status}`);
+        return;
+      }
+      // Written before a crash, or by another worker. Or the log in the database is not the one it was.
       if (!existing.ok) throw new Error(`The archive answered ${existing.status}`);
       const { hash } = (await existing.json()) as { hash?: unknown };
       if (hash !== seal.hash) throw new Error('The archive holds another seal under this number');
