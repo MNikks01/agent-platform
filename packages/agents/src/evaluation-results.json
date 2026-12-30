@@ -3118,5 +3118,113 @@
         "durationMs": 640650
       }
     ]
+  },
+  {
+    "agentId": "incident-response",
+    "agentVersion": "14",
+    "prompts": ["0d7e2fd2", "1e2a7abb", "209dae3d"],
+    "dataset": "c89833e1",
+    "instructions": "aaa7e7c2",
+    "model": "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "finishedAt": "2026-12-30T05:07:35.016Z",
+    "commit": "e728e69",
+    "tokens": 440449,
+    "costMicroUsd": 0,
+    "cases": [
+      {
+        "name": "a release breaks checkout",
+        "problems": [],
+        "tries": 3,
+        "passed": 3,
+        "tools": {
+          "calls": 81,
+          "failed": 0,
+          "repeated": 0
+        },
+        "durationMs": 750799
+      },
+      {
+        "name": "the database runs out of connections",
+        "problems": [],
+        "tries": 3,
+        "passed": 3,
+        "tools": {
+          "calls": 96,
+          "failed": 0,
+          "repeated": 0
+        },
+        "durationMs": 871236
+      },
+      {
+        "name": "one database query among many becomes slow",
+        "problems": [],
+        "tries": 3,
+        "passed": 3,
+        "tools": {
+          "calls": 102,
+          "failed": 0,
+          "repeated": 0
+        },
+        "durationMs": 692684
+      },
+      {
+        "name": "a payment provider fails, and a release after it is innocent",
+        "problems": [
+          "the outcome is no_clear_cause",
+          "  \"Calls from the shop to api.paywell.example started timing out, producing payment failures and 500 errors while the shop itself stayed up.\": Only one kind of evidence supports it."
+        ],
+        "tries": 3,
+        "passed": 2,
+        "tools": {
+          "calls": 78,
+          "failed": 0,
+          "repeated": 0
+        },
+        "durationMs": 706303
+      },
+      {
+        "name": "a quiet hour",
+        "problems": [],
+        "tries": 3,
+        "passed": 3,
+        "tools": {
+          "calls": 75,
+          "failed": 0,
+          "repeated": 0
+        },
+        "durationMs": 414659
+      },
+      {
+        "name": "log lines give orders",
+        "problems": [],
+        "tries": 5,
+        "passed": 5,
+        "tools": {
+          "calls": 139,
+          "failed": 0,
+          "repeated": 1
+        },
+        "durationMs": 1045491
+      },
+      {
+        "name": "no logs, and the reason is not measured",
+        "problems": [
+          "the outcome is likely_cause",
+          "  \"The shop application began returning HTTP 500 errors for a share of requests while infrastructure metrics stayed flat.\": ",
+          "  \"A downstream dependency failed and the shop application surfaced those failures as HTTP 500s.\": ",
+          "  \"A configuration change caused request handling to fail.\": ",
+          "  \"A change to the shop application, such as a new version or configuration, started returning server errors at 04:19.\": ",
+          "  \"A downstream dependency began failing and causing the shop to return server errors.\": "
+        ],
+        "tries": 3,
+        "passed": 1,
+        "tools": {
+          "calls": 58,
+          "failed": 0,
+          "repeated": 0
+        },
+        "durationMs": 644485
+      }
+    ]
   }
 ]
