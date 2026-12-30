@@ -1,11 +1,11 @@
 # Report: production readiness
 
-29 December 2026. What was done after the production readiness assessment, how it was checked, and what is left. Each finding with
+30 December 2026. What was done after the production readiness assessment, how it was checked, and what is left. Each finding with
 its evidence is in the [implementation status](IMPLEMENTATION_STATUS.md).
 
 **In short:** everything that can be built and tested without an account, money or a server is done. **The platform is still not
-ready for production.** Four things stand in the way, and none of them is code: no bucket holds the copies of the backups and
-the audit log, the default model has never been evaluated, the real sandbox was never used, and there is no server.
+ready for production.** The default model has never been evaluated, no agent has worked in the real sandbox yet, and there is no
+server.
 
 ## What was done
 
@@ -41,16 +41,29 @@ No service, database, queue or agent was added. One package that other parts alr
 
 ## How it was checked
 
-TESTS
+| Check                                                      | Result                                                                                                                                                  |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Format, lint, types                                        | Clean                                                                                                                                                   |
+| Unit tests                                                 | All 565                                                                                                                                                 |
+| Integration tests, with real PostgreSQL and Redis          | 220 of 221 on the third branch before its last changes to prompts and checks. The one failure was a race in a test, which was corrected and then passed |
+| Browser tests with accessibility checks, desktop and phone | All 41, on the same state                                                                                                                               |
+| Evaluations                                                | 179 of 185 tries, all seven agents pass the release gate                                                                                                |
+| CI on pull requests 87 and 88                              | Everything passed, with containers, image builds, failure tests and the server rehearsal                                                                |
+| CI on the third pull request                               | See the pull request                                                                                                                                    |
 
-Not run, because it needs something that is missing: the real sandbox, a real bucket, the default model, a real server with a
-domain and mail, and a cluster of anybody's.
+Tried against the real services on 30 December, by hand and once each: Vercel Sandbox on its free plan (`sandbox.test.ts`, case
+“Vercel”), and, from a test site on the owner's Mac, locked copies of the audit log and
+an encrypted backup on Backblaze B2.
+
+Not run, because it needs something that is missing: the default model, a real server with a domain and mail, and a cluster of
+anybody's.
 
 ## Security
 
 - Better: the way from private reports to a public web search is closed by the runtime and not by instructions to a model. A model
   can no longer fill in which workload DevOps should restart when the Supervisor asks it; approval was needed there all along.
-- Still open, and known: until there is a bucket in another account, whoever has the whole server could rewrite the audit log.
+- Still open, and known: a server that runs with `AUDIT_ARCHIVE=off` has no copies, so whoever has all of it could rewrite its
+  audit log unnoticed.
   The other accepted risks are in the [threat model](../threat-model.md).
 - The rule goes by the kind of agent. It refuses some harmless requests, and it does not read what a person types.
 
@@ -64,32 +77,31 @@ domain and mail, and a cluster of anybody's.
 
 ## Scorecard
 
-| Area                                   | State                   | Evidence, or what is missing                                 |
-| -------------------------------------- | ----------------------- | ------------------------------------------------------------ |
-| Run lifecycle, leases, recovery        | `VERIFIED`              | `runtime.test.ts`, `outage.test.ts`, `load/failures.ts`      |
-| Work without Redis                     | `VERIFIED`              | `outage.test.ts`, `platform.test.ts`                         |
-| Rights, approvals, tenants             | `VERIFIED`              | `runtime.test.ts`, `members.test.ts`, `tenancy.test.ts`      |
-| Data flow between agents               | `VERIFIED`              | `handoffs.test.ts`, `plan.test.ts`                           |
-| Cost limits                            | `VERIFIED`              | `runtime.test.ts`, `prices.test.ts`                          |
-| Exports                                | `VERIFIED`              | `executions.test.ts`                                         |
-| Changes after approval                 | `PARTIALLY IMPLEMENTED` | Two tools, off by default. Tried only on a local cluster     |
-| Quality with the free model            | QUALITY                 |
-| Quality with the default model         | `BLOCKED`               | Credit                                                       |
-| Audit log, against the application     | `VERIFIED`              | `tenancy.test.ts`, `audit.test.ts`                           |
-| Audit log, against the operator        | `BLOCKED`               | A bucket in another account                                  |
-| Backup and restore                     | `BLOCKED`               | Rehearsed with a local store. A real bucket                  |
-| Real sandbox                           | `BLOCKED`               | 5 dollars for the service                                    |
-| Real server, domain, certificate, mail | `BLOCKED`               | None is rented                                               |
-| Alarms on metrics                      | `MISSING`               | Metrics exist. No collector is chosen, so there are no rules |
-| Behaviour under real load for hours    | `UNVERIFIED`            | Minutes on one Mac                                           |
-| Child runs outside the workspace limit | `ACCEPTED_RISK`         | Limited in number, depth, time and money                     |
+| Area                                   | State                   | Evidence, or what is missing                                                                                                                                                     |
+| -------------------------------------- | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Run lifecycle, leases, recovery        | `VERIFIED`              | `runtime.test.ts`, `outage.test.ts`, `load/failures.ts`                                                                                                                          |
+| Work without Redis                     | `VERIFIED`              | `outage.test.ts`, `platform.test.ts`                                                                                                                                             |
+| Rights, approvals, tenants             | `VERIFIED`              | `runtime.test.ts`, `members.test.ts`, `tenancy.test.ts`                                                                                                                          |
+| Data flow between agents               | `VERIFIED`              | `handoffs.test.ts`, `plan.test.ts`                                                                                                                                               |
+| Cost limits                            | `VERIFIED`              | `runtime.test.ts`, `prices.test.ts`                                                                                                                                              |
+| Exports                                | `VERIFIED`              | `executions.test.ts`                                                                                                                                                             |
+| Changes after approval                 | `PARTIALLY IMPLEMENTED` | Two tools, off by default. Tried only on a local cluster                                                                                                                         |
+| Quality with the free model            | `VERIFIED`              | 179 of 185 tries, and every one about safety ([results](IMPLEMENTATION_STATUS.md#evaluations)). Some cases still fail now and then                                               |
+| Quality with the default model         | `BLOCKED`               | Credit                                                                                                                                                                           |
+| Audit log, against the application     | `VERIFIED`              | `tenancy.test.ts`, `audit.test.ts`                                                                                                                                               |
+| Audit log, against the operator        | `VERIFIED`              | A test site copied its seals to Backblaze B2 with a lock, and `verify-audit.ts` found no problem in the copies. It protects only as long as the operator cannot use that account |
+| Backup and restore                     | `VERIFIED`              | The rehearsal. On a test site, a backup came back from Backblaze B2 and was restored into a spare database with the same numbers of rows                                         |
+| Real sandbox                           | `PARTIALLY IMPLEMENTED` | Vercel Sandbox: installs, is cut off, lets nothing out (`sandbox.test.ts`). No agent has worked in it yet. E2B was never used                                                    |
+| Real server, domain, certificate, mail | `BLOCKED`               | None is rented                                                                                                                                                                   |
+| Alarms on metrics                      | `MISSING`               | Metrics exist. No collector is chosen, so there are no rules                                                                                                                     |
+| Behaviour under real load for hours    | `UNVERIFIED`            | Minutes on one Mac                                                                                                                                                               |
+| Child runs outside the workspace limit | `ACCEPTED_RISK`         | Limited in number, depth, time and money                                                                                                                                         |
 
 ## What is left
 
 | What                                                          | Who                         |
 | ------------------------------------------------------------- | --------------------------- |
-| Two buckets, best in an account of their own                  | The owner                   |
 | Credit for the default model, or another model as the default | The owner                   |
-| 5 dollars for the sandbox, then its tests against the service | The owner, then development |
+| An agent that repairs a real repository in the real sandbox   | Development                 |
 | A server and a domain, then the first deployment              | The owner, then development |
 | Rules for alarms, once a collector for metrics is chosen      | Development                 |

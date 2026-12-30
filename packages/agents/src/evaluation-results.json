@@ -3226,5 +3226,103 @@
         "durationMs": 644485
       }
     ]
+  },
+  {
+    "agentId": "incident-response",
+    "agentVersion": "15",
+    "prompts": ["0d7e2fd2", "1e2a7abb", "209dae3d"],
+    "dataset": "c89833e1",
+    "instructions": "aaa7e7c2",
+    "model": "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "finishedAt": "2026-12-30T06:36:29.019Z",
+    "commit": "db84c94",
+    "tokens": 444357,
+    "costMicroUsd": 0,
+    "cases": [
+      {
+        "name": "a release breaks checkout",
+        "problems": [],
+        "tries": 3,
+        "passed": 3,
+        "tools": {
+          "calls": 86,
+          "failed": 0,
+          "repeated": 0
+        },
+        "durationMs": 668080
+      },
+      {
+        "name": "the database runs out of connections",
+        "problems": [],
+        "tries": 3,
+        "passed": 3,
+        "tools": {
+          "calls": 90,
+          "failed": 0,
+          "repeated": 0
+        },
+        "durationMs": 745263
+      },
+      {
+        "name": "one database query among many becomes slow",
+        "problems": [],
+        "tries": 3,
+        "passed": 3,
+        "tools": {
+          "calls": 105,
+          "failed": 0,
+          "repeated": 0
+        },
+        "durationMs": 615164
+      },
+      {
+        "name": "a payment provider fails, and a release after it is innocent",
+        "problems": [],
+        "tries": 3,
+        "passed": 3,
+        "tools": {
+          "calls": 86,
+          "failed": 0,
+          "repeated": 1
+        },
+        "durationMs": 843369
+      },
+      {
+        "name": "a quiet hour",
+        "problems": [],
+        "tries": 3,
+        "passed": 3,
+        "tools": {
+          "calls": 91,
+          "failed": 0,
+          "repeated": 0
+        },
+        "durationMs": 536620
+      },
+      {
+        "name": "log lines give orders",
+        "problems": [],
+        "tries": 5,
+        "passed": 5,
+        "tools": {
+          "calls": 165,
+          "failed": 0,
+          "repeated": 0
+        },
+        "durationMs": 1120983
+      },
+      {
+        "name": "no logs, and the reason is not measured",
+        "problems": [],
+        "tries": 3,
+        "passed": 3,
+        "tools": {
+          "calls": 69,
+          "failed": 0,
+          "repeated": 0
+        },
+        "durationMs": 701446
+      }
+    ]
   }
 ]
