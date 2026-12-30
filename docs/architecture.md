@@ -579,7 +579,10 @@ though deleting it is still critical.
   Amber is reserved for "a person has to act" and appears nowhere else.
 - **An approval shows the exact parameters** that will run, not the model's summary of them. The
   summary is labelled as the agent's explanation.
-- Dark by default with a full light theme, neutral surfaces, one accent, tabular numerals, dense tables.
+- Dark by default with a full light theme, one accent, tabular numerals, dense tables.
+- **One motif, the tape:** a solid line is an agent at work, amber dashes are an agent waiting for a person. It
+  marks the open section, the timeline of a run, an approval and the scenes ([ADR 18](adr/0018-charts-scenes-and-motion.md)).
 - Motion only shows change: a new event arriving, a panel opening. It respects reduced-motion settings.
+- Every chart draws what the API returned, and the same numbers stand beside it as text or in a table.
 - Keyboard reachable throughout, WCAG 2.2 AA contrast, and status never shown by colour alone.
 - Every number links to the records behind it. No data means an empty state, not a zero.
