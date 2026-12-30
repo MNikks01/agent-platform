@@ -4,8 +4,7 @@
 its evidence is in the [implementation status](IMPLEMENTATION_STATUS.md).
 
 **In short:** everything that can be built and tested without an account, money or a server is done. **The platform is still not
-ready for production.** The default model has never been evaluated, no agent has worked in the real sandbox yet, and there is no
-server.
+ready for production.** The default model has never been evaluated, and there is no server.
 
 ## What was done
 
@@ -91,7 +90,7 @@ anybody's.
 | Audit log, against the application     | `VERIFIED`              | `tenancy.test.ts`, `audit.test.ts`                                                                                                                                               |
 | Audit log, against the operator        | `VERIFIED`              | A test site copied its seals to Backblaze B2 with a lock, and `verify-audit.ts` found no problem in the copies. It protects only as long as the operator cannot use that account |
 | Backup and restore                     | `VERIFIED`              | The rehearsal. On a test site, a backup came back from Backblaze B2 and was restored into a spare database with the same numbers of rows                                         |
-| Real sandbox                           | `PARTIALLY IMPLEMENTED` | Vercel Sandbox: installs, is cut off, lets nothing out (`sandbox.test.ts`). No agent has worked in it yet. E2B was never used                                                    |
+| Real sandbox                           | `PARTIALLY IMPLEMENTED` | Vercel Sandbox: installs, is cut off, lets nothing out (`sandbox.test.ts`). Software Engineering repaired one of two real repositories in it. E2B was never used                 |
 | Real server, domain, certificate, mail | `BLOCKED`               | None is rented                                                                                                                                                                   |
 | Alarms on metrics                      | `MISSING`               | Metrics exist. No collector is chosen, so there are no rules                                                                                                                     |
 | Behaviour under real load for hours    | `UNVERIFIED`            | Minutes on one Mac                                                                                                                                                               |
@@ -102,6 +101,5 @@ anybody's.
 | What                                                          | Who                         |
 | ------------------------------------------------------------- | --------------------------- |
 | Credit for the default model, or another model as the default | The owner                   |
-| An agent that repairs a real repository in the real sandbox   | Development                 |
 | A server and a domain, then the first deployment              | The owner, then development |
 | Rules for alarms, once a collector for metrics is chosen      | Development                 |
