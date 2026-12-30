@@ -1,6 +1,6 @@
 import type { EvaluationRun } from '@platform/contracts';
 import { expect, it } from 'vitest';
-import { caseRows, changes, passed, testedModels } from './evaluations.ts';
+import { caseRows, changes, passed, testedModels, toolUse } from './evaluations.ts';
 
 const run = (
   model: string,
@@ -62,4 +62,12 @@ it('names a model as tested only with a result for exactly this version', () => 
   ];
   expect(testedModels(runs, '2')).toEqual([newest]);
   expect(testedModels(runs, '3')).toEqual([]);
+});
+
+it('adds up the use of tools, and does not call missing numbers zero', () => {
+  const both = run('m', { a: true, b: true });
+  expect(toolUse(both)).toBeNull();
+  const tools = { calls: 2, failed: 1, repeated: 0 };
+  const cases = both.cases.map((item) => ({ ...item, tools }));
+  expect(toolUse({ ...both, cases })).toEqual({ calls: 4, failed: 2, repeated: 0 });
 });

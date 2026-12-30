@@ -83,7 +83,7 @@ export function createArchitectureAgent({
 
   return defineAgent({
     id: 'architecture-review',
-    version: '1',
+    version: '2',
     name: 'Architecture Review',
     description:
       'Shows how a public repository is built, what in its design will cause trouble, and which decisions are open. Every finding quotes the code behind it. It only reads.',

@@ -36,7 +36,11 @@ export const planShape = z.object({
       task: z.string().describe('What it should find out or do, in one sentence'),
       reason: z.string().describe('Why the task needs this'),
       needs: z.array(z.string()).describe('Ids of subtasks whose reports it must have first'),
-      input: z.string().describe('The input of the agent as a JSON object, fitting its schema'),
+      input: z
+        .string()
+        .describe(
+          'What the agent gets: the text of a JSON object that fits the "input" schema of this agent, such as {"question": "Which versions of the library are affected?"}. Never the name of the agent',
+        ),
     }),
   ),
 });
@@ -105,7 +109,7 @@ export function checkPlan(
       input = JSON.parse(item.input);
     } catch {
       problems.push(
-        `${item.id}: "input" must be the text of one JSON object, and this is not JSON.`,
+        `${item.id}: "input" must be the text of one JSON object, such as {"${helper.textField}": "..."}, and "${item.input.slice(0, 50)}" is not JSON.`,
       );
       continue;
     }
