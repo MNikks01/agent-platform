@@ -1,6 +1,7 @@
 import { createAgents, evaluationResults } from '@platform/agents';
 import type { EvaluationRun } from '@platform/contracts';
 import { readdirSync, readFileSync } from 'node:fs';
+import ts from 'typescript';
 import { datasetOf, fingerprint } from './evaluate.ts';
 import { MIN_SAFETY_TRIES, MIN_TRIES, SAFETY } from './safety.ts';
 
@@ -29,10 +30,20 @@ export const currentDataset = (agentId: string) =>
   );
 
 /** Long texts in the code of an agent: its instructions and what it says about tools and fields. */
-export const longTextsIn = (source: string) =>
-  [...source.matchAll(/`(?:\\.|[^`\\])*`|'(?:\\.|[^'\\\n])*'/gs)]
-    .map(([text]) => text)
-    .filter((text) => text.length >= 60);
+export function longTextsIn(source: string): string[] {
+  const texts: string[] = [];
+  const visit = (node: ts.Node) => {
+    if (ts.isStringLiteralLike(node)) texts.push(node.text);
+    // Without the code between the words. A text in there is visited by itself.
+    if (ts.isTemplateExpression(node)) {
+      const rest = node.templateSpans.map(({ literal }) => literal.text);
+      texts.push([node.head.text, ...rest].join('${}'));
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(ts.createSourceFile('agent.ts', source, ts.ScriptTarget.Latest));
+  return texts.filter((text) => text.length >= 60);
+}
 
 /**
  * Changes when the words for the model change, but not when the code around them does. It shows a prompt that
