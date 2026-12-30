@@ -32,14 +32,18 @@ In the mode `ADVISORY` or stricter only reviews work, because a fix has to insta
 
 ## Configuration
 
-`E2B_API_KEY` in the worker's `.env`. The platform's other keys never reach the sandbox. Model and limits: the
+`E2B_API_KEY`, or `VERCEL_SANDBOX_TOKEN` with `VERCEL_SANDBOX_TEAM_ID` and `VERCEL_SANDBOX_PROJECT_ID`, in the worker's `.env`. The platform's other keys never reach the sandbox. Model and limits: the
 agent's settings. A run can take up to 50 minutes and 1.5 million tokens, so set a limit in dollars first.
+
+Vercel's free plan ends a sandbox after 45 minutes, so a longer run stops with `SANDBOX_GONE`. Make an
+empty project for it, with `npx vercel project create NAME`, and a token whose scope is only that project, with an end date.
+A token for the whole team could also change websites there. On a paid plan, Vercel charges for what is used.
 
 ## Common failures
 
 | Code                                                                | Meaning                                                                     | Do                                                                   |
 | ------------------------------------------------------------------- | --------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| `NOT_CONFIGURED`                                                    | No key for the sandbox service                                              | Set `E2B_API_KEY`, deploy the same version                           |
+| `NOT_CONFIGURED`                                                    | No key for the sandbox service                                              | Set up a sandbox service, deploy the same version                    |
 | `SANDBOX_KEY_REJECTED`, `SANDBOX_LIMIT`                             | The service refuses the key, or the plan has no room                        | Replace the key; wait for other runs, or change the plan             |
 | `SANDBOX_GONE`                                                      | The sandbox ended before the run did                                        | Start again                                                          |
 | `NETWORK_STILL_OPEN`                                                | The sandbox could still reach the internet. It was removed                  | **Turn the agent off** and escalate. Do not start again              |

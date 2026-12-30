@@ -3,7 +3,7 @@ import { integrationSettings } from '@platform/integrations';
 import { z } from 'zod';
 import { modelPrices } from './prices.ts';
 
-const schema = z.object({
+const settings = z.object({
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error', 'silent']).default('info'),
   /** Health checks only. */
   WORKER_HOST: z.string().default('127.0.0.1'),
@@ -37,8 +37,33 @@ const schema = z.object({
   MODEL_PRICES: modelPrices,
   /** Without it, Deep Research stops at its first search with NOT_CONFIGURED. */
   TAVILY_API_KEY: optionalKey,
-  /** Without it, Software Engineering stops at its first step with NOT_CONFIGURED. */
+  /**
+   * One sandbox service, E2B or Vercel. Without it, Software Engineering and Architecture Review stop at
+   * their first step with NOT_CONFIGURED.
+   */
   E2B_API_KEY: optionalKey,
+  VERCEL_SANDBOX_TOKEN: optionalKey,
+  VERCEL_SANDBOX_TEAM_ID: optionalKey,
+  VERCEL_SANDBOX_PROJECT_ID: optionalKey,
+});
+const schema = settings.superRefine((config, context) => {
+  const vercel = [
+    'VERCEL_SANDBOX_TOKEN',
+    'VERCEL_SANDBOX_TEAM_ID',
+    'VERCEL_SANDBOX_PROJECT_ID',
+  ] as const;
+  const missing = vercel.filter((name) => !config[name]);
+  if (missing.length === vercel.length) return;
+  for (const name of missing) {
+    context.addIssue({ code: 'custom', path: [name], message: 'Vercel Sandbox needs it too' });
+  }
+  if (config.E2B_API_KEY) {
+    context.addIssue({
+      code: 'custom',
+      path: ['E2B_API_KEY'],
+      message: 'Set up one sandbox service, not two',
+    });
+  }
 });
 
 /** The agents to run. A name that no agent has stops the start, or its runs would wait forever. */

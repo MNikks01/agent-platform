@@ -22,6 +22,7 @@ import { createPageReader } from './agents/deep-research/read-page.ts';
 import { createOsvAdvisories } from './agents/software-engineering/advisories.ts';
 import { createTavilySearch } from './agents/deep-research/search.ts';
 import { createE2bSandbox } from './sandbox.ts';
+import { createVercelSandbox } from './vercel-sandbox.ts';
 import { serveHealth, stopOnSignal } from './process.ts';
 import { startWorker } from './worker.ts';
 
@@ -44,7 +45,16 @@ const systems: Parameters<typeof createMonitoring>[0] = {
 };
 const reports = createReportSource(database.db);
 const monitoring = createMonitoring(systems);
-const sandbox = config.E2B_API_KEY && { sandbox: createE2bSandbox(config.E2B_API_KEY) };
+const sandbox = config.E2B_API_KEY
+  ? { sandbox: createE2bSandbox(config.E2B_API_KEY) }
+  : config.VERCEL_SANDBOX_TOKEN && {
+      sandbox: createVercelSandbox({
+        token: config.VERCEL_SANDBOX_TOKEN,
+        // The configuration has checked that these two came with it.
+        teamId: config.VERCEL_SANDBOX_TEAM_ID!,
+        projectId: config.VERCEL_SANDBOX_PROJECT_ID!,
+      }),
+    };
 const agents = createAgents({
   'deep-research': {
     readPage: createPageReader(),
@@ -98,7 +108,7 @@ log.info(
     agents: runs,
     modelProviders: [...providers.keys()],
     webSearch: config.TAVILY_API_KEY ? 'tavily' : 'not configured',
-    sandbox: config.E2B_API_KEY ? 'e2b' : 'not configured',
+    sandbox: config.E2B_API_KEY ? 'e2b' : config.VERCEL_SANDBOX_TOKEN ? 'vercel' : 'not configured',
   },
   'worker started',
 );
