@@ -151,7 +151,7 @@ export function createSupervisor(helpers: Helper[]) {
 
   return defineAgent({
     id: 'supervisor',
-    version: '4',
+    version: '5',
     name: 'Supervisor',
     description:
       'Splits a larger task over up to three of the other agents, one after another, and puts their reports together. Every finding points to passages of a report. It asks back when the task leaves something important open.',
