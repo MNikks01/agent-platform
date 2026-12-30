@@ -25,6 +25,7 @@ import {
   path,
   repositoryTools,
   repositoryUrl,
+  type RepositoryAccess,
   type SandboxAdapter,
 } from '../shared/repository.ts';
 import { HIDDEN, hideSecrets, isTestFile } from '../shared/secrets.ts';
@@ -181,6 +182,8 @@ export function detectCommands(files: string[], packageJson: string) {
 export interface EngineeringAdapters {
   sandbox: SandboxAdapter;
   advisories: Advisories;
+  /** For repositories that not everybody may read. */
+  access?: RepositoryAccess;
 }
 const missing: EngineeringAdapters = {
   sandbox: noSandbox,
@@ -188,8 +191,8 @@ const missing: EngineeringAdapters = {
 };
 
 export function createEngineeringAgent(adapters: Partial<EngineeringAdapters> = {}) {
-  const { sandbox, advisories } = { ...missing, ...adapters };
-  const tools = repositoryTools(sandbox);
+  const { sandbox, advisories, access } = { ...missing, ...adapters };
+  const tools = repositoryTools(sandbox, access);
   const check = advisoryTool(advisories);
   const findUntested = untestedTool(sandbox);
   /** One sentence for each package, also when it could not be looked up. */
@@ -336,12 +339,15 @@ export function createEngineeringAgent(adapters: Partial<EngineeringAdapters> = 
         const { sandboxId, commit, files } = state;
         const { compareWith } = state.input;
         const change = compareWith
-          ? await call(tools.compare, { sandboxId, commit, base: compareWith }).catch(
-              async (error: unknown) => {
-                await call(tools.close, { sandboxId });
-                throw error;
-              },
-            )
+          ? await call(tools.compare, {
+              sandboxId,
+              repository: state.input.repository,
+              commit,
+              base: compareWith,
+            }).catch(async (error: unknown) => {
+              await call(tools.close, { sandboxId });
+              throw error;
+            })
           : null;
         if (change && !change.patch) {
           await call(tools.close, { sandboxId });

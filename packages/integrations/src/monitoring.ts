@@ -3,6 +3,7 @@ import type { LogQuery, MetricQuery, Monitoring, Point, Span } from '@platform/a
 import type { IntegrationKind } from '@platform/contracts';
 import { z } from 'zod';
 import type { Connection, Connections } from './connections.ts';
+import { checkGithub } from './github.ts';
 import { readJson, readSystem } from './http.ts';
 
 const MAX_NAMES = 4_000;
@@ -80,6 +81,7 @@ export async function checkConnection(options: {
   isInternal: (address: string) => boolean;
   signal: AbortSignal;
 }): Promise<void> {
+  if (options.kind === 'github') return checkGithub(options);
   if (options.kind === 'kubernetes' || options.kind === 'kubernetes_changes') {
     // Every signed-in account may ask this, whatever else it may read.
     const path = '/apis/apps/v1';

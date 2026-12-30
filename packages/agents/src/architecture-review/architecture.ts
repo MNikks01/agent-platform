@@ -8,6 +8,7 @@ import {
   path,
   repositoryTools,
   repositoryUrl,
+  type RepositoryAccess,
   type SandboxAdapter,
 } from '../shared/repository.ts';
 import { hideSecrets } from '../shared/secrets.ts';
@@ -56,13 +57,16 @@ type State = z.output<typeof state>;
 
 export interface ArchitectureAdapters {
   sandbox: SandboxAdapter;
+  /** For repositories that not everybody may read. */
+  access?: RepositoryAccess;
 }
 
 export function createArchitectureAgent({
   sandbox = noSandbox,
+  access,
 }: Partial<ArchitectureAdapters> = {}) {
   // Only what reads. The others, which change and run things, do not exist for this agent.
-  const { open, isolate, search, read, locate, close } = repositoryTools(sandbox);
+  const { open, isolate, search, read, locate, close } = repositoryTools(sandbox, access);
   const measure = structureTool(sandbox);
   /** What the model sees. The sandbox is filled in by code. */
   const offered = { search, read };

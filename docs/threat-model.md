@@ -71,6 +71,7 @@ treated as input from an unknown person.
 | Overspending through many runs                                                       | Monthly budget per workspace, on top of the limits per run                                                                                                                                                            |
 | Script injection in the web app                                                      | React escaping, a content policy with a nonce, no outside images, and only http links from reports                                                                                                                    |
 | A sign-in link that redirects elsewhere                                              | Only paths within the app are followed                                                                                                                                                                                |
+| A key for a private repository in the sandbox                                        | It reads one repository, is made for one fetch, and is revoked before anything of the repository runs. The private key of the App never leaves the server                                                             |
 | Repository code that attacks its surroundings                                        | It runs only in a sandbox with its own kernel, without secrets, and without a network once tests run                                                                                                                  |
 | A sandbox that did not lose its network, or a program left behind by an installation | Addresses are tried out after the network is cut, and the sandbox is removed if one answers. What the installation left running is ended                                                                              |
 | An agent or adapter that walks around the tool executor                              | The linter refuses network, files, processes and direct execution in agents and runtime                                                                                                                               |
@@ -144,11 +145,12 @@ web page, a log line or a code comment. What limits the damage is not the prompt
 - Links and images in reports are not loaded automatically, since a URL can carry data out.
 
 **Generated and repository code.** Tests in a hostile repository are hostile code. They run in a managed
-microVM with its own kernel ([scope](scope.md)), never on our machines. The sandbox gets no secrets. While
+microVM with its own kernel ([scope](scope.md)), never on our machines. The sandbox gets no secrets of the platform,
+and the key for a private repository ends before its code runs. While
 dependencies install it can reach only GitHub and the package registries; after that, nothing. What
 remains:
 
-- The network limits are the provider's. They are configured but not yet tried on the real service.
+- The network limits are the provider's. They were tried on the real Vercel Sandbox, and not on E2B.
 - Code from the repository can tamper with its own sandbox, and so with the test result it reports. The
   result is evidence for a person who reads the patch, not permission to merge.
 - An install script can send the public copy to a package registry. Before private repositories are

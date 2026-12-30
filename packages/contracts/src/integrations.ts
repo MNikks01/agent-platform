@@ -6,6 +6,7 @@ export const INTEGRATION_KINDS = [
   'loki',
   'kubernetes',
   'kubernetes_changes',
+  'github',
 ] as const;
 export type IntegrationKind = (typeof INTEGRATION_KINDS)[number];
 
@@ -27,6 +28,26 @@ export const integrationCredential = z.discriminatedUnion('type', [
       })
       .optional(),
   }),
+  /** The workspace's own GitHub App. Keys for single repositories are made from it when they are needed. */
+  z.object({
+    type: z.literal('github_app'),
+    appId: z
+      .string()
+      .trim()
+      .regex(/^[\w.]{1,100}$/, 'Copy the App ID from the settings of the App'),
+    installationId: z
+      .string()
+      .trim()
+      .regex(/^\d{1,20}$/, 'Copy the number at the end of the address of the installation'),
+    privateKey: z
+      .string()
+      .trim()
+      .max(10_000)
+      .regex(
+        /^-----BEGIN (RSA )?PRIVATE KEY-----[\w\s+/=]+-----END (RSA )?PRIVATE KEY-----$/,
+        'Paste the whole file, from -----BEGIN to the last dashes',
+      ),
+  }),
 ]);
 export type IntegrationCredential = z.output<typeof integrationCredential>;
 
@@ -44,12 +65,20 @@ export const integrationInput = z.object({
 });
 export type IntegrationInput = z.output<typeof integrationInput>;
 
+/** Only repositories on github.com can be opened, so an App of another server would be of no use. */
+export const GITHUB_API = 'https://api.github.com';
+/** Each kind of system has its own way to sign in. */
+export const fitsKind = (kind: IntegrationKind, { url, credential }: IntegrationInput) =>
+  kind === 'github'
+    ? credential.type === 'github_app' && url === GITHUB_API
+    : credential.type !== 'github_app';
+
 export const integrationParams = workspaceParams.extend({ kind: z.enum(INTEGRATION_KINDS) });
 export const integration = z.object({
   kind: z.enum(INTEGRATION_KINDS),
   url: z.string(),
   /** The secret itself never leaves the server. */
-  credentialType: z.enum(['none', 'basic', 'bearer']),
+  credentialType: z.enum(['none', 'basic', 'bearer', 'github_app']),
   updatedAt: z.iso.datetime(),
   /** Periods in which it worked, or did not. The newest first. */
   states: z.array(

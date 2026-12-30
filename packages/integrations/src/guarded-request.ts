@@ -19,11 +19,11 @@ export async function guardedRequest(
     isAllowed: (address: string, port: number) => boolean;
     /** Trusted instead of the usual certificate authorities. */
     ca?: string;
-    /** Makes it a PATCH request with this body. */
-    patch?: string;
+    method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
+    body?: string;
   },
 ): Promise<IncomingMessage> {
-  const { signal, headers, isAllowed, ca, patch } = options;
+  const { signal, headers, isAllowed, ca, method = 'GET', body } = options;
   if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.username || url.password) {
     throw refused();
   }
@@ -47,7 +47,7 @@ export async function guardedRequest(
     request(url, {
       // No shared agent: a pooled connection would skip the check.
       agent: false,
-      method: patch === undefined ? 'GET' : 'PATCH',
+      method,
       lookup: checkedLookup,
       ...(ca && { ca }),
       signal,
@@ -59,7 +59,7 @@ export async function guardedRequest(
         if (signal.aborted || cause instanceof ToolError) return reject(cause);
         reject(new ToolError('UNREACHABLE', 'it could not be reached', { cause }));
       })
-      .end(patch);
+      .end(body);
   });
 }
 

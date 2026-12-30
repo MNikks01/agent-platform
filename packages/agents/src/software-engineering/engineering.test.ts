@@ -68,6 +68,49 @@ it('refuses paths outside the repository and other hosts', () => {
   }
 });
 
+it('uses a key for a private repository only to fetch it, and ends it before anything else', async () => {
+  const steps: string[] = [];
+  const secret = Buffer.from('x-access-token:short-lived').toString('base64');
+  const sandbox = {
+    create: () => Promise.resolve('box'),
+    disconnect: () => Promise.resolve(),
+    exec: (_: string, script: string) => {
+      steps.push(script.includes(secret) ? 'with key' : 'without key');
+      const isBroken = script.includes('broken');
+      return Promise.resolve({ exitCode: isBroken ? 1 : 0, stdout: 'abc' });
+    },
+    write: () => Promise.resolve(),
+    destroy: () => Promise.resolve(),
+  };
+  const { open, compare } = repositoryTools(sandbox, {
+    readKey: () =>
+      Promise.resolve({
+        token: 'short-lived',
+        revoke: () => {
+          steps.push('ended');
+          return Promise.resolve();
+        },
+      }),
+  });
+  const context = {
+    workspaceId: 'w',
+    userId: 'u',
+    idempotencyKey: 'i',
+    signal: AbortSignal.timeout(5_000),
+  };
+  const repository = 'https://github.com/a/b';
+  await open.execute({ repository, ref: 'HEAD' }, context);
+  expect(steps).toEqual(['with key', 'ended', 'without key', 'without key']);
+
+  steps.length = 0;
+  await compare.execute({ sandboxId: 'box', repository, commit: 'abc', base: 'main' }, context);
+  expect(steps).toEqual(['with key', 'with key', 'ended']);
+
+  steps.length = 0;
+  await expect(open.execute({ repository, ref: 'broken' }, context)).rejects.toThrow();
+  expect(steps).toEqual(['with key', 'ended']);
+});
+
 it('drops the oldest tool results when a conversation grows too long', () => {
   const result = (toolCallId: string): Message => ({
     role: 'tool',
