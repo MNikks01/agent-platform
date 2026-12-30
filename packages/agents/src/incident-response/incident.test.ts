@@ -432,6 +432,23 @@ describe('how strong a cause is', () => {
     expect(verdict.strength).toBe('weak');
     expect(verdict.doubts.join()).toMatch(reason);
   });
+  it('does not take the symptom, split in other ways, as evidence for a cause', () => {
+    const view = (id: string, name: string) =>
+      item(id, 20, { repeat: { query: { metric: name, measure: 'rate' }, labels: {} } });
+    const seen = [
+      view('failed', 'requests_total'),
+      view('failed by route', 'requests_total'),
+      view('failed by server', 'requests_total'),
+      view('slow query', 'query_seconds_total'),
+    ];
+    const verdict = (supports: string[]) =>
+      weigh({ supports, contradicts: [] }, seen, 'failed', 30);
+    expect(verdict(['failed by route', 'failed by server'])).toEqual({
+      strength: 'weak',
+      doubts: ['Nothing that changed supports it, apart from the symptom.'],
+    });
+    expect(verdict(['failed by route', 'slow query']).strength).toBe('strong');
+  });
   it('allows for averages, which show a change minutes after a log line does', () => {
     expect(judge(['rate', 'p95'])).toEqual({ strength: 'strong', doubts: [] });
   });

@@ -623,6 +623,13 @@ const releasesAt = (restart: IncidentEvidence, evidence: IncidentEvidence[], ste
     return apart <= stepSeconds * 1000 && (!other || one === other);
   });
 
+/** What was measured, however it was asked for. Other views of the symptom are still the symptom. */
+const measurementOf = ({ id, kind, repeat }: IncidentEvidence) =>
+  (kind === 'metric' &&
+    typeof repeat?.query.metric === 'string' &&
+    repeat.query.metric.replace(/_(bucket|count|sum)$/, '')) ||
+  id;
+
 /** Says how far the evidence carries a proposed cause. The model's own confidence plays no part. */
 export function weigh(
   cause: { supports: string[]; contradicts: string[] },
@@ -633,9 +640,12 @@ export function weigh(
   const byId = new Map(evidence.map((item) => [item.id, item]));
   const supports = cause.supports.flatMap((id) => byId.get(id) ?? []);
   const changed = supports.filter(({ state, id }) => state !== 'normal' && id !== symptomId);
+  const symptom = byId.get(symptomId);
+  const isMoreThanSymptom = changed.some(
+    (item) => !symptom || measurementOf(item) !== measurementOf(symptom),
+  );
   const doubts: string[] = [];
-  if (changed.length === 0)
-    doubts.push('Nothing that changed supports it, apart from the symptom.');
+  if (!isMoreThanSymptom) doubts.push('Nothing that changed supports it, apart from the symptom.');
   else if (
     new Set(
       // What changed at one moment is one event, however many queries show it.
@@ -759,7 +769,7 @@ export function createIncidentAgent(adapters: Partial<IncidentAdapters> = {}) {
 
   return defineAgent({
     id: 'incident-response',
-    version: '14',
+    version: '15',
     name: 'Incident Response',
     description:
       'Investigates an incident from your metrics and logs: what changed, when, and the likely cause. It only reads, and recommends what to do.',
