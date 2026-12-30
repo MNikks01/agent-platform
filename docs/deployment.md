@@ -146,6 +146,20 @@ protocol, best in an account that the people who run the server cannot use. Give
 **Copies cannot be deleted for `AUDIT_ARCHIVE_DAYS`, not even by you, and you pay for them until then.** They
 hold names, addresses and actions of people, also of deleted workspaces.
 
+On Backblaze B2, a key made on the website for one bucket cannot lock files. Make it with the `b2` tool:
+
+```bash
+b2 key create --bucket BUCKET platform-audit listBuckets,listFiles,readFiles,writeFiles,readFileRetentions,writeFileRetentions
+```
+
+B2 also cannot refuse to write over a file that exists. The platform looks first, but someone with the key could still
+add a newer version, which a download then shows instead of the first one. The first one stays until its lock ends. So
+check there as well that no file has a second version or was hidden. This must print `0`:
+
+```bash
+aws s3api list-object-versions --bucket BUCKET --endpoint-url https://ENDPOINT --query 'length([Versions[?!IsLatest], DeleteMarkers][][])'
+```
+
 To verify, download the copies, for example with `aws s3 sync`, and give the reading role a password as the owner
 of the database: `alter role platform_auditor login password '...'`. Then, on a machine with this repository:
 
