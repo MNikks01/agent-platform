@@ -215,6 +215,16 @@ describe('an investigation', () => {
     expect(report.causes[0]!.statement).toBe(answers[1]);
   });
 
+  it('measures failed requests even if the model does not ask for them', async () => {
+    const { monitoring, asked } = fake({ http_requests_total: jumpAt(0.75), steady: jumpAt(1) });
+    const { report } = await investigate(monitoring, {
+      queries: [() => ({ metrics: [metric('steady')], logs: [] })],
+      conclusion: conclusion({}),
+    });
+    expect(asked).toEqual(['http_requests_total', 'steady']);
+    expect(report.evidence[0]).toMatchObject({ title: 'http_requests_total per second' });
+  });
+
   it('asks the model for no explanation when nothing changed', async () => {
     const { monitoring } = fake({ steady: jumpAt(0.7, 3, 3) });
     const { report, requests } = await investigate(monitoring, {

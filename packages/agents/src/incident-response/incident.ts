@@ -400,8 +400,16 @@ const NEVER_LOOKED_AT = [
 ];
 const EVERY_METRIC = 'process_start_time_seconds';
 const versioned = (metric: string) => /_build_info$/.test(metric);
+/** Counters of requests under their usual names, with the label that holds the status of each. */
+const REQUESTS: Record<string, string[]> = {
+  http_requests_total: ['status', 'code', 'status_code'],
+  // OpenTelemetry
+  http_server_request_duration_seconds_count: ['http_response_status_code'],
+  // Spring
+  http_server_requests_seconds_count: ['status'],
+};
 
-/** Looked at in every investigation, because they show what was done to the system. */
+/** Looked at in every investigation: what was done to the system, and whether requests fail. */
 function standardQueries(metrics: string[]): MetricQuery[] {
   const query = (metric: string, combine: MetricQuery['combine'], by: string[]): MetricQuery => ({
     metric,
@@ -421,6 +429,10 @@ function standardQueries(metrics: string[]): MetricQuery[] {
       .filter(versioned)
       .slice(0, 5)
       .map((metric) => query(metric, 'max', ['job', 'version'])),
+    ...Object.entries(REQUESTS).map(([metric, status]) => ({
+      ...query(metric, 'sum', ['job', ...status]),
+      measure: 'rate' as const,
+    })),
   ];
   return wanted.filter(({ metric }) => metrics.includes(metric));
 }
@@ -747,7 +759,7 @@ export function createIncidentAgent(adapters: Partial<IncidentAdapters> = {}) {
 
   return defineAgent({
     id: 'incident-response',
-    version: '13',
+    version: '14',
     name: 'Incident Response',
     description:
       'Investigates an incident from your metrics and logs: what changed, when, and the likely cause. It only reads, and recommends what to do.',
