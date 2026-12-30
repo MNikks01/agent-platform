@@ -14,7 +14,7 @@ export interface VercelAccess {
   fetch?: typeof fetch;
 }
 
-/** The only file that knows this vendor. Not yet run against the real service. */
+/** The only file that knows this vendor. */
 export function createVercelSandbox(access: VercelAccess): SandboxAdapter {
   const find = (id: string, signal?: AbortSignal) =>
     Sandbox.get({ ...access, name: id, resume: false, ...(signal && { signal }) });

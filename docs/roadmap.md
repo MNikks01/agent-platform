@@ -138,7 +138,7 @@ The owner's third document, of 28 December 2026: [next evolution](next-evolution
 - [x] 8h2 More test engineering in Software Engineering: a review names files that no test reaches, and tests that pass only sometimes are noticed. _Tested in local containers. 4 of 4 cases with a free real model._
 - [x] 8h4 Scenarios that needed no new account: plans for a new version and for going back (DO-16, DO-17), misused tokens (SA-05), which database query is slow (IR-04), and reviews by a real model, also of how a database is used (SE-01, SE-06, SE-07, SE-08, SE-16). _The plans were carried out in a real cluster._
 - [ ] 8h3 Costs in DevOps. Waits for an AWS account.
-- [ ] 8i Vercel Sandbox as a second sandbox service. _Written, and tested against a copy of its API that was made for the test. Not yet run against the real service, which needs a token._
+- [x] 8i Vercel Sandbox as a second sandbox service. _Run against the real service on 30 December 2026: after the installation nothing could be reached, also as root, and the ended sandbox stayed ended. No agent has worked in it yet (3.2b)._
 - [x] 8i A supervisor on top of handoffs ([ADR 15](adr/0015-supervisor-on-handoffs.md)): up to three agents, one after the other, then one report that quotes theirs and shows where they disagree. _Tested on the real runtime and in the browser. 5 of 5 cases with a free real model, which had written reports in place of the other agents._
 
 ## Phase 9: Closing gaps
@@ -171,7 +171,6 @@ Nothing here blocks the steps above that are open to work on. The order is by ho
 | What                                              | What it unlocks                                                                        | Steps                     |
 | ------------------------------------------------- | -------------------------------------------------------------------------------------- | ------------------------- |
 | Credit for a strong model                         | Knowing how good the agents are, above all Incident Response. Free models are unsteady | 2.8, 3.1b, 3.2b, 3.3b, 8d |
-| A token of Vercel Sandbox (free), or an E2B key   | Software Engineering in its real sandbox, and the attacks on it                        | 3.2b, SE-A06              |
 | A GitHub App                                      | Private repositories, pull requests after approval, build logs, deployments            | 3.2c, 3.3c, 3.5c, 8g      |
 | An AWS account, with an access that can only read | CloudTrail, real costs                                                                 | 3.4c, 8g                  |
 | A storage bucket with object lock                 | Copies of the audit log that nobody can delete                                         | 6c                        |
