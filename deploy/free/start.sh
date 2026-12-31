@@ -5,6 +5,7 @@ set -euo pipefail
 
 REDIS_PASSWORD=$(head -c 32 /dev/urandom | base64 | tr -d '+/=\n')
 export REDIS_URL=redis://:$REDIS_PASSWORD@127.0.0.1:6379
+programs=()
 shared='PATH NODE_ENV NODE_OPTIONS NODE_COMPILE_CACHE LOG_LEVEL DATABASE_URL DATABASE_POOL_SIZE'
 
 # start USER 'NAMES OF ITS SETTINGS' COMMAND...
@@ -17,6 +18,15 @@ start() {
     done
     exec setpriv --reuid="$user" --regid="$user" --clear-groups --no-new-privs --bounding-set=-all "$@"
   ) <&0 & # Without this, bash gives a program in the background an empty input.
+  programs+=($!)
+}
+
+# Not `wait -n`: it forgets a program that was killed before the waiting began.
+all_run() {
+  local program
+  for program in "${programs[@]}"; do
+    kill -0 "$program" 2>/dev/null || return 1
+  done
 }
 
 stop() { # EXIT CODE
@@ -40,11 +50,10 @@ NODE_OPTIONS=--max-old-space-size=128 start node \
   'HOST PORT API_ORIGIN WEB_ORIGIN TRUSTED_PROXIES REDIS_URL AUTH_SECRET ENCRYPTION_KEYS INTEGRATION_NETWORKS
   RATE_LIMIT_PER_MINUTE AUTH_RATE_LIMIT_PER_MINUTE MAX_ACTIVE_RUNS DEFAULT_MODEL' \
   node apps/api/src/main.ts
-api=$!
 
 # The API first: a visitor is waiting for it, and there is a tenth of a processor for all of them.
 until (exec 3<>"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null; do
-  kill -0 "$api" 2>/dev/null || stop 1
+  all_run || stop 1
   sleep 1
 done
 
@@ -60,6 +69,8 @@ NODE_OPTIONS=--max-old-space-size=64 start signer \
   node apps/worker/src/signer.ts
 
 # One of them stopped: stop the rest too, and the host starts the container again.
-wait -n || true
+while all_run; do
+  sleep 1
+done
 echo 'a program stopped, so the container stops' >&2
 stop 1

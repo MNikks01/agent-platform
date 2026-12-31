@@ -85,8 +85,15 @@ echo 'ok: it stops by itself'
 
 docker start "$app" >/dev/null
 within 90 'it starts again' docker exec "$app" node -e "$ready"
-docker exec "$app" bash -c 'for p in /proc/[0-9]*; do
-    if grep --quiet redis-server "$p/comm"; then kill -9 "${p#/proc/}"; fi
-  done'
+kill_redis() {
+  docker exec "$app" bash -c 'for p in /proc/[0-9]*; do
+      if grep --quiet redis-server "$p/comm"; then kill -9 "${p#/proc/}" && exit; fi
+    done
+    exit 1'
+}
+kill_redis
 within 40 'it ends when one program is gone, so that the host starts it again' ended
+docker start "$app" >/dev/null
+within 20 'Redis is killed while the others start' kill_redis
+within 40 'it ends then too' ended
 echo 'The container for a free host works.'
