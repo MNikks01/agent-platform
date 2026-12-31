@@ -120,7 +120,7 @@ jobs:
         run: >
           docker run --rm -v "$PWD:/repo" -w /repo
           koalaman/shellcheck@sha256:c9a9cafadb136460fb5a362f6d111427486be1762adb3493d80a56a53c1cc00f
-          deploy/platform.sh deploy/rehearse.sh
+          deploy/platform.sh deploy/rehearse.sh deploy/free/start.sh deploy/free/rehearse.sh
       - name: Workflow files
         run: >
           docker run --rm -v "$PWD:/repo" -w /repo
@@ -211,6 +211,8 @@ jobs:
         run: |
           docker compose --profile app down
           bash deploy/rehearse.sh
+      - name: Everything in one container, for a free host
+        run: bash deploy/free/rehearse.sh
       - name: Known vulnerabilities with a fix available
         run: |
           for image in agent-platform-api agent-platform-web; do

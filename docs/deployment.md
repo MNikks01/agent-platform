@@ -83,7 +83,9 @@ Oracle's [Always Free](https://docs.oracle.com/en-us/iaas/Content/FreeTier/resou
 12 GB of memory in all. Oracle asks for a card to identify you. **It charges nothing as long as the account is not upgraded**, so never
 choose "Upgrade" or "Pay As You Go". Oracle can change what is free, and halved it in 2026, so keep backups in another place.
 
-Create the server in the home region with these values. Everything must carry the label "Always Free-eligible".
+First make a network with the wizard ("Create VCN with internet connectivity"), because a server can get a public IPv4 address
+only in a public subnet that already exists. Then create the server in the home region with these values. Everything must carry
+the label "Always Free-eligible".
 
 - **Image and shape:** Ubuntu 24.04, `VM.Standard.A1.Flex` with 2 cores and 3 GB. Oracle may take back a server that uses less than a
   fifth of its processor, network and memory for a week, so do not take more memory than needed.
@@ -101,6 +103,49 @@ docker save agent-platform/api:TAG agent-platform/web:TAG | gzip | ssh ubuntu@SE
 To move a site that exists, stop the old one first, so that it takes no more changes. Then copy `deploy/` and `.env` to
 `/opt/platform`, give the server its own name in `APP_DOMAIN` and `API_DOMAIN`, start `tailscale serve` as above, `deploy` the same version
 and `restore` the newest backup.
+
+## Free hosting without a server
+
+_Prepared on 31 December 2026. Rehearsed on a Mac, not tried at the three services yet._
+
+For trying the platform out, without a card and without a computer that has to stay on. Why it looks like this is in
+[ADR 21](adr/0021-one-container-on-a-free-host.md).
+
+| Part                                 | Where  | Free limit on 31 December 2026                                                  |
+| ------------------------------------ | ------ | ------------------------------------------------------------------------------- |
+| Web app, passes `/api/v1` on         | Vercel | Personal use only. A call that is passed on may take 120 seconds                |
+| API, worker, signer and Redis in one | Render | 512 MB, a tenth of a processor, 750 hours a month, sleeps 15 minutes after use  |
+| PostgreSQL                           | Neon   | 1 GB, 5 GB of traffic and 100 compute hours a month, about 400 hours of running |
+
+Without a card nobody can charge you: a service that reaches its limit stops until the next month.
+
+**What to expect.** After a quiet quarter of an hour the first visitor waits a minute or more. While Render sleeps nothing
+happens: no scheduled check, no mail, and an alert from outside only wakes it. A run goes on while somebody has the page
+open, and otherwise continues after the next visit. Redis starts empty each time, and the worker finds its work in PostgreSQL.
+All visitors share one rate limit, because behind Vercel the API cannot tell their addresses apart.
+
+1. **Neon:** a project with PostgreSQL 18 in Singapore. Take the connection string **without** "pooling", because migrations hold
+   a lock for a whole session.
+2. **Database:** choose a long random password for the role `platform_app`, and migrate from your own computer. The owner's
+   connection string bypasses row-level security, so it never goes to Render.
+
+   ```bash
+   DATABASE_ADMIN_URL='postgresql://OWNER...' DATABASE_URL='postgresql://platform_app:PASSWORD@HOST/neondb?sslmode=verify-full' node packages/database/src/migrate.ts
+   ```
+
+3. **Render:** a web service from this repository, runtime Docker, region Singapore, plan Free, health check `/health/live`,
+   deploying after CI has passed. Its settings are those of the API, the worker and the signer in
+   [`deploy/compose.yml`](../deploy/compose.yml), with `VARIANT=free`, the `DATABASE_URL` from step 2, `DATABASE_POOL_SIZE=5` and
+   `WORKER_CONCURRENCY=1`. `API_ORIGIN` and `WEB_ORIGIN` are both the address at Vercel. The free plan blocks the usual ports for
+   mail, so `SMTP_URL` needs another one, such as 2465 at Resend.
+4. **Vercel:** a project from this repository with the root directory `apps/web`, `BACKEND_ORIGIN` set to the address at Render, and
+   `API_ORIGIN` to its own address.
+
+Migrate before each version that has new migrations, because Render's free plan cannot do it. Back up from your own computer:
+
+```bash
+docker run --rm postgres:18 pg_dump --format=custom 'postgresql://OWNER...' | age --recipient age1... > platform.dump.age
+```
 
 ## Update and go back
 

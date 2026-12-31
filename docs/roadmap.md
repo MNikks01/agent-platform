@@ -154,6 +154,7 @@ From a review of the architecture on 29 December 2026.
 - [x] 9f The key that signs the audit log is in a container of its own ([ADR 16](adr/0016-separate-signer.md)). _Tested in the server rehearsal: the worker does not have it, and the signed log verifies._
 - [x] 9g Before the first tool that changes something: after a crash or an error the outside system is asked whether the change was made. _Tested with an adapter that acts and then times out. No agent has such a tool yet, so no real system was asked._
 - [x] 9h A test site on a computer at home, behind Tailscale ([how](deployment.md#a-free-test-site-at-home)), and a model that each installation suggests. _On the owner's Mac, for own devices only: HTTPS, sign-up by mail, a backup restored from Backblaze B2, valid copies of the audit log there, and a faked client address that was ignored. It was not opened to the internet._
+- [ ] 9i The same site away from home and free of charge: one container at Render, the database at Neon and the web app at Vercel ([how](deployment.md#free-hosting-without-a-server)), or a server at Oracle Cloud. _Rehearsed on a Mac within Render's memory. Not yet at the real services._
 
 ## Risks
 

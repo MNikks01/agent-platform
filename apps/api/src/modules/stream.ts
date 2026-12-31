@@ -137,11 +137,14 @@ export const streamRoutes =
           if (left) open.set(caller.userId, left);
           else open.delete(caller.userId);
         });
-        return reply
-          .header('content-type', 'text/event-stream')
-          .header('cache-control', 'no-store')
-          .header('x-accel-buffering', 'no')
-          .send(stream);
+        return (
+          reply
+            .header('content-type', 'text/event-stream')
+            // no-transform: a proxy that compresses would hold events back until it has enough of them.
+            .header('cache-control', 'no-store, no-transform')
+            .header('x-accel-buffering', 'no')
+            .send(stream)
+        );
       },
     );
 
