@@ -81,6 +81,13 @@ export const gitRef = z.string().regex(/^[\w][\w./-]{0,199}$/, 'Use a branch, ta
 const command = z.string().max(500);
 const common = { version: '1', permission: 'execution:run', risk: 'low' } as const;
 
+/** Versions 10 and 11 each read their own name. */
+const PNPM_OFFLINE = [
+  'export npm_config_manage_package_manager_versions=false',
+  'export pnpm_config_pm_on_fail=ignore',
+  'export pnpm_config_verify_deps_before_run=false',
+].join('\n');
+
 /** Runs scripts of this project, never of a person or a model. */
 export function createSandboxShell(sandbox: SandboxAdapter) {
   /** Output is cut inside the sandbox, so a flood never reaches this process. */
@@ -106,6 +113,33 @@ export function createSandboxShell(sandbox: SandboxAdapter) {
   return { run, must, inRepo: (script: string) => `cd ~/repo && ${script}` };
 }
 
+/** Opens repositories that not everybody may read. */
+export interface RepositoryAccess {
+  /** Null if the workspace has no connection, or it does not cover this repository. */
+  readKey: (
+    repository: string,
+    context: { workspaceId: string; userId: string; signal: AbortSignal },
+  ) => Promise<RepositoryKey | null>;
+}
+/** It opens one repository only, for reading, until it is revoked. */
+export interface RepositoryKey {
+  token: string;
+  revoke: () => Promise<void>;
+}
+const publicOnly: RepositoryAccess = { readKey: () => Promise.resolve(null) };
+type AccessContext = Parameters<RepositoryAccess['readKey']>[1];
+
+/** Read by git from the environment of one script, so it is never written into the repository. */
+const signIn = (token: string) => {
+  const pair = Buffer.from(`x-access-token:${token}`).toString('base64');
+  const settings = [
+    'GIT_CONFIG_COUNT=1',
+    'GIT_CONFIG_KEY_0=http.https://github.com/.extraheader',
+    `GIT_CONFIG_VALUE_0=${quote(`Authorization: Basic ${pair}`)}`,
+  ];
+  return `export ${settings.join(' ')}\n`;
+};
+
 const missing = notConfigured('No sandbox service is set up here');
 export const noSandbox: SandboxAdapter = {
   create: missing,
@@ -115,8 +149,21 @@ export const noSandbox: SandboxAdapter = {
   destroy: missing,
 };
 
-export function repositoryTools(sandbox: SandboxAdapter) {
+export function repositoryTools(sandbox: SandboxAdapter, access: RepositoryAccess = publicOnly) {
   const { run, must, inRepo } = createSandboxShell(sandbox);
+  /** The key is gone again before anything of the repository can run. */
+  async function signedIn<T>(
+    repository: string,
+    context: AccessContext,
+    use: (setup: string) => Promise<T>,
+  ): Promise<T> {
+    const key = await access.readKey(repository, context);
+    try {
+      return await use(key ? signIn(key.token) : '');
+    } finally {
+      await key?.revoke();
+    }
+  }
   /** Runs one of the person's own commands. */
   async function userCommand(id: string, line: string, signal: AbortSignal) {
     const script = inRepo(`export CI=1 && { ${line}\n}`);
@@ -124,6 +171,9 @@ export function repositoryTools(sandbox: SandboxAdapter) {
     const note = exitCode === 124 ? `\nStopped after ${COMMAND_MS / 60_000} minutes.` : '';
     return { exitCode, output: hideSecrets(output).slice(-MAX_OUTPUT) + note };
   }
+  /** Tests run without a network. There pnpm would wait minutes for a version or a package to come. */
+  const testCommand = (id: string, line: string, signal: AbortSignal) =>
+    userCommand(id, `${PNPM_OFFLINE}\n${line}`, signal);
   /**
    * Installs, then cuts the sandbox off. A package can leave a program behind that waits for its
    * moment, so those are ended. That the network is gone is tried out and not taken on trust. The
@@ -144,17 +194,21 @@ export function repositoryTools(sandbox: SandboxAdapter) {
     }
     return result;
   }
-  const checkout = (id: string, repository: string, ref: string, signal: AbortSignal) =>
-    must(
-      id,
-      `export GIT_TERMINAL_PROMPT=0 && git init -q repo && cd repo && git remote add origin ${quote(repository)} && git fetch -q --depth 1 origin ${quote(ref)} && git checkout -q --detach FETCH_HEAD && git rev-parse HEAD`,
-      signal,
-      3 * QUICK_MS,
+  const checkout = (id: string, repository: string, ref: string, context: AccessContext) =>
+    signedIn(repository, context, (setup) =>
+      must(
+        id,
+        setup +
+          `export GIT_TERMINAL_PROMPT=0 && git init -q repo && cd repo && git remote add origin ${quote(repository)} && git fetch -q --depth 1 origin ${quote(ref)} && git checkout -q --detach FETCH_HEAD && git rev-parse HEAD`,
+        context.signal,
+        3 * QUICK_MS,
+      ),
     );
 
   const open = defineTool({
     ...common,
     name: 'repository.open',
+    version: '2',
     effect: 'reads',
     description: 'Copies a public repository into a new sandbox.',
     input: z.object({ repository: repositoryUrl, ref: z.string() }),
@@ -170,10 +224,11 @@ export function repositoryTools(sandbox: SandboxAdapter) {
     maxOutputBytes: 1_000_000,
     maxPerMinute: 10,
     target: ({ repository }) => repository,
-    async execute({ repository, ref }, { signal }) {
+    async execute({ repository, ref }, context) {
+      const { signal } = context;
       const id = await sandbox.create({ signal });
       try {
-        const commit = (await checkout(id, repository, ref, signal)).trim();
+        const commit = (await checkout(id, repository, ref, context)).trim();
         const listed = await must(id, inRepo('git ls-files | head -n 2000'), signal);
         const manifest = await run(
           id,
@@ -196,9 +251,10 @@ export function repositoryTools(sandbox: SandboxAdapter) {
   const compare = defineTool({
     ...common,
     name: 'repository.compare',
+    version: '2',
     effect: 'reads',
     description: 'Shows what changed since another branch, tag or commit split off.',
-    input: z.object({ sandboxId, commit: z.string(), base: z.string() }),
+    input: z.object({ sandboxId, repository: repositoryUrl, commit: z.string(), base: z.string() }),
     output: z.object({
       base: z.string(),
       patch: z.string(),
@@ -209,30 +265,35 @@ export function repositoryTools(sandbox: SandboxAdapter) {
     maxOutputBytes: 2_000_000,
     maxPerMinute: 10,
     target: (input) => input.base,
-    async execute(input, { signal }) {
+    async execute(input, context) {
+      const { signal } = context;
       // The whole history, but only the files that differ. A change is judged from where it split off,
       // so that later work on the other branch does not look like part of it.
       const fetch = (ref: string) =>
         `git fetch -q --filter=blob:none --depth=2147483647 origin ${quote(ref)}`;
-      const found = await must(
-        input.sandboxId,
-        inRepo(
-          `export GIT_TERMINAL_PROMPT=0 && ${fetch(input.commit)} && ${fetch(input.base)} && { git merge-base FETCH_HEAD HEAD || { echo 'The two have no history in common'; exit 1; }; }`,
-        ),
-        signal,
-        COMMAND_MS,
-      );
-      const base = found.trim().split('\n').at(-1)!;
-      const patch = await must(
-        input.sandboxId,
-        inRepo(`git diff --no-ext-diff --no-textconv --no-color ${quote(base)} HEAD`),
-        signal,
-        COMMAND_MS,
-      );
-      if (patch.length > MAX_PATCH) {
-        throw new ToolError('CHANGE_TOO_LARGE', 'The change is too large to review in one go');
-      }
-      return { base, patch: hideSecrets(patch), added: addedLines(patch) };
+      return signedIn(input.repository, context, async (setup) => {
+        const found = await must(
+          input.sandboxId,
+          setup +
+            inRepo(
+              `export GIT_TERMINAL_PROMPT=0 && ${fetch(input.commit)} && ${fetch(input.base)} && { git merge-base FETCH_HEAD HEAD || { echo 'The two have no history in common'; exit 1; }; }`,
+            ),
+          signal,
+          COMMAND_MS,
+        );
+        const base = found.trim().split('\n').at(-1)!;
+        // Git fetches the files that differ only now, so it needs the key again.
+        const patch = await must(
+          input.sandboxId,
+          setup + inRepo(`git diff --no-ext-diff --no-textconv --no-color ${quote(base)} HEAD`),
+          signal,
+          COMMAND_MS,
+        );
+        if (patch.length > MAX_PATCH) {
+          throw new ToolError('CHANGE_TOO_LARGE', 'The change is too large to review in one go');
+        }
+        return { base, patch: hideSecrets(patch), added: addedLines(patch) };
+      });
     },
   });
 
@@ -313,7 +374,7 @@ export function repositoryTools(sandbox: SandboxAdapter) {
     maxOutputBytes: 100_000,
     maxPerMinute: 60,
     target: (input) => input.command,
-    execute: (input, { signal }) => userCommand(input.sandboxId, input.command, signal),
+    execute: (input, { signal }) => testCommand(input.sandboxId, input.command, signal),
   });
 
   const search = defineTool({
@@ -458,7 +519,7 @@ export function repositoryTools(sandbox: SandboxAdapter) {
   const verify = defineTool({
     ...common,
     name: 'repository.verify',
-    version: '3',
+    version: '4',
     effect: 'prepares',
     description: 'Applies a patch to a fresh copy of the repository and runs its tests twice.',
     input: z.object({
@@ -480,10 +541,11 @@ export function repositoryTools(sandbox: SandboxAdapter) {
     maxOutputBytes: 200_000,
     maxPerMinute: 10,
     target: ({ repository }) => repository,
-    async execute(input, { signal }) {
+    async execute(input, context) {
+      const { signal } = context;
       const id = await sandbox.create({ signal });
       try {
-        await checkout(id, input.repository, input.commit, signal);
+        await checkout(id, input.repository, input.commit, context);
         const installed = await installAndCutOff(id, input.install, signal);
         if (installed.exitCode !== 0) {
           throw new ToolError('INSTALL_FAILED', 'Dependencies did not install in a fresh copy');
@@ -493,14 +555,14 @@ export function repositoryTools(sandbox: SandboxAdapter) {
         let testsOnly;
         if (includes.length) {
           await must(id, inRepo(`git apply ${includes.join(' ')} ../change.patch`), signal);
-          testsOnly = await userCommand(id, input.test, signal);
+          testsOnly = await testCommand(id, input.test, signal);
           // Back to the original, keeping what was installed.
           await must(id, inRepo(`git apply -R ${includes.join(' ')} ../change.patch`), signal);
         }
         await must(id, inRepo('git apply ../change.patch'), signal);
         // A patch can bring a test that passes only sometimes.
-        const once = await userCommand(id, input.test, signal);
-        const result = once.exitCode === 0 ? await userCommand(id, input.test, signal) : once;
+        const once = await testCommand(id, input.test, signal);
+        const result = once.exitCode === 0 ? await testCommand(id, input.test, signal) : once;
         return { ...(testsOnly && { testsOnly }), result };
       } finally {
         await sandbox.destroy(id);

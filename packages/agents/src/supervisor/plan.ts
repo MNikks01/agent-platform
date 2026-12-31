@@ -5,10 +5,11 @@ import { z } from 'zod';
 
 /** An agent that can be asked, and the one field of its input that takes free text. */
 export interface Helper {
-  agent: Pick<Agent, 'id' | 'name' | 'description' | 'isFor' | 'isNotFor' | 'input' | 'limits'>;
+  agent: Pick<
+    Agent,
+    'id' | 'name' | 'description' | 'isFor' | 'isNotFor' | 'data' | 'input' | 'limits'
+  >;
   textField: string;
-  /** What it is asked goes to a service outside, such as a web search. */
-  asksOutside?: true;
 }
 
 /** As many as the runtime lets one run ask. */
@@ -35,13 +36,17 @@ export const planShape = z.object({
       task: z.string().describe('What it should find out or do, in one sentence'),
       reason: z.string().describe('Why the task needs this'),
       needs: z.array(z.string()).describe('Ids of subtasks whose reports it must have first'),
-      input: z.string().describe('The input of the agent as a JSON object, fitting its schema'),
+      input: z
+        .string()
+        .describe(
+          'What the agent gets: the text of a JSON object that fits the "input" schema of this agent, such as {"question": "Which versions of the library are affected?"}. Never the name of the agent',
+        ),
     }),
   ),
 });
 
-/** Set by code, or only sensible for a person who knows the run. */
-const NOT_FOR_THE_MODEL = ['model', 'earlierRun'];
+/** Set by code, or only for a person: which run to go on from, what to restart, whether to push. */
+const NOT_FOR_THE_MODEL = ['model', 'earlierRun', 'restart', 'pullRequest'];
 const ADDRESS = /https?:\/\/[^\s"'<>)]+/g;
 const bare = (address: string) => address.replace(/(\.git)?[/.,;]*$/, '').toLowerCase();
 
@@ -92,7 +97,7 @@ export function checkPlan(
       continue;
     }
     // Reports can hold private data and orders from strangers. Neither may shape what is sent outside.
-    if (helper.asksOutside && item.needs.length) {
+    if (helper.agent.data.asksOutside && item.needs.length) {
       problems.push(
         `${item.id}: ${helper.agent.name} sends its request outside, so it cannot get reports of other agents. Its "needs" must be empty.`,
       );
@@ -104,7 +109,7 @@ export function checkPlan(
       input = JSON.parse(item.input);
     } catch {
       problems.push(
-        `${item.id}: "input" must be the text of one JSON object, and this is not JSON.`,
+        `${item.id}: "input" must be the text of one JSON object, such as {"${helper.textField}": "..."}, and "${item.input.slice(0, 50)}" is not JSON.`,
       );
       continue;
     }
@@ -130,7 +135,11 @@ export function checkPlan(
     }
     subtasks.push({ ...parsed.data, input: complete });
   }
-  const ordered = inOrder(subtasks);
+  // First whoever asks outside: the runtime refuses it once a run has read private data.
+  const asksInside = ({ agent }: Subtask) => !helpers.get(agent)!.agent.data.asksOutside;
+  const ordered = inOrder(
+    subtasks.toSorted((a, b) => Number(asksInside(a)) - Number(asksInside(b))),
+  );
   if (!problems.length && ordered.length < subtasks.length) {
     problems.push('The subtasks need each other in a circle.');
   }
@@ -138,7 +147,8 @@ export function checkPlan(
 }
 
 const tidy = (text: string) => text.replace(/\s+/g, ' ').trim();
-const MIN_QUOTE = 8;
+/** Shorter passages stand in many places. */
+export const MIN_QUOTE = 8;
 
 /** Every text and number of a report, one after another. */
 function* textsOf(value: unknown): Generator<string> {

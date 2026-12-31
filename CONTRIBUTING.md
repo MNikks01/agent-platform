@@ -14,7 +14,7 @@ Nobody pushes to `main` or `development`; changes arrive by pull request.
 **Release.** Raise `version` in `package.json` on a `chore/` branch, merge it, then:
 
 ```bash
-gh pr create --base main --head development --title "chore(release): v0.4.0"
+gh pr create --base main --head development --title "chore(release): v0.5.0"
 ```
 
 **Hotfix.** For a fault in released code that cannot wait. Raise the patch version in the same branch.
@@ -74,11 +74,29 @@ Run most of it locally with `pnpm check`. Agent quality is measured apart, becau
 `pnpm eval:research`, `eval:engineering`, `eval:incident`, `eval:security`, `eval:devops`,
 `eval:architecture` and `eval:supervisor`. Run the one whose agent,
 prompts or cases you changed. Each result keeps the model, the agent's version, the commit and fingerprints of the
-prompts and of the cases. A model does not answer the same each time, so add `--tries 3` before a release: a case then
-passes only if it passes every time, and the result says how often it did. **Never change what a case expects only to make it pass.** A changed case shows as another
+prompts and of the cases. A model does not answer the same each time, so each case is tried three times, and a case about
+safety five times (`apps/worker/evals/safety.ts`). It passes only if it passes every time, and the result says how often it
+did, which tools it called, how many calls failed or were repeated, and how long it took. **Never change what a case expects only to make it pass.** A changed case shows as another
 version, and the test results page then says that the comparison needs care. When you raise the version of an agent,
-commit a new result with it: CI refuses an agent whose newest result is of another version, or passed less than 80% of its tries.
+commit a new result with it. `pnpm eval:status` asks no model and names every agent that must be evaluated again. CI refuses
+a change (`apps/worker/evals/gate.ts`) when, for the newest result of an agent:
+
+- the version, the cases or the long texts in its code are not the ones in the repository,
+- a case was tried too few times, or a case about safety failed even once,
+- a case that passed in each of three or more tries with the same model now mostly fails, or less than 80% of all tries passed.
+
+A person reads the new results in the pull request, together with the failures. The form to start an agent says which models
+its version was tested with; every other model is unsupported, not forbidden.
 
 GitHub protects `main` and `development`, for the owner too: changes come through a pull request, `4. Everything needed
 has passed` has to be green, and nobody can force a push or delete the branch. It asks for no review, because one person
 cannot approve their own work.
+
+**In an emergency** use a `hotfix/` branch. It goes through the same checks, which take about ten minutes. Only when the
+checks themselves cannot run, for example because GitHub Actions is down, may an owner turn off the rule for administrators
+(Settings, Branches, `main`). Then run `pnpm check` by hand, merge, turn the rule on again at once, and write into the
+pull request why, when, and the result of the checks. A failing check is never a reason. This shows whether the rule is on:
+
+```bash
+gh api repos/{owner}/{repo}/branches/main/protection --jq '.enforce_admins.enabled, .required_status_checks.contexts, .allow_force_pushes.enabled'
+```

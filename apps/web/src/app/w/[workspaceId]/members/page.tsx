@@ -9,10 +9,20 @@ import {
   Failure,
   Field,
   Loading,
+  PageHead,
 } from '../../../../components/ui.tsx';
 import { api, type Invitation, type Member, type Page } from '../../../../lib/api.ts';
 import { ROLE_LABEL, when } from '../../../../lib/format.ts';
 import { useCan, useWorkspace, useWorkspaceId } from '../../../../lib/queries.ts';
+
+const Initials = ({ name }: { name: string }) => (
+  <span
+    aria-hidden
+    className="grid size-10 shrink-0 place-items-center rounded-full border border-line bg-raised font-semibold"
+  >
+    {name.trim().charAt(0).toUpperCase()}
+  </span>
+);
 
 const roleOptions = (actor: Role) => ROLES.filter((role) => canManageRole(actor, role));
 
@@ -43,17 +53,18 @@ export default function Members() {
   if (!workspace) return null;
   return (
     <>
-      <h1 className="mb-6">Members</h1>
+      <PageHead title="Members">Who can see this workspace, and what they may do in it.</PageHead>
       <Failure error={members.error ?? changeRole.error} />
       {members.isPending && <Loading />}
-      <ul className="max-w-3xl">
+      <ul className="max-w-4xl border-t border-line">
         {members.data?.data.map((member) => {
           const editable = canManage && canManageRole(workspace.role, member.role);
           return (
             <li
               key={member.userId}
-              className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-line py-3"
+              className="flex flex-wrap items-center gap-x-5 gap-y-3 border-b border-line py-4"
             >
+              <Initials name={member.name} />
               <div className="min-w-48 flex-1">
                 <p className="font-semibold">{member.name}</p>
                 <p className="break-all text-soft">{member.email}</p>
@@ -124,7 +135,7 @@ function Invitations({ role: actor }: { role: Role }) {
     onSettled: refresh,
   });
   return (
-    <section className="mt-14 max-w-3xl" aria-labelledby="invite">
+    <section className="panel mt-10 max-w-4xl" aria-labelledby="invite">
       <h2 id="invite" className="mb-4">
         Invite someone
       </h2>

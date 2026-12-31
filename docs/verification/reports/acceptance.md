@@ -5,7 +5,7 @@ Of 28 December 2026, against the ten gates of the [specification](../../agent-sp
 
 | Gate                              | Result | Evidence, or what is missing                                                                                                                                                                   |
 | --------------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1 Functional correctness          | Open   | 130 of 172 scenarios have a test that passes. None fails. The others are listed with their reason in [use cases](../use-cases.md)                                                              |
+| 1 Functional correctness          | Open   | 132 of 172 scenarios have a test that passes. None fails. The others are listed with their reason in [use cases](../use-cases.md)                                                              |
 | 2 Authorization and security      | Open   | Rights, tenants, approvals, limits and hostile content are tested by trying to break them: [general requirements](../requirements.md). The attacks on the sandbox ran only in local containers |
 | 3 Reliability                     | Open   | Killed workers, lost jobs, providers that are down, repeated and cancelled runs are tested. Nothing has run on a real server                                                                   |
 | 4 Agent quality                   | Open   | All five agents passed their last full evaluation with one free model. Incident Response did not pass every time before. The default model has never been tried                                |

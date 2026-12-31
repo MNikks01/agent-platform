@@ -57,12 +57,12 @@ Open http://localhost:3100, sign up, follow the link in Mailpit, create a worksp
 
 - **Software Engineering** fixes a bug in a public GitHub repository and returns a tested patch. It
   pushes nothing. The report points out removed tests, new packages and tests
-  that pass only sometimes. A review also names the files that no test reaches. It needs a model key and `E2B_API_KEY`; [E2B](https://e2b.dev) has a free plan,
-  but asks some accounts for 5 dollars once. The task and parts of the code are sent to the model provider, without what looks like a secret, and the code runs at E2B. Names and versions of packages that a patch adds are sent to osv.dev.
+  that pass only sometimes. A review also names the files that no test reaches. It needs a model key and a sandbox service, see `.env.example`: [E2B](https://e2b.dev) has a free plan,
+  but asks some accounts for 5 dollars once; [Vercel Sandbox](https://vercel.com/docs/sandbox) is free for personal use. The task and parts of the code are sent to the model provider, without what looks like a secret, and the code runs at the sandbox service. Names and versions of packages that a patch adds are sent to osv.dev.
 
 - **Architecture Review** shows how a public GitHub repository is built, what in its design will cause trouble,
   and which decisions are open. It only reads a copy in the same sandbox, and runs nothing of it. It needs the same
-  two keys. Parts of the code are sent to the model provider, without what looks like a secret.
+  two services. Parts of the code are sent to the model provider, without what looks like a secret.
 
 - **Supervisor** splits a larger task over up to three of the other agents, one after another, and puts their reports
   together, with links to each run. It asks back when something important is missing. It has no rights of its own. The

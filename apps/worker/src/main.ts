@@ -3,7 +3,11 @@ import { createDatabase, withContext } from '@platform/database';
 import {
   createAuditSource,
   createReportSource,
+  createRepositoryAccess,
+  createRepositoryChanges,
   createCluster,
+  createMemberSessions,
+  createClusterChanges,
   createMonitoring,
   createSecretBox,
   loadConnections,
@@ -15,10 +19,12 @@ import { sql } from 'drizzle-orm';
 import { chooseAgents, loadConfig } from './config.ts';
 import { createSmtpMailer } from './mailer.ts';
 import { configuredProviders, createLanguageModel } from './model.ts';
+import { pricesAreOld } from './prices.ts';
 import { createPageReader } from './agents/deep-research/read-page.ts';
 import { createOsvAdvisories } from './agents/software-engineering/advisories.ts';
 import { createTavilySearch } from './agents/deep-research/search.ts';
 import { createE2bSandbox } from './sandbox.ts';
+import { createVercelSandbox } from './vercel-sandbox.ts';
 import { serveHealth, stopOnSignal } from './process.ts';
 import { startWorker } from './worker.ts';
 
@@ -41,19 +47,42 @@ const systems: Parameters<typeof createMonitoring>[0] = {
 };
 const reports = createReportSource(database.db);
 const monitoring = createMonitoring(systems);
-const sandbox = config.E2B_API_KEY && { sandbox: createE2bSandbox(config.E2B_API_KEY) };
+const access = createRepositoryAccess(systems);
+const changes = createRepositoryChanges(systems);
+const sandbox = config.E2B_API_KEY
+  ? { sandbox: createE2bSandbox(config.E2B_API_KEY) }
+  : config.VERCEL_SANDBOX_TOKEN && {
+      sandbox: createVercelSandbox({
+        token: config.VERCEL_SANDBOX_TOKEN,
+        // The configuration has checked that these two came with it.
+        teamId: config.VERCEL_SANDBOX_TEAM_ID!,
+        projectId: config.VERCEL_SANDBOX_PROJECT_ID!,
+      }),
+    };
 const agents = createAgents({
   'deep-research': {
     readPage: createPageReader(),
     earlierResearch: reports.research,
     ...(config.TAVILY_API_KEY && { search: createTavilySearch(config.TAVILY_API_KEY) }),
   },
-  'software-engineering': { advisories: createOsvAdvisories(), ...sandbox },
-  'architecture-review': { ...sandbox },
+  'software-engineering': { advisories: createOsvAdvisories(), access, changes, ...sandbox },
+  'architecture-review': { access, ...sandbox },
   'incident-response': { monitoring, reports },
-  'security-analyst': { monitoring, audit: createAuditSource(database.db), past: reports.reviews },
-  devops: { cluster: createCluster(systems), earlierReport: reports.devops },
+  'security-analyst': {
+    monitoring,
+    audit: createAuditSource(database.db),
+    past: reports.reviews,
+    sessions: createMemberSessions(database.db),
+  },
+  devops: {
+    cluster: createCluster(systems),
+    changes: createClusterChanges(systems),
+    earlierReport: reports.devops,
+  },
 });
+if (pricesAreOld()) {
+  log.warn('the prices of models are older than half a year. Compare them, or set MODEL_PRICES');
+}
 const runs = chooseAgents(config.WORKER_AGENTS, [...agents.keys()]);
 const worker = startWorker({
   db: database.db,
@@ -83,7 +112,7 @@ log.info(
     agents: runs,
     modelProviders: [...providers.keys()],
     webSearch: config.TAVILY_API_KEY ? 'tavily' : 'not configured',
-    sandbox: config.E2B_API_KEY ? 'e2b' : 'not configured',
+    sandbox: config.E2B_API_KEY ? 'e2b' : config.VERCEL_SANDBOX_TOKEN ? 'vercel' : 'not configured',
   },
   'worker started',
 );

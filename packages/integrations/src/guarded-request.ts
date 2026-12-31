@@ -7,7 +7,7 @@ import { isIP, type LookupFunction } from 'node:net';
 const refused = () => new ToolError('ADDRESS_REFUSED', 'the address is not on the public internet');
 
 /**
- * Sends one GET request to an address that someone else chose. The name is resolved here and the
+ * Sends one request, GET if nothing else is said, to an address that someone else chose. The name is resolved here and the
  * socket connects to the very address that was checked, so DNS cannot answer differently in between.
  * Redirects are returned, not followed. Rejects with ToolError ADDRESS_REFUSED or UNREACHABLE.
  */
@@ -19,9 +19,11 @@ export async function guardedRequest(
     isAllowed: (address: string, port: number) => boolean;
     /** Trusted instead of the usual certificate authorities. */
     ca?: string;
+    method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
+    body?: string;
   },
 ): Promise<IncomingMessage> {
-  const { signal, headers, isAllowed, ca } = options;
+  const { signal, headers, isAllowed, ca, method = 'GET', body } = options;
   if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.username || url.password) {
     throw refused();
   }
@@ -45,6 +47,7 @@ export async function guardedRequest(
     request(url, {
       // No shared agent: a pooled connection would skip the check.
       agent: false,
+      method,
       lookup: checkedLookup,
       ...(ca && { ca }),
       signal,
@@ -56,7 +59,7 @@ export async function guardedRequest(
         if (signal.aborted || cause instanceof ToolError) return reject(cause);
         reject(new ToolError('UNREACHABLE', 'it could not be reached', { cause }));
       })
-      .end();
+      .end(body);
   });
 }
 

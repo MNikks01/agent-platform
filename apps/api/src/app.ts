@@ -19,6 +19,7 @@ import { registerErrorHandling } from './common/errors.ts';
 import { createCounter, createLimitStore } from './common/limits.ts';
 import type { Config } from './config.ts';
 import { accountRoutes } from './modules/account.ts';
+import { alertRoutes } from './modules/alerts.ts';
 import { approvalRoutes } from './modules/approvals.ts';
 import { auditRoutes } from './modules/audit.ts';
 import { createAccountLog } from './modules/account-log.ts';
@@ -113,6 +114,7 @@ export async function buildApp({
         await v1.register(invitationRoutes(db, config));
         await v1.register(auditRoutes(db, config));
         await v1.register(integrationRoutes(db, config));
+        await v1.register(alertRoutes(runtime));
         await v1.register(evaluationRoutes(agents));
         await v1.register(agentSettingsRoutes(db, agents));
         await v1.register(executionRoutes(runtime));

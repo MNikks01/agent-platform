@@ -1,5 +1,9 @@
 # DevOps: verification report
 
+**Later on 29 December,** version 6 added the restart of a workload after approval. In a real cluster it did nothing in the
+default mode, after a rejection, after somebody changed the workload, and with the token for reading. After approval it
+replaced the pods and compared the problems. The evaluation passed 13 of 13; no model takes part in a restart.
+
 **On 29 December,** version 5 added plans for a new version and for going back. Their commands were carried out in a
 real cluster, and the evaluation passed 13 of 13. The counts below are those of version 4.
 

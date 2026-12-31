@@ -215,6 +215,16 @@ describe('an investigation', () => {
     expect(report.causes[0]!.statement).toBe(answers[1]);
   });
 
+  it('measures failed requests even if the model does not ask for them', async () => {
+    const { monitoring, asked } = fake({ http_requests_total: jumpAt(0.75), steady: jumpAt(1) });
+    const { report } = await investigate(monitoring, {
+      queries: [() => ({ metrics: [metric('steady')], logs: [] })],
+      conclusion: conclusion({}),
+    });
+    expect(asked).toEqual(['http_requests_total', 'steady']);
+    expect(report.evidence[0]).toMatchObject({ title: 'http_requests_total per second' });
+  });
+
   it('asks the model for no explanation when nothing changed', async () => {
     const { monitoring } = fake({ steady: jumpAt(0.7, 3, 3) });
     const { report, requests } = await investigate(monitoring, {
@@ -421,6 +431,23 @@ describe('how strong a cause is', () => {
   ])('is weak when %s', (_, verdict, reason) => {
     expect(verdict.strength).toBe('weak');
     expect(verdict.doubts.join()).toMatch(reason);
+  });
+  it('does not take the symptom, split in other ways, as evidence for a cause', () => {
+    const view = (id: string, name: string) =>
+      item(id, 20, { repeat: { query: { metric: name, measure: 'rate' }, labels: {} } });
+    const seen = [
+      view('failed', 'requests_total'),
+      view('failed by route', 'requests_total'),
+      view('failed by server', 'requests_total'),
+      view('slow query', 'query_seconds_total'),
+    ];
+    const verdict = (supports: string[]) =>
+      weigh({ supports, contradicts: [] }, seen, 'failed', 30);
+    expect(verdict(['failed by route', 'failed by server'])).toEqual({
+      strength: 'weak',
+      doubts: ['Nothing that changed supports it, apart from the symptom.'],
+    });
+    expect(verdict(['failed by route', 'slow query']).strength).toBe('strong');
   });
   it('allows for averages, which show a change minutes after a log line does', () => {
     expect(judge(['rate', 'p95'])).toEqual({ strength: 'strong', doubts: [] });

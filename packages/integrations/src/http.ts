@@ -17,6 +17,8 @@ const NAMES: Record<IntegrationKind, string> = {
   prometheus: 'Prometheus',
   loki: 'Loki',
   kubernetes: 'Kubernetes',
+  kubernetes_changes: 'Kubernetes',
+  github: 'GitHub',
 };
 
 /** Kept in memory, so each process finds out for itself. */
@@ -32,6 +34,9 @@ function authorization(credential: Connection['credential']): Record<string, str
     }
     case 'bearer':
       return { authorization: `Bearer ${credential.token}` };
+    case 'github_app':
+      // Its private key signs, and is never sent. See github.ts.
+      throw new Error('A GitHub App does not sign in this way');
   }
 }
 
@@ -43,12 +48,27 @@ export interface SystemRequest {
   parameters: Record<string, string>;
   isInternal: (address: string) => boolean;
   signal: AbortSignal;
+  /** A merge patch for one object of Kubernetes. Without it, the request only reads. */
+  patch?: string;
 }
 
 const envelope = z.object({ status: z.literal('success'), data: z.unknown() });
 
 /** Trouble on the other side that may pass, unlike an answer we do not like. */
 class PassingError extends ToolError {}
+
+/**
+ * Sends one change, and never a second time. A ToolError means that it was refused. Any other error
+ * means that nobody knows whether it was made.
+ */
+export async function sendChange(request: SystemRequest & { patch: string }): Promise<void> {
+  try {
+    await send(request, NAMES[request.kind]);
+  } catch (error) {
+    if (!(error instanceof PassingError)) throw error;
+    throw new Error(`Nobody knows whether the change was made: ${error.message}`, { cause: error });
+  }
+}
 
 /**
  * Sends one read to a workspace's own system. Every failure is a ToolError that never quotes the
@@ -139,7 +159,12 @@ async function send(request: SystemRequest, name: string): Promise<Buffer> {
     const response = await guardedRequest(url, {
       signal,
       ...(certificate && { ca: certificate }),
-      headers: { accept: 'application/json, */*', ...authorization(connection.credential) },
+      headers: {
+        accept: 'application/json, */*',
+        ...(request.patch && { 'content-type': 'application/strategic-merge-patch+json' }),
+        ...authorization(connection.credential),
+      },
+      ...(request.patch && { method: 'PATCH', body: request.patch }),
       isAllowed: (address) => isInternal(address) || (mayBePublic && isPublicAddress(address)),
     });
     const status = response.statusCode ?? 0;
@@ -148,6 +173,12 @@ async function send(request: SystemRequest, name: string): Promise<Buffer> {
     // Kubernetes knows who asks, and says for each kind of object whether they may read it.
     if (status === 403 && request.kind === 'kubernetes') {
       throw new ToolError('NOT_PERMITTED', 'the account in use may not read this');
+    }
+    if (request.kind === 'kubernetes_changes') {
+      if (status === 403)
+        throw new ToolError('NOT_PERMITTED', 'the account for restarts may not do this');
+      if (status === 404) throw new ToolError('WORKLOAD_NOT_FOUND', 'there is no such workload');
+      if (status === 409) throw new ToolError('CONFLICT', 'the workload changed at the same time');
     }
     if (status === 401 || status === 403) {
       throw new ToolError('SIGN_IN_REJECTED', `${name} rejected the sign-in details`);

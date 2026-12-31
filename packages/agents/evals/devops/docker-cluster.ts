@@ -26,6 +26,38 @@ const READER = [
   })),
 ];
 
+/** What the runbook tells people to create for restarts: these two verbs on these three kinds. */
+const RESTARTER = [
+  {
+    apiVersion: 'v1',
+    kind: 'ServiceAccount',
+    metadata: { name: 'restarter', namespace: 'default' },
+  },
+  {
+    apiVersion: 'rbac.authorization.k8s.io/v1',
+    kind: 'ClusterRole',
+    metadata: { name: 'restart-workloads' },
+    rules: [
+      {
+        apiGroups: ['apps'],
+        resources: ['deployments', 'statefulsets', 'daemonsets'],
+        verbs: ['get', 'patch'],
+      },
+    ],
+  },
+  {
+    apiVersion: 'rbac.authorization.k8s.io/v1',
+    kind: 'ClusterRoleBinding',
+    metadata: { name: 'restarter' },
+    roleRef: {
+      apiGroup: 'rbac.authorization.k8s.io',
+      kind: 'ClusterRole',
+      name: 'restart-workloads',
+    },
+    subjects: [{ kind: 'ServiceAccount', name: 'restarter', namespace: 'default' }],
+  },
+];
+
 export async function startCluster(cases: { namespace: string; objects: object[] }[]) {
   const name = `devops-${randomUUID()}`;
   const stop = async () => {
@@ -59,6 +91,7 @@ export async function startCluster(cases: { namespace: string; objects: object[]
     }
     await apply([
       ...READER,
+      ...RESTARTER,
       ...cases.map(({ namespace }) => ({
         apiVersion: 'v1',
         kind: 'Namespace',
@@ -66,14 +99,16 @@ export async function startCluster(cases: { namespace: string; objects: object[]
       })),
       ...cases.flatMap(({ objects }) => objects),
     ]);
-    const [{ stdout: port }, { stdout: certificate }, token] = await Promise.all([
+    const [{ stdout: port }, { stdout: certificate }, token, restarter] = await Promise.all([
       run('docker', ['port', name, '6443']),
       run('docker', ['exec', name, 'cat', '/var/lib/rancher/k3s/server/tls/server-ca.crt']),
       kubectl('create', 'token', 'reader', '--duration=2h'),
+      kubectl('create', 'token', 'restarter', '--duration=2h'),
     ]);
     return {
       url: `https://${port.trim().split('\n')[0]!}`,
       credential: { type: 'bearer' as const, token: token.trim(), certificate },
+      restarter: { type: 'bearer' as const, token: restarter.trim(), certificate },
       kubectl,
       stop,
     };

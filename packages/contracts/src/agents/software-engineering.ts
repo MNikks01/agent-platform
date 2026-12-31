@@ -29,6 +29,13 @@ export const engineeringReport = z.object({
   warnings: z.array(z.string()).optional(),
   /** From a second reading of the patch by the model. */
   concerns: z.array(z.string()),
+  /** Absent if none was asked for. Either the address, or why there is none. */
+  pullRequest: z
+    .union([
+      z.object({ url: z.string().startsWith('https://github.com/'), problem: z.null() }),
+      z.object({ url: z.null(), problem: z.string() }),
+    ])
+    .optional(),
 });
 export type EngineeringReport = z.output<typeof engineeringReport>;
 

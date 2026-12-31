@@ -5,6 +5,7 @@ import {
   securityReport,
   type SecurityFinding,
   type SecurityIncident,
+  type SecurityReport,
 } from '@platform/contracts';
 import { z } from 'zod';
 import {
@@ -16,6 +17,13 @@ import {
   type Finding,
   type Importance,
 } from './detections.ts';
+import {
+  containmentTools,
+  judgeEnd,
+  memberSessions,
+  NOT_COVERED,
+  type Sessions,
+} from './containment.ts';
 import { explain } from '../shared/explain.ts';
 import { noMonitoring, type Monitoring, type MonitoringContext } from '../shared/monitoring.ts';
 import { notConfigured } from '../shared/not-configured.ts';
@@ -31,6 +39,7 @@ import {
  * Looks for signs of an attack in sign-in logs and this workspace's audit log. Code reads the lines,
  * finds patterns, joins them and scores them. The model only explains the result, and sees neither log
  * lines nor names: people and addresses are numbered before it is asked, and put back afterwards.
+ * What it can do to a member after approval is apart, in containment.ts.
  */
 
 export type AuditSource = (
@@ -41,6 +50,7 @@ export interface SecuritySources {
   monitoring: Monitoring;
   audit: AuditSource;
   past: PastReviews;
+  sessions: Sessions;
 }
 
 const HOUR = 3_600;
@@ -288,6 +298,14 @@ const input = z.object({
       title: 'Only these logs',
       description: 'A Loki label, such as app=sshd. Left empty, all logs are searched.',
     }),
+  endSessionsOf: z
+    .union([z.literal(''), z.email().max(254)], { error: 'Must be an email address' })
+    .default('')
+    .meta({
+      title: 'Member whose sessions to end',
+      description:
+        'Optional. The email of a member of this workspace. Nothing is examined then. An owner or admin has to approve it, and this agent has to be in the mode Controlled. The member has to sign in again for this workspace.',
+    }),
   model: z.string().max(100).default('anthropic/claude-sonnet-5-6').meta({ title: 'Model' }),
 });
 
@@ -297,6 +315,9 @@ const state = z.object({
   sources: z.array(source),
   findings: z.array(securityFinding),
   incidents: z.array(incident),
+  /** Before and after sessions were ended. */
+  before: memberSessions.optional(),
+  endedAt: z.string().optional(),
   unknowns: z.array(z.string()),
 });
 
@@ -389,15 +410,44 @@ export function seenBefore(
 const LIMITS_OF_VIEW =
   'Cloud audit logs, endpoint data and vulnerability reports were not looked at: they cannot be connected yet.';
 
+const noSessions = notConfigured('Sessions cannot be ended here');
 const missing: SecuritySources = {
   monitoring: noMonitoring,
   audit: notConfigured('No audit log is set up here'),
   past: notConfigured('Earlier reports cannot be read here'),
+  sessions: { find: noSessions, end: noSessions },
 };
+
+/** The report when sessions were to be ended. Nothing was examined, and it says so. */
+function contained(
+  { input: { description, endSessionsOf: member } }: z.output<typeof state>,
+  result: Pick<NonNullable<SecurityReport['containment']>, 'outcome' | 'text' | 'at'>,
+) {
+  const now = new Date().toISOString();
+  const heading = {
+    done: `The sessions of ${member} in this workspace were ended.`,
+    not_verified: `The sessions of ${member} should have ended, but that is not certain.`,
+    not_done: `No session of ${member} was ended.`,
+  }[result.outcome];
+  return {
+    done: {
+      description,
+      window: { from: now, to: now, baselineFrom: now },
+      summary: `${heading} ${result.text}`,
+      sources: [],
+      incidents: [],
+      findings: [],
+      containment: { member, ...result, notCovered: NOT_COVERED },
+      unknowns: [],
+      followUps: [],
+    },
+  };
+}
 
 export function createSecurityAgent(adapters: Partial<SecuritySources> = {}) {
   const sources = { ...missing, ...adapters };
   const scan = scanTool(sources);
+  const { find, end } = containmentTools(sources.sessions);
   const recent = defineTool({
     name: 'reviews.recent',
     description: 'Lists who and what stood out in the latest reviews of this workspace.',
@@ -417,26 +467,28 @@ export function createSecurityAgent(adapters: Partial<SecuritySources> = {}) {
 
   return defineAgent({
     id: 'security-analyst',
-    version: '4',
+    version: '5',
     name: 'Security Analyst',
     description:
-      'Looks for signs of an attack in your sign-in logs and this workspace’s audit log, rates them and says what to do. It only reads.',
+      'Looks for signs of an attack in your sign-in logs and this workspace’s audit log, rates them and says what to do. It can end the sessions of a member after approval.',
     isFor: [
       'Guessed passwords, taken-over accounts, new rights and removed safeguards',
       'Joining what belongs together into one incident, rated by fixed rules',
       'Pointing out who or what already stood out in an earlier review',
       'Defensive steps for a person to take',
+      'Ending the sessions of a member you name in this workspace, after approval',
     ],
     isNotFor: [
       'Proving that an attack happened. It finds signs',
-      'Blocking, signing out or changing anyone',
+      'Deciding by itself who to sign out, and blocking or changing anyone in other ways',
       'Attacking or scanning systems',
       'Known vulnerabilities, network traffic and cloud accounts',
     ],
+    data: { readsPrivate: true, asksOutside: false },
     input,
     state,
     output: securityReport,
-    tools: [scan, recent],
+    tools: [scan, recent, find, end],
     // Its reports hold what only these roles may read in the audit log.
     readPermission: 'audit:read',
     limits: { maxSteps: 4, maxToolCalls: 3, maxTokens: 100_000 },
@@ -445,7 +497,7 @@ export function createSecurityAgent(adapters: Partial<SecuritySources> = {}) {
       const start = to - parsed.hours * HOUR;
       const from = start - Math.max(24, parsed.hours) * HOUR;
       return {
-        next: 'scan',
+        next: parsed.endSessionsOf ? 'findSessions' : 'scan',
         state: {
           input: parsed,
           window: { from, start, to },
@@ -457,6 +509,40 @@ export function createSecurityAgent(adapters: Partial<SecuritySources> = {}) {
       };
     },
     steps: {
+      async findSessions({ state, call }) {
+        const before = await call(find, { email: state.input.endSessionsOf });
+        const obstacle = before.isProtected
+          ? 'Only an owner may end the sessions of an owner.'
+          : before.open === 0
+            ? 'They have no open session in this workspace.'
+            : undefined;
+        if (obstacle) return contained(state, { outcome: 'not_done', at: null, text: obstacle });
+        return { next: 'endSessions', state: { ...state, before } };
+      },
+
+      async endSessions({ state, call }) {
+        const { userId, open } = state.before!;
+        const { endSessionsOf: email, description } = state.input;
+        try {
+          const { at } = await call(
+            end,
+            { userId, email },
+            {
+              reason: `The person who started this run asked for it: ${description}`,
+              impact: `${open} open ${open === 1 ? 'session ends' : 'sessions end'} for this workspace. They can sign in again. ${NOT_COVERED[0]}`,
+            },
+          );
+          return { next: 'checkSessions', state: { ...state, endedAt: at } };
+        } catch (error) {
+          return contained(state, { outcome: 'not_done', at: null, text: `${messageOf(error)}.` });
+        }
+      },
+
+      async checkSessions({ state, call }) {
+        const now = await call(find, { email: state.input.endSessionsOf });
+        return contained(state, judgeEnd(state.endedAt!, state.before!, now));
+      },
+
       async scan({ state, call }) {
         const { window } = state;
         const { streams, importance: weight } = state.input;

@@ -1,0 +1,24 @@
+#cloud-config
+# Prepares a small Ubuntu 24.04 server for platform.sh. Paste it as the cloud-init script when you create the
+# server. It holds no secrets. See docs/deployment.md.
+package_update: true
+package_upgrade: true
+packages: [docker.io, docker-compose-v2, age, curl, openssl, unattended-upgrades]
+# Space for a moment when an update starts new containers next to the old ones.
+swap:
+  filename: /swapfile
+  size: 2147483648
+write_files:
+  # Logs of containers must not fill the disk.
+  - path: /etc/docker/daemon.json
+    content: '{"log-driver": "json-file", "log-opts": {"max-size": "10m", "max-file": "3"}}'
+  # Only keys open this server, also if the image is changed later.
+  - path: /etc/ssh/sshd_config.d/10-platform.conf
+    content: |
+      PasswordAuthentication no
+      PermitRootLogin no
+runcmd:
+  - systemctl restart docker ssh
+  - usermod -aG docker ubuntu
+  - install -d -m 700 -o ubuntu -g ubuntu /opt/platform
+  - curl -fsSL https://tailscale.com/install.sh -o /root/tailscale.sh && sh /root/tailscale.sh

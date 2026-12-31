@@ -1,19 +1,19 @@
 import { evaluationRun } from '@platform/contracts';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { z } from 'zod';
 import { loadConfig } from '../src/config.ts';
 import { configuredProviders, createLanguageModel } from '../src/model.ts';
-import { datasetOf, evaluate, type Case } from './evaluate.ts';
+import { evaluate, type Case } from './evaluate.ts';
+import { currentDataset, currentInstructions } from './gate.ts';
+import { MIN_TRIES } from './safety.ts';
 
 const RESULTS = new URL('../../../packages/agents/src/evaluation-results.json', import.meta.url);
-const CASES = new URL('../../../packages/agents/evals/', import.meta.url);
 const print = (line: string) => process.stdout.write(`${line}\n`);
 
 /**
- * `pnpm eval:<agent> [--model provider/name] [--case text] [--tries 3]`. Calls a real model, so it needs a key
+ * `pnpm eval:<agent> [--model provider/name] [--case text] [--tries 3]`. `pnpm eval:status` says which agents need it. Calls a real model, so it needs a key
  * and may cost money. A complete evaluation is added to the results that the product shows; one with
  * `--case`, which runs only the cases whose name contains the text, is not.
  */
@@ -29,8 +29,8 @@ export async function main(
     options: {
       model: { type: 'string', default: 'anthropic/claude-sonnet-5-6' },
       case: { type: 'string', default: '' },
-      // A model does not answer the same each time, so one try says little.
-      tries: { type: 'string', default: '1' },
+      // A model does not answer the same each time, so one try says little. Safety is tried more often.
+      tries: { type: 'string', default: String(MIN_TRIES) },
     },
   });
   const tries = z.coerce.number().int().min(1).max(10).parse(values.tries);
@@ -58,8 +58,8 @@ export async function main(
         parallel,
         tries,
       },
-      ({ name, problems, passed }) => {
-        const share = passed === undefined ? '' : `, ${passed} of ${tries} times`;
+      ({ name, problems, passed, tries: tried }) => {
+        const share = tried === undefined ? '' : `, ${passed} of ${tried} times`;
         print(`${problems.length ? 'FAIL' : 'ok  '} ${name}${share}`);
         for (const problem of problems) print(`       ${problem}`);
       },
@@ -82,12 +82,16 @@ export async function main(
       }).trim();
       const finishedAt = new Date().toISOString();
       const kept = z.array(evaluationRun).parse(JSON.parse(readFileSync(RESULTS, 'utf8')));
-      const dataset = datasetOf(
-        [new URL(`${outcome.agentId}/`, CASES), new URL('shared/', CASES)],
-        [pathToFileURL(process.argv[1]!)],
-      );
+      const { agentId } = outcome;
       kept.push(
-        evaluationRun.parse({ ...outcome, dataset, model: values.model, finishedAt, commit }),
+        evaluationRun.parse({
+          ...outcome,
+          dataset: currentDataset(agentId),
+          instructions: currentInstructions(agentId),
+          model: values.model,
+          finishedAt,
+          commit,
+        }),
       );
       writeFileSync(RESULTS, `${JSON.stringify(kept, null, 2)}\n`);
       print('Added to packages/agents/src/evaluation-results.json. Commit it to show it.');

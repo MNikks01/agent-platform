@@ -163,8 +163,9 @@ executor enforces it and the web app shows it. No model takes part.
 | Controlled | yes, with approval from high risk | yes, with approval from high risk | only with approval |
 
 Owners and admins choose the mode per agent and workspace. A run is held to the stricter of the mode it
-started with and the mode now, so tightening works at once and loosening only for new runs. None of the five
-agents has a tool that `changes` anything yet; only the diagnostic agent does, to prove the path.
+started with and the mode now, so tightening works at once and loosening only for new runs. Two of
+the five have a tool that `changes` something: DevOps restarts a workload, and the Security Analyst ends the sessions
+of a member. The diagnostic agent has one to prove the path.
 
 `STARTED` is saved before the call. If a run resumes and finds a `STARTED` call that is not safe to
 repeat, the call becomes `UNKNOWN` and the run fails with `TOOL_OUTCOME_UNKNOWN` for a person to check.
@@ -345,7 +346,11 @@ Decided in code:
 A run that ends early leaves its sandbox to end by itself, within an hour. In tests and evaluations a
 local container stands in for the service. It runs only the repositories in this codebase.
 
-It cannot push yet. That needs the GitHub App, and approval of the exact change.
+Private repositories are opened with the workspace's own GitHub App ([ADR 19](adr/0019-a-github-app-for-each-workspace.md)): a
+key for one repository, only for reading, which ends before anything of the repository runs.
+
+If a person asks for it at the start, a tested patch becomes a pull request ([ADR 20](adr/0020-pull-requests-after-approval.md)), after
+approval of the exact patch, title and text. The key that may write never leaves the worker.
 
 **Fix or change.** A `change` is a feature, a refactoring, tests, a move to TypeScript or documentation. Only the
 order of work that the model is told differs; every check is the same. For a change the report says either that its
@@ -388,7 +393,11 @@ Decided in code:
 - Addresses outside the free text of a request must stand in the person's task, so neither the model nor a report can
   send an agent somewhere else. The free text itself can carry what a report says, as in every handoff.
 - A part whose basis is missing is left out and named. Without any report the model is not asked for an answer.
-- A finding needs a passage that stands in one text of a report. Conflicts are shown and not settled.
+- Code gives every text and number of a report a number, such as `cluster:12`. The model names the numbers a finding rests
+  on, and code puts in the words, their place in the report and the link to its run. Conflicts are shown and not settled.
+- A part without a report becomes a finding that is `missing`, written by code.
+- Whoever asks a service outside works first. Once an agent that reads private data has run, the runtime refuses to ask one
+  outside, for every agent and whatever a plan says (`agent-runtime/handoff.ts`).
 - How certain a finding is: `verified`, `probable`, `unverified` or `conflicting`. Code reads it from the place of the
   passage in the report (`supervisor/grades.ts`), and the weakest passage counts. The model cannot raise it. Whether its
   sentence follows from the passage is not checked, and the page says so.
@@ -442,7 +451,7 @@ change. Reports from before version 2 of the agent cannot be checked.
 ### Security Analyst (*built for Loki and the workspace's audit log; an earlier version ran with a free real model*)
 
 `scan` reads sign-in and access lines from Loki and the audit log of the workspace, for the time examined
-and at least a day before it. `explain` has the model describe the result. There is no other step, and
+and at least a day before it. `explain` has the model describe the result. For a review there is no other step, and
 without a finding the model is not asked at all.
 
 Decided in code:
@@ -477,6 +486,12 @@ a measurement, and a harmless trip and a stolen key can score the same.
 Only roles that may read the audit log can start this agent or see its runs and their approval requests. Anyone else gets the answer
 for a run that does not exist. An agent names the permission it needs in `readPermission`.
 
+**Ending sessions.** A person names a member of the workspace; no model takes part. After approval a time is stored with
+the membership, and the API refuses sessions that began before it, for this workspace only. An open stream ends too. The
+run then looks whether any older session would still be let in, by the same rule that the API uses. Only an owner can
+start this for an owner. The account, other workspaces, runs that go on and keys for alerts are not touched, and the
+report says so.
+
 **Earlier reviews.** Code compares the identities and addresses of each incident with the last fifty finished
 reviews of the workspace that ended before the examined time, and links up to three. The model is not told. A shared
 name proves no connection.
@@ -498,7 +513,7 @@ Decided in code:
 - How dangerous a planned change is. Deleting, replacing, and changing permissions or network rules is
   critical, as the brief classifies them. Removing a safeguard is high.
 
-The adapter can send GET requests to eleven kinds of object and to pod logs, and to nothing else. It never
+The adapter for reading can send GET requests to eleven kinds of object and to pod logs, and to nothing else. It never
 asks for secrets or config maps. Of each object only named fields are kept, so values of environment
 variables are dropped. Log lines of failing containers go to the model after a filter for secrets.
 
@@ -513,6 +528,11 @@ report says that something no longer found may only be hidden.
 that Kubernetes kept before, or with a new image. It names what differs, checks what would interrupt the service or
 stand in the way, and writes the steps with the way back. Of other settings only the names are reported, because
 values can be secrets. If something blocks the plan, no steps are given. Nothing is carried out.
+
+**Restarting a workload** ([ADR 17](adr/0017-restart-as-the-first-change.md)). A person names it, never a model. Code
+checks what speaks against it and asks for approval of this workload as it is now: its uid and generation are part of the
+approved values. Kubernetes gets one patch that sets two annotations, over a connection of its own. Then code follows
+the new pods for up to 4 minutes, reads the namespace again and compares the problems. No model takes part.
 
 It cannot see a fault that Kubernetes does not report, such as a wrong answer from a healthy pod. It knows
 the resource types of a plan by name, so an unknown provider's database counts as an ordinary resource,
@@ -563,7 +583,10 @@ though deleting it is still critical.
   Amber is reserved for "a person has to act" and appears nowhere else.
 - **An approval shows the exact parameters** that will run, not the model's summary of them. The
   summary is labelled as the agent's explanation.
-- Dark by default with a full light theme, neutral surfaces, one accent, tabular numerals, dense tables.
+- Dark by default with a full light theme, one accent, tabular numerals, dense tables.
+- **One motif, the tape:** a solid line is an agent at work, amber dashes are an agent waiting for a person. It
+  marks the open section, the timeline of a run, an approval and the scenes ([ADR 18](adr/0018-charts-scenes-and-motion.md)).
 - Motion only shows change: a new event arriving, a panel opening. It respects reduced-motion settings.
+- Every chart draws what the API returned, and the same numbers stand beside it as text or in a table.
 - Keyboard reachable throughout, WCAG 2.2 AA contrast, and status never shown by colour alone.
 - Every number links to the records behind it. No data means an empty state, not a zero.

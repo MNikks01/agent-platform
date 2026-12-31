@@ -7,18 +7,10 @@ import {
   Sandbox,
   SandboxNotFoundError,
 } from 'e2b';
+import { INSTALL_HOSTS } from './install-hosts.ts';
 
 /** Longer than a run may work, and within the free plan's hour. */
 const LIFETIME_MS = 58 * 60_000;
-/** The code host and the package registries, while dependencies are installed. */
-const INSTALL_HOSTS = [
-  'github.com',
-  'codeload.github.com',
-  'registry.npmjs.org',
-  'registry.yarnpkg.com',
-  'pypi.org',
-  'files.pythonhosted.org',
-];
 
 /** The only file that knows the vendor. Not yet run against the real service. */
 export function createE2bSandbox(apiKey: string): SandboxAdapter {

@@ -3,6 +3,18 @@ import type { EvaluationRun } from '@platform/contracts';
 export const passed = (run: EvaluationRun) =>
   run.cases.filter(({ problems }) => !problems.length).length;
 
+/** What all cases did with tools, or null for a test that did not record it. */
+export function toolUse({ cases }: EvaluationRun) {
+  const sum = { calls: 0, failed: 0, repeated: 0 };
+  for (const { tools } of cases) {
+    if (!tools) return null;
+    sum.calls += tools.calls;
+    sum.failed += tools.failed;
+    sum.repeated += tools.repeated;
+  }
+  return sum;
+}
+
 export type Result = Pick<EvaluationRun['cases'][number], 'tries' | 'passed'> & { ok: boolean };
 
 /** Each case with its result in every run, or undefined where a run did not have it. */
@@ -39,4 +51,10 @@ export function changes([newest, ...older]: EvaluationRun[]) {
     sameCases: newest.dataset !== null && newest.dataset === before.dataset,
     newPrompts: known && newest.prompts ? newest.prompts.some((id) => !known.includes(id)) : null,
   };
+}
+
+/** Models that were tested with exactly this version of the agent, each with its newest result. */
+export function testedModels(runs: EvaluationRun[], version: string): EvaluationRun[] {
+  const own = runs.filter(({ agentVersion }) => agentVersion === version);
+  return own.filter((run, at) => own.findIndex(({ model }) => model === run.model) === at);
 }

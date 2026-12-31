@@ -45,6 +45,8 @@ export async function linkFor(email: string, subject: string): Promise<string> {
 export async function inspect(page: Page, name: string) {
   const { project } = test.info();
   mkdirSync('test-results/screens', { recursive: true });
+  // Next.js can set the title a moment after the content.
+  await expect(page).toHaveTitle(/\S/);
   for (const theme of ['light', 'dark']) {
     await page.evaluate((value) => (document.documentElement.dataset.theme = value), theme);
     const { violations } = await new AxeBuilder({ page }).analyze();

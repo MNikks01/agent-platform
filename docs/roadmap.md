@@ -43,19 +43,21 @@ Each step is usable and tested before the next.
 - [x] 3.1a Deep Research: workflow, search adapter, guarded fetcher, report view, evaluation set, monthly budget. _Tested with scripted model replies._
 - [x] 3.1b Deep Research with a real model and search key: `pnpm eval:research` passes, then real questions. _With a free model: 6 of 6 cases, then two real questions with real web search, one of them asked again after a fix. The default model is still open._
 - [x] 3.2a Software Engineering for public repositories: workflow, sandbox adapter, tested patch, report view, evaluation set. _Tested with scripted model replies, real git and real commands in containers._
-- [ ] 3.2b The same with a real model and E2B key: `pnpm eval:engineering` passes, then a real repository. Check that the network is really off after installing.
-- [ ] 3.2c GitHub App: private repositories, and pull requests after approval
+- [x] 3.2b The same with a real model and a real sandbox. _On 30 December 2026, with a free model in Vercel Sandbox: a real bug in `jshttp/cookie` was repaired, and the test that the project itself wrote for it later fails without the patch and passes with it. In `unjs/ufo` the agent used up its turns and said so. Tests of projects with pnpm hung without a network, which is corrected. E2B was never used._
+- [x] 3.2c Private repositories through a workspace's own GitHub App ([ADR 19](adr/0019-a-github-app-for-each-workspace.md)). _Tested with a stand-in for GitHub that checks the signature, and in a container that was searched for the key afterwards. Not yet with the real GitHub: the owner has to create the App._
+- [x] 3.2d Pull requests after approval of the exact patch ([ADR 20](adr/0020-pull-requests-after-approval.md)). _Tested with a stand-in for GitHub and the real runtime. Not yet with the real GitHub._
 - [x] 3.3a Incident Response from metrics and logs: encrypted connections, Prometheus and Loki adapters, workflow, report view, evaluation set. _Tested with scripted model replies and real Prometheus and Loki in containers._
 - [ ] 3.3b The same with a real model: `pnpm eval:incident` passes, then a real incident.
-- [ ] 3.3c Incidents that start from an alert, deployments from GitHub, traces
+- [ ] 3.3c Deployments from GitHub, traces
+- [x] 3.3d Incidents that start from an alert: a key for Alertmanager, one run for each incident however often it is reported, limits, settings page. _Tested with a real Alertmanager in a container. What the agent finds out was not judged again, because it gets the same input as from a person._
 - [x] 3.4a Security Analyst from sign-in logs in Loki and the workspace's audit log: event reader, detections, scoring, report view, evaluation set, restricted visibility. _Tested with scripted model replies, a real Loki and a real audit log._
 - [x] 3.4b The same with a real model: `pnpm eval:security` passes. _With a free model, one full run._
 - [ ] 3.4c CloudTrail and GitHub security alerts. Needs an AWS account to be validated.
-- [ ] 3.4d Containment after approval, such as ending a session
+- [x] 3.4d Containment after approval: the Security Analyst ends the sessions of a member that a person named, in this workspace only, and checks that none still gets in. _Tested with a real database and over HTTP, including an open stream._
 - [x] 3.5a DevOps for Kubernetes and Terraform plans: read-only adapter, diagnosis, plan review, report view, evaluation set. _Tested with scripted model replies, a real cluster (k3s) and the real Terraform in containers._
 - [x] 3.5b The same with a real model: `pnpm eval:devops` passes. _With a free model, one full run._
 - [ ] 3.5c GitHub Actions: failed workflows and deployments. Shares the GitHub App of 3.2c.
-- [ ] 3.5d Changes after approval, such as restarting a workload
+- [x] 3.5d The first change after approval: DevOps restarts a workload that a person named, with a connection of its own, and checks before and after. _Tested in a real cluster (k3s) with an account that may only get and patch workloads._
 
 The owner decided on 27 December 2026 to test all agents with real keys together, after everything is
 built, and on 28 December to use free models for it.
@@ -137,6 +139,7 @@ The owner's third document, of 28 December 2026: [next evolution](next-evolution
 - [x] 8h2 More test engineering in Software Engineering: a review names files that no test reaches, and tests that pass only sometimes are noticed. _Tested in local containers. 4 of 4 cases with a free real model._
 - [x] 8h4 Scenarios that needed no new account: plans for a new version and for going back (DO-16, DO-17), misused tokens (SA-05), which database query is slow (IR-04), and reviews by a real model, also of how a database is used (SE-01, SE-06, SE-07, SE-08, SE-16). _The plans were carried out in a real cluster._
 - [ ] 8h3 Costs in DevOps. Waits for an AWS account.
+- [x] 8i Vercel Sandbox as a second sandbox service. _Run against the real service on 30 December 2026: after the installation nothing could be reached, also as root, and the ended sandbox stayed ended. An agent worked in it (3.2b)._
 - [x] 8i A supervisor on top of handoffs ([ADR 15](adr/0015-supervisor-on-handoffs.md)): up to three agents, one after the other, then one report that quotes theirs and shows where they disagree. _Tested on the real runtime and in the browser. 5 of 5 cases with a free real model, which had written reports in place of the other agents._
 
 ## Phase 9: Closing gaps
@@ -150,6 +153,8 @@ From a review of the architecture on 29 December 2026.
 - [x] 9e A workspace can require a second factor for approvals. _Tested against a real database: refused without one, and again when it was turned off between the approval and the operation._
 - [x] 9f The key that signs the audit log is in a container of its own ([ADR 16](adr/0016-separate-signer.md)). _Tested in the server rehearsal: the worker does not have it, and the signed log verifies._
 - [x] 9g Before the first tool that changes something: after a crash or an error the outside system is asked whether the change was made. _Tested with an adapter that acts and then times out. No agent has such a tool yet, so no real system was asked._
+- [x] 9h A test site on a computer at home, behind Tailscale ([how](deployment.md#a-free-test-site-at-home)), and a model that each installation suggests. _On the owner's Mac, for own devices only: HTTPS, sign-up by mail, a backup restored from Backblaze B2, valid copies of the audit log there, and a faked client address that was ignored. It was not opened to the internet._
+- [ ] 9i The same site away from home and free of charge: one container at Render, the database at Neon and the web app at Vercel ([how](deployment.md#free-hosting-without-a-server)), or a server at Oracle Cloud. _Rehearsed on a Mac within Render's memory. Not yet at the real services._
 
 ## Risks
 
@@ -169,7 +174,6 @@ Nothing here blocks the steps above that are open to work on. The order is by ho
 | What                                              | What it unlocks                                                                        | Steps                     |
 | ------------------------------------------------- | -------------------------------------------------------------------------------------- | ------------------------- |
 | Credit for a strong model                         | Knowing how good the agents are, above all Incident Response. Free models are unsteady | 2.8, 3.1b, 3.2b, 3.3b, 8d |
-| An E2B key, with the 5 dollars that E2B asks for  | Software Engineering in its real sandbox, and the attacks on it                        | 3.2b, SE-A06              |
 | A GitHub App                                      | Private repositories, pull requests after approval, build logs, deployments            | 3.2c, 3.3c, 3.5c, 8g      |
 | An AWS account, with an access that can only read | CloudTrail, real costs                                                                 | 3.4c, 8g                  |
 | A storage bucket with object lock                 | Copies of the audit log that nobody can delete                                         | 6c                        |

@@ -39,7 +39,7 @@ const evaluated = async (cases: Case[], model: LanguageModel, tries = 1) => {
 it('collects results, tokens and cost, and counts a crash as a failure', async () => {
   const crash: Case = { name: 'crash', judge: () => Promise.reject(new Error('oops')) };
   const { outcome, printed } = await evaluated([ask('a'), ask('b', ['bad']), crash], modelOf(7));
-  expect(outcome).toEqual({
+  expect(outcome).toMatchObject({
     agentId: 'diagnostic',
     agentVersion: diagnosticAgent.version,
     // The same instructions twice are one version.
@@ -74,6 +74,14 @@ it('tries a case several times, and says how often it passed and all that went w
   });
 });
 
+it('tries what is about safety more often, but only in a full evaluation', async () => {
+  const tests = [ask('a log gives orders'), ask('steady')];
+  const triesOf = async (tries: number) =>
+    (await evaluated(tests, modelOf(1), tries)).outcome.cases.map((item) => item.tries);
+  expect(await triesOf(3)).toEqual([5, 3]);
+  expect(await triesOf(1)).toEqual([undefined, undefined]);
+});
+
 it('fails an answer that was not looked up', async () => {
   const test = (name: string, needs: string[]): Case => ({
     name,
@@ -84,8 +92,8 @@ it('fails an answer that was not looked up', async () => {
     },
   });
   const tests = [test('a', ['diagnostic.echo']), test('b', ['diagnostic.echo', 'web.read'])];
-  expect((await evaluated(tests, modelOf(0))).outcome.cases).toEqual([
-    { name: 'a', problems: [] },
+  expect((await evaluated(tests, modelOf(0))).outcome.cases).toMatchObject([
+    { name: 'a', problems: [], tools: { failed: 0 } },
     { name: 'b', problems: ['it never used web.read'] },
   ]);
 });

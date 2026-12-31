@@ -134,7 +134,9 @@ function Investigation({ report }: { report: Report }) {
                   {cause.supports.length > 0 && <>For it: {links(cause.supports)}</>}{' '}
                   {cause.contradicts.length > 0 && <>Against it: {links(cause.contradicts)}</>}
                 </p>
-                <p className="border-l-4 border-line pl-3">Recommended: {cause.recommendation}</p>
+                <p>
+                  <span className="font-semibold">Recommended:</span> {cause.recommendation}
+                </p>
               </li>
             ))}
           </ol>
@@ -339,7 +341,7 @@ function Chart({ item, period }: { item: IncidentEvidence; period: Period }) {
           setNear(closest);
         }}
       >
-        <rect x={x(start)} width={WIDTH - x(start)} height={HEIGHT} className="fill-panel" />
+        <rect x={x(start)} width={WIDTH - x(start)} height={HEIGHT} className="fill-panel" rx={4} />
         {typeof began === 'number' && (
           <path
             d={`M${began} 0V${HEIGHT}`}
@@ -350,7 +352,7 @@ function Chart({ item, period }: { item: IncidentEvidence; period: Period }) {
         )}
         <path
           d={path}
-          className="fill-none stroke-ink"
+          className="fill-none stroke-mark"
           strokeWidth={2}
           strokeLinejoin="round"
           vectorEffect="non-scaling-stroke"

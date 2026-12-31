@@ -400,8 +400,16 @@ const NEVER_LOOKED_AT = [
 ];
 const EVERY_METRIC = 'process_start_time_seconds';
 const versioned = (metric: string) => /_build_info$/.test(metric);
+/** Counters of requests under their usual names, with the label that holds the status of each. */
+const REQUESTS: Record<string, string[]> = {
+  http_requests_total: ['status', 'code', 'status_code'],
+  // OpenTelemetry
+  http_server_request_duration_seconds_count: ['http_response_status_code'],
+  // Spring
+  http_server_requests_seconds_count: ['status'],
+};
 
-/** Looked at in every investigation, because they show what was done to the system. */
+/** Looked at in every investigation: what was done to the system, and whether requests fail. */
 function standardQueries(metrics: string[]): MetricQuery[] {
   const query = (metric: string, combine: MetricQuery['combine'], by: string[]): MetricQuery => ({
     metric,
@@ -421,6 +429,10 @@ function standardQueries(metrics: string[]): MetricQuery[] {
       .filter(versioned)
       .slice(0, 5)
       .map((metric) => query(metric, 'max', ['job', 'version'])),
+    ...Object.entries(REQUESTS).map(([metric, status]) => ({
+      ...query(metric, 'sum', ['job', ...status]),
+      measure: 'rate' as const,
+    })),
   ];
   return wanted.filter(({ metric }) => metrics.includes(metric));
 }
@@ -611,6 +623,13 @@ const releasesAt = (restart: IncidentEvidence, evidence: IncidentEvidence[], ste
     return apart <= stepSeconds * 1000 && (!other || one === other);
   });
 
+/** What was measured, however it was asked for. Other views of the symptom are still the symptom. */
+const measurementOf = ({ id, kind, repeat }: IncidentEvidence) =>
+  (kind === 'metric' &&
+    typeof repeat?.query.metric === 'string' &&
+    repeat.query.metric.replace(/_(bucket|count|sum)$/, '')) ||
+  id;
+
 /** Says how far the evidence carries a proposed cause. The model's own confidence plays no part. */
 export function weigh(
   cause: { supports: string[]; contradicts: string[] },
@@ -621,9 +640,12 @@ export function weigh(
   const byId = new Map(evidence.map((item) => [item.id, item]));
   const supports = cause.supports.flatMap((id) => byId.get(id) ?? []);
   const changed = supports.filter(({ state, id }) => state !== 'normal' && id !== symptomId);
+  const symptom = byId.get(symptomId);
+  const isMoreThanSymptom = changed.some(
+    (item) => !symptom || measurementOf(item) !== measurementOf(symptom),
+  );
   const doubts: string[] = [];
-  if (changed.length === 0)
-    doubts.push('Nothing that changed supports it, apart from the symptom.');
+  if (!isMoreThanSymptom) doubts.push('Nothing that changed supports it, apart from the symptom.');
   else if (
     new Set(
       // What changed at one moment is one event, however many queries show it.
@@ -747,7 +769,7 @@ export function createIncidentAgent(adapters: Partial<IncidentAdapters> = {}) {
 
   return defineAgent({
     id: 'incident-response',
-    version: '12',
+    version: '15',
     name: 'Incident Response',
     description:
       'Investigates an incident from your metrics and logs: what changed, when, and the likely cause. It only reads, and recommends what to do.',
@@ -759,11 +781,12 @@ export function createIncidentAgent(adapters: Partial<IncidentAdapters> = {}) {
       'Checking later whether the measurements are back to what they were',
     ],
     isNotFor: [
-      'Noticing incidents by itself. A person starts it',
+      'Noticing incidents by itself. A person starts it, or an alert from your Alertmanager',
       'Carrying out a fix. A person also decides when an incident is over',
       'The state of a Kubernetes cluster. When the evidence points there, it asks DevOps',
       'Signs of an attack. That is for the Security Analyst',
     ],
+    data: { readsPrivate: true, asksOutside: false },
     input,
     state,
     output: incidentReport,
@@ -1065,7 +1088,9 @@ Evidence that already names what is broken belongs under "supports" instead, unl
 - "causes": up to three different possible causes, the most likely first. "statement" is one sentence that names \
 what broke or changed, such as a release, a service or a resource, and what it led to. A restart at the moment \
 of a new version is part of that release, not a cause of its own. "supports" and "contradicts" list \
-evidence ids. Evidence contradicts a cause only if it could hardly be as it is with that cause. \
+evidence ids. "supports" lists everything that changed and fits this cause, from logs, metrics and changes \
+alike, and not only the best piece: a cause that rests on one kind of evidence stays a guess. Leave out what \
+merely happened at the same time. Evidence contradicts a cause only if it could hardly be as it is with that cause. \
 So a measurement that did not change contradicts only a cause that would have had to change it. \
 Another change that is unrelated or came later does not. A cause comes before its effect. Do not list a consequence as a cause. If the evidence \
 does not point to a cause, return none.

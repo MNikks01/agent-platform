@@ -2,8 +2,11 @@ import { z } from 'zod';
 
 /** What the Supervisor returns. The web app shows it. */
 
-/** How certain a report is of a passage. Set by code. `conflicting`: its sources contradict each other. */
-export const grade = z.enum(['verified', 'probable', 'unverified', 'conflicting']);
+/**
+ * How certain a report is of a passage. Set by code, never by the model. `conflicting`: its sources
+ * contradict each other. `missing`: a part of the task has no report.
+ */
+export const grade = z.enum(['verified', 'probable', 'unverified', 'conflicting', 'missing']);
 export type Grade = z.output<typeof grade>;
 
 export const supervisorReport = z.object({
@@ -30,14 +33,20 @@ export const supervisorReport = z.object({
   summary: z.string(),
   /** What the reports themselves call a guess or disputed, collected by code. Absent in older reports. */
   cautions: z.array(z.string()).optional(),
-  /** Each rests on a passage that code found in the report of the subtask named. */
+  /** Each rests on passages that code took from the reports. Only one that is `missing` has none. */
   findings: z.array(
     z.object({
       text: z.string(),
       /** The weakest grade of its passages. Absent in older reports. */
       grade: grade.optional(),
       evidence: z.array(
-        z.object({ subtask: z.string(), quote: z.string(), grade: grade.optional() }),
+        z.object({
+          subtask: z.string(),
+          quote: z.string(),
+          grade: grade.optional(),
+          /** Where it stands in the report of that run, such as `causes.0.statement`. */
+          place: z.string().optional(),
+        }),
       ),
     }),
   ),

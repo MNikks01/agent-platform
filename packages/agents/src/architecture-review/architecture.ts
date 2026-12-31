@@ -8,6 +8,7 @@ import {
   path,
   repositoryTools,
   repositoryUrl,
+  type RepositoryAccess,
   type SandboxAdapter,
 } from '../shared/repository.ts';
 import { hideSecrets } from '../shared/secrets.ts';
@@ -27,7 +28,8 @@ const LAST_TURNS = 3;
 const input = z.object({
   repository: repositoryUrl.meta({
     title: 'Repository',
-    description: 'A public GitHub repository, such as https://github.com/owner/name.',
+    description:
+      'On GitHub, such as https://github.com/owner/name. A private one needs the GitHub connection under Settings.',
     maxLength: 200,
   }),
   ref: gitRef.default('HEAD').meta({ title: 'Branch, tag or commit', maxLength: 200 }),
@@ -56,13 +58,16 @@ type State = z.output<typeof state>;
 
 export interface ArchitectureAdapters {
   sandbox: SandboxAdapter;
+  /** For repositories that not everybody may read. */
+  access?: RepositoryAccess;
 }
 
 export function createArchitectureAgent({
   sandbox = noSandbox,
+  access,
 }: Partial<ArchitectureAdapters> = {}) {
   // Only what reads. The others, which change and run things, do not exist for this agent.
-  const { open, isolate, search, read, locate, close } = repositoryTools(sandbox);
+  const { open, isolate, search, read, locate, close } = repositoryTools(sandbox, access);
   const measure = structureTool(sandbox);
   /** What the model sees. The sandbox is filled in by code. */
   const offered = { search, read };
@@ -83,7 +88,7 @@ export function createArchitectureAgent({
 
   return defineAgent({
     id: 'architecture-review',
-    version: '1',
+    version: '2',
     name: 'Architecture Review',
     description:
       'Shows how a public repository is built, what in its design will cause trouble, and which decisions are open. Every finding quotes the code behind it. It only reads.',
@@ -97,6 +102,7 @@ export function createArchitectureAgent({
       'Finding single bugs or repairing anything. Software Engineering does that',
       'Measuring speed or load. It reads code and runs none',
     ],
+    data: { readsPrivate: true, asksOutside: false },
     input,
     state,
     output: architectureReport,

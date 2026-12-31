@@ -9,6 +9,11 @@ Describe the symptom, when it began if you know, and how many minutes to look at
 serves as comparison. After a fix, use the button for checking again on the report: it repeats the queries without a
 model and says whether what changed is over.
 
+**From alerts.** Under Settings, "Start from alerts" makes a key for your Prometheus Alertmanager and shows the
+receiver to add there. Choose there which alerts it sends. One group of alerts is one incident: messages that repeat
+join it, and it starts one run. The run looks at the hour that begins 30 minutes before the first alert. An incident
+ends when Alertmanager says so, or after 24 hours without a word. Alerts start at most 10 runs an hour.
+
 Read "strong" as "look here first", never as a proven cause.
 
 ## Integrations
@@ -44,6 +49,9 @@ in `INTEGRATION_NETWORKS`. Sign-in details need HTTPS, except on such a network.
 
 - **Nothing changed, says the report:** the incident may have begun before the time compared with. Give an earlier
   start, or a longer time.
+- **An alert started no run:** Settings give the reason next to the incident. If the incident is not listed at all,
+  look into the log of Alertmanager. 401 means that the key is not the present one, 413 that a message is larger than
+  256 KB, so group alerts more finely.
 - **"Monitoring stopped":** every series ends early. Repair monitoring first; the report cannot see the rest.
 - **Checking again says "unclear":** measurements are missing or old. Wait some minutes and check again.
 

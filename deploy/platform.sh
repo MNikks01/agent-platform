@@ -21,7 +21,11 @@ say() { echo "platform: $*"; }
 fail() { say "$*" >&2; exit 1; }
 setting() { sed -n "s/^$1=//p" .env | tail -1; }
 current() { cat .version 2>/dev/null || true; }
-compose() { VERSION=${VERSION:-$(current)} docker compose --env-file .env -f compose.yml "$@"; }
+compose() {
+  local files=(-f compose.yml)
+  [ "$(setting FUNNEL)" != on ] || files+=(-f compose.funnel.yml)
+  VERSION=${VERSION:-$(current)} docker compose --env-file .env "${files[@]}" "$@"
+}
 psql() { compose exec -T postgres psql -U postgres -v ON_ERROR_STOP=1 -q "$@"; }
 is_ready() {
   # Without Redis the API answers "degraded". It keeps working, but it is not what a deployment should end with.
@@ -62,10 +66,19 @@ MAIL_FROM="Agent Platform <no-reply@$1>"
 ANTHROPIC_API_KEY=
 OPENAI_API_KEY=
 OPENROUTER_API_KEY=
+# Free, for tests: they may keep what they are sent.
+NVIDIA_API_KEY=
+GEMINI_API_KEY=
+# Suggested when somebody starts an agent. Name one that has a key above.
+DEFAULT_MODEL=anthropic/claude-sonnet-5-6
 # Prices of further models: <provider>/<model>=<dollars per million tokens in>:<out>, with commas.
 MODEL_PRICES=
 TAVILY_API_KEY=
+# One sandbox service: E2B, or all three of Vercel.
 E2B_API_KEY=
+VERCEL_SANDBOX_TOKEN=
+VERCEL_SANDBOX_TEAM_ID=
+VERCEL_SANDBOX_PROJECT_ID=
 # A bucket with object lock, for copies of the audit log that nobody can change. Without one, whoever runs
 # this server can rewrite the log unnoticed. If you accept that, write AUDIT_ARCHIVE=off.
 AUDIT_ARCHIVE=required
@@ -74,6 +87,8 @@ AUDIT_ARCHIVE_REGION=us-east-1
 AUDIT_ARCHIVE_ACCESS_KEY_ID=
 AUDIT_ARCHIVE_SECRET_ACCESS_KEY=
 AUDIT_ARCHIVE_DAYS=365
+# "on" for a test site behind Tailscale instead of a server with its own address, see docs/deployment.md.
+FUNNEL=off
 # Called after each good check, and with /fail added after a bad one (healthchecks.io understands this).
 ALERT_URL=
 TEXT
@@ -142,6 +157,17 @@ select count(*) from agent_execution where finished_at is null
 SQL
 }
 
+# What is in progress. Runs go on after the start, and approvals keep their time limit.
+in_progress() {
+  psql -d platform -At <<'SQL'
+select format('%s runs are open. %s approvals wait for a person. %s calls to models have no known cost yet, at most $%s',
+  (select count(*) from agent_execution where finished_at is null),
+  (select count(*) from approval where status = 'PENDING' and expires_at > now()),
+  count(*), round(coalesce(sum(cost_micro_usd), 0) / 1000000.0, 2))
+from usage_record u join agent_execution e on e.id = u.execution_id where u.is_estimate and e.finished_at is null
+SQL
+}
+
 deploy() {
   [ $# -eq 1 ] || usage
   local new=$1 old lost
@@ -152,6 +178,7 @@ deploy() {
   VERSION=$new compose pull --quiet --policy missing || fail "version $new cannot be fetched"
   VERSION=$new compose up --detach --wait postgres redis
   if [ -n "$old" ]; then
+    say "$(in_progress || echo 'could not count what is in progress')"
     if lost=$(ending "$new"); then
       [ "$lost" = 0 ] || say "$lost unfinished runs belong to other versions of their agents and will end. Ctrl+C stops here"
       [ "$lost" = 0 ] || sleep "${GRACE_SECONDS:-10}"
@@ -242,7 +269,8 @@ check() {
     case $state in healthy | running) ;; *) add "$service is $state" ;; esac
   done
   is_ready || add 'the site does not answer over HTTPS'
-  openssl s_client -connect 127.0.0.1:443 -servername "$(setting API_DOMAIN)" </dev/null 2>/dev/null |
+  # Tailscale renews its own.
+  [ "$(setting FUNNEL)" = on ] || openssl s_client -connect 127.0.0.1:443 -servername "$(setting API_DOMAIN)" </dev/null 2>/dev/null |
     openssl x509 -noout -checkend "$((${CERTIFICATE_DAYS:-10} * 86400))" >/dev/null 2>&1 ||
     add 'the certificate is about to expire'
   used=$(df -P . | awk 'NR == 2 { print int($5) }')

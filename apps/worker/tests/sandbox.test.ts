@@ -6,6 +6,7 @@ import { promisify } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createE2bSandbox } from '../src/sandbox.ts';
+import { createVercelSandbox } from '../src/vercel-sandbox.ts';
 
 /**
  * A repository that attacks the machine it runs on. The network is a real one, closed to the world:
@@ -115,6 +116,30 @@ it('leaves a hostile repository no way out after the installation, and nothing t
   await tools.close.execute({ sandboxId }, context);
 });
 
+it('leaves no trace of the key with which a private repository was fetched', async () => {
+  const token = randomUUID();
+  let used = 0;
+  const from = repositoryTools(adapter, {
+    readKey: () =>
+      Promise.resolve({
+        token,
+        revoke: () => {
+          used++;
+          return Promise.resolve();
+        },
+      }),
+  });
+  const id = await open('flood', from);
+  expect(used).toBe(1);
+  const pair = Buffer.from(`x-access-token:${token}`).toString('base64');
+  // The pattern is put together inside, or this search would find itself.
+  const [start, end] = [pair.slice(0, 20), pair.slice(20)];
+  const look = `p=${start}; p=\${p}${end}; grep -rlsF -e "$p" ~ /tmp /proc/[0-9]*/environ | wc -l; ls ~/repo/.git/config | wc -l`;
+  const { stdout } = await adapter.exec(id, look, { signal: context.signal, timeoutMs: 30_000 });
+  expect(stdout.trim().split(/\s+/)).toEqual(['0', '1']);
+  await adapter.destroy(id);
+});
+
 it('refuses to go on when the network did not go away', async () => {
   const broken: SandboxAdapter = { ...adapter, disconnect: () => Promise.resolve() };
   const from = repositoryTools(broken);
@@ -149,17 +174,31 @@ it('cuts a flood of output, and keeps its end', async () => {
   await tools.close.execute({ sandboxId }, context);
 });
 
-/** Only this proves anything about the real service. It needs a key, and uses a little of its credit. */
-const key = process.env.E2B_API_KEY;
-describe.skipIf(!key)('the real sandbox service', () => {
-  it('is cut off for good, holds no secrets and ends', async () => {
-    const real = createE2bSandbox(key!);
+/** Only this proves anything about a real service. It needs a key, and uses a little of its credit. */
+const {
+  E2B_API_KEY,
+  VERCEL_SANDBOX_TOKEN,
+  VERCEL_SANDBOX_TEAM_ID: teamId = '',
+  VERCEL_SANDBOX_PROJECT_ID: projectId = '',
+} = process.env;
+describe.each([
+  { name: 'E2B', key: E2B_API_KEY, connect: createE2bSandbox },
+  {
+    name: 'Vercel',
+    key: VERCEL_SANDBOX_TOKEN,
+    connect: (token: string) => createVercelSandbox({ token, teamId, projectId }),
+  },
+])('the real sandbox service $name', ({ key, connect }) => {
+  it.skipIf(!key)('is cut off for good, holds no secrets and ends', async () => {
+    const real = connect(key!);
     const own = repositoryTools(real);
     const { signal } = context;
     const id = await real.create({ signal });
     const run = (script: string) => real.exec(id, script, { signal, timeoutMs: 30_000 });
     try {
       await run('mkdir -p repo');
+      await real.write(id, 'repo/new/file.txt', 'written', { signal });
+      expect((await run('cat ~/repo/new/file.txt')).stdout).toBe('written');
       expect((await run('curl -s -m 10 -o /dev/null https://registry.npmjs.org/')).exitCode).toBe(
         0,
       );

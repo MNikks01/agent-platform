@@ -5,7 +5,8 @@ import { useParams } from 'next/navigation';
 import { AgentSettings } from '../../../../../components/agent-settings.tsx';
 import { RunsTable } from '../../../../../components/runs-table.tsx';
 import { Abilities, StartRun } from '../../../../../components/start-run.tsx';
-import { Bullets, Failure, Loading } from '../../../../../components/ui.tsx';
+import { AgentSign } from '../../../../../components/icons.tsx';
+import { Bullets, Failure, Loading, PageHead } from '../../../../../components/ui.tsx';
 import { api, type Execution, type Page } from '../../../../../lib/api.ts';
 import { useAgents, useCan } from '../../../../../lib/queries.ts';
 
@@ -28,15 +29,17 @@ export default function AgentPage() {
   const history = runs.data?.data ?? [];
   return (
     <>
-      <h1>{agent.name}</h1>
-      <p className="mt-3 mb-8 max-w-prose">{agent.description}</p>
+      <div className="flex gap-5">
+        <AgentSign agentId={agent.id} />
+        <PageHead title={agent.name}>{agent.description}</PageHead>
+      </div>
       <div className="mb-12 grid gap-8 md:grid-cols-2">
         <Bullets heading="h2" title="What it is for" items={agent.isFor} />
         <Bullets heading="h2" title="What it is not for" items={agent.isNotFor} />
       </div>
-      <div className="grid gap-12 xl:grid-cols-[minmax(0,36rem)_minmax(0,1fr)]">
+      <div className="grid items-start gap-x-12 gap-y-10 xl:grid-cols-[minmax(0,38rem)_minmax(0,1fr)]">
         {canRun ? (
-          <section aria-labelledby="start">
+          <section aria-labelledby="start" className="panel">
             <h2 id="start" className="mb-4">
               Start a run
             </h2>

@@ -2,6 +2,7 @@
 import type { EngineeringReport as Report } from '@platform/contracts';
 import { useState } from 'react';
 import { saveFile } from '../../lib/save-file.ts';
+import { PatchText } from '../../components/patch-text.tsx';
 import { Bullets, Button, Json } from '../../components/ui.tsx';
 
 const OUTCOME: Record<Report['outcome'], string> = {
@@ -34,6 +35,17 @@ export function EngineeringReport({ report }: { report: Report }) {
         </p>
         {works && <p>{PROOF[report.kind ?? 'fix'][reproduced ? 'shown' : 'notShown']}</p>}
         <p className="whitespace-pre-line">{report.summary}</p>
+        {report.pullRequest && (
+          <p>
+            {report.pullRequest.url ? (
+              <a href={report.pullRequest.url} target="_blank" rel="noreferrer noopener">
+                Open the pull request on GitHub
+              </a>
+            ) : (
+              `No pull request was opened: ${report.pullRequest.problem}.`
+            )}
+          </p>
+        )}
       </div>
       <Bullets title="Look at this before you use the patch" items={report.warnings ?? []} />
       {concerns.length > 0 && (
@@ -73,18 +85,6 @@ function TestRun({ title, run }: { title: string; run: Report['before'] }) {
   );
 }
 
-/** The first character of each line says what it is; colour only repeats it. */
-const lineClass = (line: string) =>
-  /^(diff|index|---|\+\+\+|new|deleted|similarity|rename)/.test(line)
-    ? 'text-soft'
-    : line.startsWith('+')
-      ? 'text-good'
-      : line.startsWith('-')
-        ? 'text-bad'
-        : line.startsWith('@@')
-          ? 'text-soft'
-          : '';
-
 function Patch({ patch }: { patch: string }) {
   const [copied, setCopied] = useState<boolean>();
   const download = () => saveFile('change.patch', patch, 'text/x-patch');
@@ -108,18 +108,7 @@ function Patch({ patch }: { patch: string }) {
           {copied === false && 'The browser did not allow copying. Download it instead.'}
         </span>
       </div>
-      <pre
-        tabIndex={0}
-        role="region"
-        aria-label="Patch"
-        className="max-h-[40rem] overflow-auto rounded-md border border-line p-3 font-mono text-sm"
-      >
-        {patch.split('\n').map((line, index) => (
-          <span key={index} className={`block min-h-5 ${lineClass(line)}`}>
-            {line}
-          </span>
-        ))}
-      </pre>
+      <PatchText patch={patch} />
       <p className="mt-2 text-sm text-soft">
         Apply it in your copy with <code>git apply change.patch</code>. Read it first.
       </p>

@@ -34,10 +34,11 @@ why each gives equal safety for less work. Any of them can be reversed; the last
 
 ## Left out of Incident Response for now
 
-- **Detecting incidents.** A person starts an investigation. Prometheus already evaluates alert rules and
-  does it better than polling from here would; taking in its alerts is step 3.3c.
-- **A status, severity and list of open incidents.** A run is the incident record. More makes sense once
-  alerts open incidents by themselves.
+- **Detecting incidents.** Prometheus already evaluates alert rules and does it better than polling from here
+  would. Its Alertmanager reports alerts, and each incident starts one investigation. Other senders, such as
+  PagerDuty or Grafana's own alerting, come when someone uses them.
+- **A status and severity to maintain.** Settings list the latest incidents from alerts, and Alertmanager
+  says when one is over. The run is the record; assigning and closing incidents is what on-call tools do.
 - **"Confirmed" causes.** The agent only reads, so it can measure that something changed, but not prove why.
   Measurements are shown as findings; causes are at most "well supported".
 - **Carrying out a fix.** The brief wants recommendations only at first.
@@ -46,8 +47,9 @@ why each gives equal safety for less work. Any of them can be reversed; the last
 
 - **CloudTrail**, although it was planned first. No AWS account is at hand, so it could not be validated.
   Sign-in logs in Loki could be, and the connection already existed.
-- **Carrying out containment.** The brief wants recommendations first. Nothing here could be contained yet:
-  the agent has no connection that may change anything.
+- **Other containment than ending sessions.** It can end a member's sessions in the workspace that asks. Ending
+  them everywhere, or locking an account, would let one workspace act on another, because an account belongs to
+  the person. Blocking addresses or accounts in other systems needs a connection that nobody has asked for.
 - **Geography and threat feeds.** Both need a data source with its own upkeep. A new address is noticed
   without them.
 
@@ -58,7 +60,10 @@ why each gives equal safety for less work. Any of them can be reversed; the last
 - **Helm charts.** Rendering one runs its templates, which belongs in the sandbox. What a chart installed is
   seen in the cluster.
 - **Cloud costs.** See the proposal below.
-- **Changing anything.** The brief wants read-only access first.
+- **Other changes than a restart.** A restart is the first: it needs little, does the least harm, and its
+  success can be measured. Bringing out an image, going back and scaling stay plans for a person until
+  somebody uses the restart and wants more. The agent does not propose a restart by itself; a person names
+  the workload.
 
 ## Left out of the interface
 
@@ -76,6 +81,10 @@ why each gives equal safety for less work. Any of them can be reversed; the last
   way to upgrade. The choice is E2B: its free plan needs no card and stops when the credit is used,
   outbound network can be switched off per sandbox, and upgrading changes the plan, not the code. It sits
   behind an interface shared by the agents that work on repositories, so the provider can be replaced.
+- **Vercel Sandbox next to E2B** (30 December 2026). E2B asks the owner's account for 5 dollars, and nothing may cost
+  money until the product is ready. Vercel's free plan includes 5 processor hours a month and stops instead of
+  charging. Each sandbox is a small virtual machine, and its network can be closed while it runs. The plan is for
+  personal, non-commercial use, so a live product needs another plan or E2B. An installation sets up one of the two.
 
 - **All five agents are built** (27 December 2026), in the order of the brief. The proposal to stop after
   two for now is settled by "let's continue with next".

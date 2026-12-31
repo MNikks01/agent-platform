@@ -1,10 +1,16 @@
-import { roleHasPermission, type AgentSettings, type Permission } from '@platform/contracts';
+import {
+  roleHasPermission,
+  type AgentEvaluations,
+  type AgentSettings,
+  type Permission,
+} from '@platform/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { useParams } from 'next/navigation';
 import {
   api,
   type Agent,
   type Approval,
+  type AlertOverview,
   type Integration,
   type Page,
   type PerformanceSummary,
@@ -93,6 +99,16 @@ export function usePerformance(days: number, filter: { agentId: string; provider
   });
 }
 
+/** The results come with the release, so they never change while the page is open. */
+export function useEvaluations() {
+  return useQuery({
+    queryKey: ['evaluations'],
+    queryFn: () => api<{ data: AgentEvaluations[] }>('GET', '/evaluations'),
+    select: ({ data }) => data,
+    staleTime: Infinity,
+  });
+}
+
 /** Read again on every visit, because an admin may have turned the agent off since. */
 export function useAgentSettings(agentId: string) {
   const id = useWorkspaceId();
@@ -101,6 +117,16 @@ export function useAgentSettings(agentId: string) {
     queryFn: () => api<{ data: AgentSettings[] }>('GET', `/workspaces/${id}/agent-settings`),
     select: ({ data }) => data.find((settings) => settings.agentId === agentId),
     staleTime: 0,
+  });
+}
+
+export function useAlerts() {
+  const id = useWorkspaceId();
+  return useQuery({
+    queryKey: ['alerts', id],
+    queryFn: () => api<{ data: AlertOverview }>('GET', `/workspaces/${id}/alerts`),
+    select: ({ data }) => data,
+    refetchInterval: 60_000,
   });
 }
 

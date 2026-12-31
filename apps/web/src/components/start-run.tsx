@@ -5,7 +5,8 @@ import { useRouter } from 'next/navigation';
 import { useRef, type ReactNode } from 'react';
 import { api, type Agent, type Execution } from '../lib/api.ts';
 import { VERDICT_LABEL } from '../lib/describe.ts';
-import { useAgentSettings, useWorkspaceId } from '../lib/queries.ts';
+import { passed, testedModels } from '../lib/evaluations.ts';
+import { useAgentSettings, useEvaluations, useWorkspaceId } from '../lib/queries.ts';
 import { InputFields, readInput } from './input-form.tsx';
 import { Button, Failure } from './ui.tsx';
 
@@ -54,6 +55,7 @@ export function StartRun({ agent, children }: { agent: Agent; children?: ReactNo
               It uses <code>{settings.model}</code>, as set for this workspace.
             </p>
           )}
+          {'model' in fields && <TestedModels agent={agent} chosen={settings?.model ?? null} />}
           <Failure error={start.error} />
           <Button type="submit" kind="primary" disabled={start.isPending}>
             Start run
@@ -61,6 +63,34 @@ export function StartRun({ agent, children }: { agent: Agent; children?: ReactNo
         </>
       )}
     </form>
+  );
+}
+
+/** Nobody knows how well an agent does with a model it was not tested with, so the form says which were. */
+function TestedModels({ agent, chosen }: { agent: Agent; chosen: string | null }) {
+  const { data } = useEvaluations();
+  if (!data) return null;
+  const runs = data.find(({ agentId }) => agentId === agent.id)?.runs ?? [];
+  const tested = testedModels(runs, agent.version);
+  return (
+    <div className="max-w-prose space-y-1 text-sm text-soft">
+      {chosen && !tested.some(({ model }) => model === chosen) && (
+        <p className="text-wait">This version was not tested with {chosen}.</p>
+      )}
+      <p>
+        {tested.length
+          ? 'This version was tested only with these models:'
+          : 'This version was not tested with any real model.'}
+      </p>
+      <ul>
+        {tested.map((run) => (
+          <li key={run.model}>
+            <code className="break-words">{run.model}</code>, {passed(run)} of {run.cases.length}{' '}
+            cases passed
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -72,11 +102,11 @@ export function Abilities({ agent }: { agent: Agent }) {
   return (
     <section aria-labelledby="tools">
       <h2 id="tools">What {agent.name} can do</h2>
-      <ul className="mt-4 space-y-4">
+      <ul className="mt-3 divide-y divide-line">
         {tools.map((tool) => {
           const verdict = decide(mode, tool);
           return (
-            <li key={tool.name}>
+            <li key={tool.name} className="py-3">
               <p>{tool.description}</p>
               <p className={`text-sm ${verdict === 'approve' ? 'text-wait' : 'text-soft'}`}>
                 {VERDICT_LABEL[verdict]}

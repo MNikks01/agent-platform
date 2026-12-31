@@ -2,6 +2,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { useEffect, useSyncExternalStore } from 'react';
+import { EntryLayout } from '../../../components/entry-layout.tsx';
 import { Button, Failure } from '../../../components/ui.tsx';
 import { api } from '../../../lib/api.ts';
 
@@ -35,7 +36,7 @@ export default function AcceptInvitation() {
   const saved = new URLSearchParams(link);
   const invitation = saved.get('workspace') && saved.get('token') ? saved : undefined;
   return (
-    <main className="mx-auto w-full max-w-md px-5 py-16 sm:py-24">
+    <EntryLayout>
       {invitation ? (
         <>
           <h1>Join the workspace</h1>
@@ -59,6 +60,6 @@ export default function AcceptInvitation() {
           <p className="mt-4">Open the link from the email again, or ask for a new invitation.</p>
         </>
       )}
-    </main>
+    </EntryLayout>
   );
 }

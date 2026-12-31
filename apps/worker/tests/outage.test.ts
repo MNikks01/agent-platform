@@ -2,11 +2,12 @@ import {
   defineAgent,
   recoverExecutions,
   runExecution,
+  type FailedRecoveries,
   type RuntimeDependencies,
 } from '@platform/agent-runtime';
 import { schema, withContext } from '@platform/database';
 import { createGuard, createNotifier, createQueues } from '@platform/messaging';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { Redis } from 'ioredis';
 import { setTimeout as delay } from 'node:timers/promises';
 import pg from 'pg';
@@ -44,6 +45,7 @@ const busy = (steps: number, ms: number) =>
     description: 'test',
     isFor: [],
     isNotFor: [],
+    data: { readsPrivate: false, asksOutside: false },
     input: z.object({}),
     state: z.object({ left: z.number() }),
     output: z.unknown(),
@@ -127,14 +129,33 @@ it('recovers the other runs when one cannot be recovered', async () => {
   try {
     const deps = dependencies(agent);
     const error = vi.fn();
-    await recoverExecutions({ ...deps, log: { ...deps.log, error } }, 60_000);
+    const failing: FailedRecoveries = new Map();
+    const recover = () =>
+      recoverExecutions({ ...deps, log: { ...deps.log, error } }, 60_000, failing);
+    await recover();
     expect(await Promise.all(ids.map(statusOf))).toEqual(['RUNNING', 'QUEUED', 'QUEUED']);
     expect(error).toHaveBeenCalledWith(
       expect.objectContaining({ executionId: ids[0] }),
       'could not recover a run',
     );
+    // It rests, and rests longer after each failure.
+    await recover();
+    expect(error).toHaveBeenCalledTimes(1);
+    failing.set(ids[0]!, { failures: 3, until: 0 });
+    await recover();
+    expect(error).toHaveBeenLastCalledWith(
+      expect.objectContaining({ failures: 4, pauseMs: 40_000 }),
+      'could not recover a run',
+    );
+    const { rows } = await r.db.execute(sql`select * from count_open_executions()`);
+    expect(rows).toContainEqual(expect.objectContaining({ status: 'RUNNING' }));
+    await admin.query('drop trigger refuse on agent_execution');
+    failing.set(ids[0]!, { failures: 4, until: 0 });
+    await recover();
+    expect(await statusOf(ids[0]!)).toBe('QUEUED');
+    expect(failing.size).toBe(0);
   } finally {
-    await admin.query('drop trigger refuse on agent_execution; drop function refuse()');
+    await admin.query('drop function refuse() cascade');
     await admin.end();
   }
 });

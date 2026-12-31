@@ -1,4 +1,5 @@
-import { createRegistry } from '@platform/agent-runtime';
+import { createRegistry, type AgentRegistry } from '@platform/agent-runtime';
+import { z } from 'zod';
 import { createArchitectureAgent, type ArchitectureAdapters } from './architecture-review/index.ts';
 import { createResearchAgent, type ResearchAdapters } from './deep-research/index.ts';
 import { createDevopsAgent, type DevopsAdapters } from './devops/index.ts';
@@ -39,7 +40,7 @@ export function createAgents(adapters: AgentAdapters = {}) {
     architecture,
     // Not the Security Analyst: whoever may read a run of the supervisor could read its results there.
     createSupervisor([
-      { agent: research, textField: 'question', asksOutside: true },
+      { agent: research, textField: 'question' },
       { agent: engineering, textField: 'task' },
       { agent: incident, textField: 'description' },
       { agent: devops, textField: 'request' },
@@ -47,5 +48,17 @@ export function createAgents(adapters: AgentAdapters = {}) {
     ]),
   ]);
 }
+
+/** The same agents, with the model that this installation suggests when nobody names one. */
+export const withDefaultModel = (agents: AgentRegistry, model: string) =>
+  createRegistry(
+    [...agents.values()].map((agent) => {
+      if (!(agent.input instanceof z.ZodObject) || !('model' in agent.input.shape)) return agent;
+      const field = agent.input.shape.model as z.ZodDefault<z.ZodString>;
+      // A copy from the field, so that its title and limits stay as the agent wrote them.
+      const suggested = field.unwrap().default(model).meta(field.meta()!);
+      return { ...agent, input: agent.input.safeExtend({ model: suggested }) };
+    }),
+  );
 
 export { evaluationResults } from './evaluation-results.ts';

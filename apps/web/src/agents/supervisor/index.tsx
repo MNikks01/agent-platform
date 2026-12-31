@@ -26,6 +26,7 @@ const GRADE: Record<Grade, [label: string, className: string]> = {
   probable: ['Probable', 'text-soft'],
   unverified: ['Not verified', 'text-wait'],
   conflicting: ['Conflicting', 'text-bad'],
+  missing: ['Missing', 'text-bad'],
 };
 
 export function Result({ value }: { value: unknown }) {
@@ -47,7 +48,7 @@ export function Result({ value }: { value: unknown }) {
       <div className="max-w-prose space-y-3">
         <p className="text-lg font-semibold">{HEADLINE[report.outcome]}</p>
         <p className="whitespace-pre-line">{report.summary}</p>
-        {report.findings.length > 0 && (
+        {report.findings.some(({ evidence }) => evidence.length) && (
           <p className="text-sm text-soft">A model wrote this summary from the reports below.</p>
         )}
       </div>
@@ -57,9 +58,9 @@ export function Result({ value }: { value: unknown }) {
         <section>
           <h3 className="mb-1">Findings</h3>
           <p className="mb-4 max-w-prose text-sm text-soft">
-            Every quotation was found in the report it names. The grade says how certain that report
-            is of the weakest passage quoted, and not whether the sentence of the model follows from
-            it.
+            Code took every quotation from the report it names. The grade says how certain that
+            report is of the weakest passage quoted, and not whether the sentence of the model
+            follows from it.
           </p>
           <ol className="space-y-6">
             {report.findings.map(({ text, evidence, grade }, index) => (

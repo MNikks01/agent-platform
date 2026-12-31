@@ -1,4 +1,5 @@
 import type { Grade } from '@platform/contracts';
+import type { Passage } from './passages.ts';
 import { standsIn } from './plan.ts';
 
 /** How certain a report is of its own sentences. Code reads it from the place where a sentence stands. */
@@ -71,10 +72,10 @@ function* placesOf(value: unknown, quote: string, path: string[] = []): Generato
   } else if (standsIn(value, quote)) yield path;
 }
 
-/** The grade of a passage. Where it stands more than once, the most careful place counts. */
-export function gradeOf(agentId: string, report: unknown, quote: string): Grade {
+/** The grade of a passage. Where its text stands more than once, the most careful place counts. */
+export function gradeOf(agentId: string, report: unknown, { path, text }: Passage): Grade {
   const rule = Object.hasOwn(RULES, agentId) ? RULES[agentId]! : () => 'unverified' as const;
-  const places = [...placesOf(report, quote)].filter(({ length }) => length > 0) as Path[];
+  const places = [path, ...placesOf(report, text)].filter(({ length }) => length > 0) as Path[];
   return weakest(places.map((path) => rule(path, report as Record<string, unknown>)));
 }
 

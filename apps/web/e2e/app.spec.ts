@@ -150,6 +150,40 @@ test('settings save, and a forgotten password can be replaced', async ({ page })
   await page.getByRole('button', { name: 'Remove Prometheus' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Remove Prometheus' }).click();
   await expect(page.getByText('Not connected, so metrics are not available.')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Make a key' }).click();
+  const key = await page.getByLabel('Key', { exact: true }).innerText();
+  await expect(page.getByLabel('Receiver')).toContainText('/api/v1/alerts/alertmanager');
+  const sent = await fetch('http://localhost:4000/api/v1/alerts/alertmanager', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      version: '4',
+      groupKey: 'checkout',
+      status: 'firing',
+      alerts: [
+        {
+          status: 'firing',
+          labels: { alertname: 'HighErrorRate' },
+          startsAt: new Date().toISOString(),
+          fingerprint: 'a',
+        },
+      ],
+    }),
+  });
+  expect(sent.status).toBe(202);
+  await inspect(page, 'alert-key');
+  await page.reload();
+  await expect(page.getByText(/Runs start in the name of Pia/)).toBeVisible();
+  await expect(page.getByLabel('Key', { exact: true })).toBeHidden();
+  await inspect(page, 'alerts');
+  await page.getByRole('link', { name: 'HighErrorRate' }).click();
+  await expect(page.getByText(/Alertmanager reported 1 firing alert/).first()).toBeVisible();
+  await page.getByRole('link', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Turn off' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Turn off' }).click();
+  await expect(page.getByText('Off. No alert starts a run.')).toBeVisible();
+
   await startRun(page, 'approval');
   await page.getByRole('button', { name: 'Approve once' }).click();
   await expect(page.getByText('Someone else must approve this request')).toBeVisible();
@@ -281,6 +315,34 @@ test('an engineering report shows the patch and what the tests proved', async ({
   await showInstead(page, 'software-engineering', { ...report, kind: 'change', reproduced: false });
   await page.reload();
   await expect(page.getByText('not that anything new does')).toBeVisible();
+  const url = 'https://github.com/seed/pager/pull/5';
+  await showInstead(page, 'software-engineering', {
+    ...report,
+    pullRequest: { url, problem: null },
+  });
+  await page.reload();
+  await expect(page.getByRole('link', { name: 'Open the pull request' })).toHaveAttribute(
+    'href',
+    url,
+  );
+});
+
+test('an approval shows a patch line by line, next to the other values', async ({ page }) => {
+  await signIn(page, await signUp(page, 'Lin'));
+  await newWorkspace(page);
+  await startRun(page, 'approval');
+  await expect(page.getByText('Waiting for approval')).toBeVisible();
+  await page.route(/\/approvals\?(limit|status)=/, async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as { data: object[] };
+    const parameters = { base: 'main', patch: '--- a/a.js\n+++ b/a.js\n-old\n+new\n' };
+    const data = body.data.map((item) => ({ ...item, tool: 'repository.propose', parameters }));
+    await route.fulfill({ response, json: { ...body, data } });
+  });
+  await page.getByRole('link', { name: /Approvals/ }).click();
+  await expect(page.getByRole('region', { name: 'Parameters' })).toContainText('"base": "main"');
+  await expect(page.getByRole('region', { name: 'Patch' })).toContainText('+new');
+  await inspect(page, 'approval-patch');
 });
 
 test('a code review shows each finding with its code and place', async ({ page }) => {
@@ -448,12 +510,17 @@ test('a joint report links every run behind it, and shows what is missing', asyn
       {
         text: 'A cache may fill the memory.',
         grade: 'unverified',
-        evidence: [{ subtask: 'cluster', quote: 'The cache may be the cause' }],
+        evidence: [{ subtask: 'cluster', quote: 'The cache may be the cause', place: 'summary' }],
+      },
+      {
+        text: 'Software Engineering gave no report on "Find the cause in the code."',
+        grade: 'missing',
+        evidence: [],
       },
     ],
     conflicts: [{ about: 'When it began', between: ['cluster', 'code'] }],
     open: ['Which part of the program needs the memory'],
-    gaps: ['Software Engineering gave no report.'],
+    gaps: [],
   };
   await showInstead(page, 'supervisor', report);
   await page.reload();
@@ -465,6 +532,7 @@ test('a joint report links every run behind it, and shows what is missing', asyn
   await expect(page.getByRole('link', { name: 'Software Engineering (code)' })).toHaveCount(0);
   await expect(page.getByText('is turned off in this workspace')).toBeVisible();
   await expect(page.getByText('Not verified', { exact: true })).toBeVisible();
+  await expect(page.getByText('Missing', { exact: true })).toBeVisible();
   await expect(page.getByText('DevOps calls this a weak guess')).toBeVisible();
   await inspect(page, 'supervisor');
   await showInstead(page, 'supervisor', {
@@ -859,6 +927,76 @@ test('a DevOps report shows problems with their evidence, and a dangerous plan',
   await inspect(page, 'devops');
 });
 
+test('a restart report says what was checked and what became of the problems', async ({ page }) => {
+  await signIn(page, await signUp(page, 'Rosa'));
+  await newWorkspace(page);
+  await page.getByRole('link', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Connect Kubernetes restarts' }).click();
+  await expect(page.getByText(/may only get and patch deployments/)).toBeVisible();
+  await inspect(page, 'connect-restarts');
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await page.getByRole('button', { name: 'Connect GitHub' }).click();
+  await expect(page.getByLabel('Address')).toHaveCount(0);
+  await inspect(page, 'connect-github');
+  await page.getByLabel('App ID').fill('42');
+  await page.getByLabel('Installation ID').fill('7');
+  await page
+    .getByLabel('Private key')
+    .fill('-----BEGIN RSA PRIVATE KEY-----\nbm90IGEga2V5\n-----END RSA PRIVATE KEY-----');
+  await page.getByRole('button', { name: 'Save GitHub' }).click();
+  // Not a real key, so it is refused before GitHub is asked.
+  await expect(
+    page.getByText(/private key of the GitHub App cannot be read/).first(),
+  ).toBeVisible();
+  await startRun(page, 'ok');
+  await expect(page.getByText('Finished').first()).toBeVisible();
+  const report: DevopsReport = {
+    request: 'Restart deployment/shop/web',
+    summary: 'Deployment shop/web was restarted.',
+    cluster: {
+      namespace: 'shop',
+      checkedAt: '2026-06-01T10:05:00.000Z',
+      workloads: 2,
+      pods: 3,
+      problems: [],
+    },
+    plan: null,
+    restart: {
+      resource: 'Deployment shop/web',
+      outcome: 'finished',
+      text: 'All 2 pods are new and working.',
+      at: '2026-06-01T10:04:00.000Z',
+      checks: [
+        { state: 'warning', text: 'Not all of its pods are up to date and working at the moment.' },
+        {
+          state: 'unknown',
+          text: 'What the pods keep only in memory or on their own disk is lost.',
+        },
+      ],
+      problems: {
+        gone: [
+          {
+            kind: 'crashing',
+            title: 'A container keeps stopping',
+            resource: 'Deployment shop/web',
+          },
+        ],
+        still: [],
+        added: [],
+        isCertain: true,
+      },
+    },
+    unknowns: [],
+    followUps: [],
+  };
+  await showInstead(page, 'devops', report);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Restart of Deployment shop/web' })).toBeVisible();
+  await expect(page.getByText('All 2 pods are new and working.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'No longer found' })).toBeVisible();
+  await inspect(page, 'restart');
+});
+
 test('an admin turns an agent off, and sets a model for every run', async ({ page }) => {
   await signIn(page, await signUp(page, 'Vera'));
   await newWorkspace(page);
@@ -895,6 +1033,31 @@ test('an admin chooses what an agent may do, and sees the effect', async ({ page
   await expect(page.getByText('Asks for approval every time')).toHaveCount(0);
   await page.reload();
   await expect(settings.getByLabel('What it may do')).toHaveValue('ADVISORY');
+});
+
+test('an owner ends their own sessions through the Security Analyst and signs in again', async ({
+  page,
+}) => {
+  const email = await signUp(page, 'Una');
+  await signIn(page, email);
+  await newWorkspace(page);
+  await page.getByRole('link', { name: 'Agents' }).click();
+  await page.getByRole('link', { name: 'Security Analyst' }).click();
+  const settings = page.getByRole('form', { name: 'Settings of Security Analyst' });
+  await settings.getByLabel('What it may do').selectOption('CONTROLLED');
+  await settings.getByRole('button', { name: 'Save settings' }).click();
+  await expect(page.getByText('Asks for approval every time')).toBeVisible();
+  await page.getByLabel('Member whose sessions to end').fill(email);
+  await page.getByRole('button', { name: 'Start run' }).click();
+  await expect(page.getByRole('heading', { name: `Run sessions.end on ${email}?` })).toBeVisible();
+  await inspect(page, 'end-sessions-approval');
+  await page.getByRole('button', { name: 'Approve once' }).click();
+  // Their own session is one of those that ended.
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  await signIn(page, email);
+  await expect(page.getByText('Ended, and checked')).toBeVisible();
+  await expect(page.getByText(/The session from before no longer gets into/)).toBeVisible();
+  await inspect(page, 'end-sessions');
 });
 
 test('the overview, usage, agent and audit screens show what really happened', async ({ page }) => {
@@ -996,7 +1159,10 @@ test('the overview, usage, agent and audit screens show what really happened', a
   await inspect(page, 'agents');
   await page.getByRole('link', { name: 'DevOps' }).click();
   await expect(page.getByText('It has not run here yet.')).toBeVisible();
-  await expect(page.getByText('Changing the cluster or applying a plan')).toBeVisible();
+  await expect(
+    page.getByText('Any other change to the cluster, and applying a plan'),
+  ).toBeVisible();
+  await expect(page.getByText(/^This version was (not )?tested/)).toBeVisible();
   await inspect(page, 'agent');
   await page.getByRole('link', { name: 'Agents', exact: true }).click();
   await page.getByRole('link', { name: 'Diagnostic' }).click();
@@ -1111,4 +1277,20 @@ test('an owner deletes a workspace, then their account', async ({ page }) => {
   await expect(page).toHaveURL(/sign-in/);
   await signIn(page, email);
   await expect(page.getByText('Invalid email or password')).toBeVisible();
+});
+
+test('a form sent before the page is ready keeps the password out of the address', async ({
+  browser,
+}) => {
+  // Without scripts the browser sends the form itself, as it does while the page still loads.
+  const context = await browser.newContext({ javaScriptEnabled: false });
+  const page = await context.newPage();
+  await page.goto('/sign-in');
+  await page.getByLabel('Email').fill('early@example.com');
+  await page.getByLabel('Password').fill('correct horse battery');
+  const sent = page.waitForRequest((request) => request.isNavigationRequest());
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  expect((await sent).method()).toBe('POST');
+  expect(page.url()).not.toContain('password');
+  await context.close();
 });

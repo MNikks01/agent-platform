@@ -3,26 +3,31 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { AccountForm } from '../../../../components/account-form.tsx';
+import { Alerts } from '../../../../components/alerts.tsx';
 import { Connections } from '../../../../components/connections.tsx';
-import { Button, controlClass, Failure, Field } from '../../../../components/ui.tsx';
+import { Button, controlClass, Failure, Field, PageHead } from '../../../../components/ui.tsx';
 import { api, apiUrl } from '../../../../lib/api.ts';
 import { useCan, useWorkspace, useWorkspaceId } from '../../../../lib/queries.ts';
 
 export default function Settings() {
   return (
-    <div className="space-y-14">
-      <General />
-      <Connections />
-      {useCan('workspace:export') && <ExportWorkspace />}
-      {useCan('workspace:delete') && <DeleteWorkspace />}
-    </div>
+    <>
+      <PageHead title="Settings" />
+      <div className="max-w-3xl space-y-6">
+        <General />
+        <Connections />
+        <Alerts />
+        {useCan('workspace:export') && <ExportWorkspace />}
+        {useCan('workspace:delete') && <DeleteWorkspace />}
+      </div>
+    </>
   );
 }
 
 function ExportWorkspace() {
   const id = useWorkspaceId();
   return (
-    <section>
+    <section className="panel">
       <h2>Export this workspace</h2>
       <p className="mt-3 mb-5 max-w-prose">
         One file with its members, runs, reports, approvals, costs and audit log, one JSON object
@@ -48,18 +53,20 @@ function DeleteWorkspace() {
   const [open, setOpen] = useState(false);
   if (!open) {
     return (
-      <section>
+      <section className="panel">
         <h2>Delete this workspace</h2>
         <p className="mt-3 mb-5 max-w-prose">
           Its runs, reports, connections and audit log are erased for everyone. Export it first if
           you may need them.
         </p>
-        <Button onClick={() => setOpen(true)}>Delete workspace</Button>
+        <Button kind="danger" onClick={() => setOpen(true)}>
+          Delete workspace
+        </Button>
       </section>
     );
   }
   return (
-    <section className="max-w-lg">
+    <section className="panel">
       <AccountForm
         heading="h2"
         title="Delete this workspace"
@@ -101,7 +108,8 @@ function General() {
   if (!data) return null;
   return (
     <form
-      className="max-w-lg space-y-6"
+      aria-label="General"
+      className="panel space-y-6"
       onSubmit={(event) => {
         event.preventDefault();
         const form = new FormData(event.currentTarget);
@@ -114,7 +122,6 @@ function General() {
         });
       }}
     >
-      <h1>Settings</h1>
       <fieldset disabled={!canUpdate || save.isPending} className="space-y-6">
         <Field label="Workspace name">
           {(ids) => (

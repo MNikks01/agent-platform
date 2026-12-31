@@ -3,6 +3,7 @@ import {
   clusterProblem,
   devopsReport,
   planReview,
+  restart as restartReport,
   rollout,
   type DevopsReport,
 } from '@platform/contracts';
@@ -20,13 +21,14 @@ import { explain } from '../shared/explain.ts';
 import type { MonitoringContext } from '../shared/monitoring.ts';
 import { notConfigured } from '../shared/not-configured.ts';
 import { withoutSecrets } from '../shared/signals.ts';
+import { resourceOf, restartTools, type ClusterChanges, type Workload } from './restart.ts';
 import { IMAGE, planRollout } from './rollout.ts';
 import { reviewPlan, withoutValues } from './terraform-plan.ts';
 
 /**
  * Explains what is wrong in a Kubernetes cluster, and how dangerous a Terraform plan is. Code finds the
- * problems and rates the changes. The model explains them. Nothing here can change anything: the
- * adapter only reads, and commands in the report are for a person.
+ * problems and rates the changes. The model explains them, and commands in the report are for a person.
+ * The one change made here is a restart that a person asked for and that was approved: see restart.ts.
  */
 
 export interface Cluster {
@@ -186,7 +188,7 @@ const rolloutText = ({ kind, resource, to, checks }: z.output<typeof rollout>) =
 };
 
 const MAX_PLAN = 150_000;
-const input = z.object({
+const inputFields = z.object({
   request: z
     .string()
     .trim()
@@ -256,8 +258,26 @@ const input = z.object({
     description:
       'Its id. The same part of the cluster is read again, and the report says which problems are gone. The button on its report does the same.',
   }),
+  restart: z
+    .string()
+    .trim()
+    .regex(
+      /^(?:(?:deployment|statefulset|daemonset)\/[a-z0-9][-a-z0-9]{0,62}\/[a-z0-9][-a-z0-9.]{0,252})?$/,
+      'Write deployment/namespace/name',
+    )
+    .default('')
+    .meta({
+      title: 'Workload to restart',
+      description:
+        'Optional, such as deployment/shop/web, and on its own. An owner or admin has to approve it, and this agent has to be in the mode Controlled. It checks before and after.',
+    }),
   model: z.string().max(100).default('anthropic/claude-sonnet-5-6').meta({ title: 'Model' }),
 });
+const input = inputFields.refine(
+  ({ restart, plan, deployment, image, earlierRun }) =>
+    !restart || !(plan || deployment || image || earlierRun),
+  { path: ['restart'], error: 'Ask for a restart on its own' },
+);
 
 const state = z.object({
   request: z.string(),
@@ -269,6 +289,12 @@ const state = z.object({
   image: z.string(),
   earlierRun: z.uuid().optional(),
   since: devopsReport.shape.since,
+  restart: z.string().default(''),
+  /** What was checked before a restart, and when it was made. */
+  checked: z
+    .object({ uid: z.string(), generation: z.number(), checks: restartReport.shape.checks })
+    .optional(),
+  restartedAt: z.string().optional(),
   unknowns: z.array(z.string()),
 });
 
@@ -306,16 +332,65 @@ Do not say that a plan is safe. Do not claim that something was changed or teste
 
 export interface DevopsAdapters {
   cluster: Cluster;
+  changes: ClusterChanges;
   earlierReport: EarlierReport;
 }
 const noCluster = notConfigured('No cluster adapter is set up here');
+const noChanges = notConfigured('No adapter for restarts is set up here');
 const missing: DevopsAdapters = {
+  changes: { connected: noChanges, read: noChanges, annotatePods: noChanges },
   cluster: { connected: noCluster, list: noCluster, log: noCluster },
   earlierReport: notConfigured('Earlier reports cannot be read here'),
 };
 
+function workloadOf(text: string): Workload {
+  const [kind, namespace, name] = text.split('/') as [Workload['kind'], string, string];
+  return { kind, namespace, name };
+}
+
+/** The report of a restart. The numbers are all there is to say, so no model is asked. */
+function restartResult(
+  { restart, checked, cluster, namespace, unknowns }: z.output<typeof state>,
+  result: Pick<z.output<typeof restartReport>, 'outcome' | 'text' | 'at' | 'problems'>,
+) {
+  const resource = resourceOf(workloadOf(restart));
+  const { checkedAt, workloads, pods, problems } = cluster!;
+  const left = result.problems?.still.filter((item) => item.resource === resource).length;
+  const heading = {
+    finished: `${resource} was restarted.`,
+    unfinished: `${resource} was restarted, but its new pods do not all work.`,
+    not_done: `${resource} was not restarted.`,
+  }[result.outcome];
+  return {
+    done: {
+      request: `Restart ${restart}`,
+      summary: [
+        heading,
+        result.text,
+        left ? 'What was wrong with it before is still wrong, so look for the cause.' : '',
+      ]
+        .filter(Boolean)
+        .join(' '),
+      cluster: {
+        namespace,
+        checkedAt,
+        workloads,
+        pods,
+        problems: problems.map((item) => ({ ...item, likelyCause: '', fix: [], confirm: '' })),
+      },
+      plan: null,
+      restart: { resource, checks: checked!.checks, ...result },
+      unknowns,
+      followUps: [],
+    },
+  };
+}
+const notRestarted = (current: z.output<typeof state>, text: string) =>
+  restartResult(current, { outcome: 'not_done', text, at: null, problems: null });
+
 export function createDevopsAgent(adapters: Partial<DevopsAdapters> = {}) {
-  const { cluster, earlierReport } = { ...missing, ...adapters };
+  const { cluster, changes, earlierReport } = { ...missing, ...adapters };
+  const { check, restart, follow } = restartTools(changes);
   const inspect = inspectTool(cluster);
   // Asked by a tool, because a step on its own may not reach outside.
   const connected = defineTool({
@@ -358,33 +433,105 @@ export function createDevopsAgent(adapters: Partial<DevopsAdapters> = {}) {
 
   return defineAgent({
     id: 'devops',
-    version: '5',
+    version: '6',
     name: 'DevOps',
     description:
-      'Finds out why workloads in your Kubernetes cluster fail, and points out what is dangerous in a Terraform plan. It only reads.',
+      'Finds out why workloads in your Kubernetes cluster fail, and points out what is dangerous in a Terraform plan. It can restart a workload after approval.',
     isFor: [
       'Pods, services, autoscalers, volumes and nodes that do not work, and why',
       'What a Terraform plan would delete, replace or expose',
       'Checking after a fix which problems are gone',
       'A plan for bringing out a new image, or for going back to the revision before',
+      'Restarting one workload that you name, after approval, and checking whether it helped',
     ],
     isNotFor: [
-      'Changing the cluster or applying a plan',
+      'Any other change to the cluster, and applying a plan',
       'Saying that a plan is safe',
       'Secrets. It never asks the cluster for them',
       'Pipelines, Helm charts, cloud accounts and costs',
       'What an application does wrong while it runs. That is for Incident Response',
     ],
+    data: { readsPrivate: true, asksOutside: false },
     input,
     state,
     output: devopsReport,
-    tools: [connected, inspect, earlier],
-    limits: { maxSteps: 4, maxToolCalls: 5, maxTokens: 150_000 },
+    tools: [connected, inspect, earlier, check, restart, follow],
+    limits: { maxSteps: 5, maxToolCalls: 8, maxTokens: 150_000, maxActiveMs: 15 * 60_000 },
     start: ({ plan, ...rest }) => ({
-      next: 'inspect',
+      next: rest.restart ? 'prepareRestart' : 'inspect',
       state: { ...rest, plan: plan ? reviewPlan(plan) : null, cluster: null, unknowns: [] },
     }),
     steps: {
+      async prepareRestart({ state, call }) {
+        const of = workloadOf(state.restart);
+        const { isConnected } = await call(connected, {});
+        if (!isConnected) {
+          throw new RunError(
+            'NOTHING_TO_REVIEW',
+            'No Kubernetes cluster is connected for reading. An owner or admin can connect one in Settings.',
+          );
+        }
+        const checked = await call(check, of);
+        const seen = await call(inspect, { namespace: of.namespace });
+        const next = {
+          ...state,
+          namespace: of.namespace,
+          cluster: seen,
+          checked,
+          unknowns: seen.unknowns,
+        };
+        const obstacles = checked.checks.filter(({ state }) => state === 'blocked');
+        if (!obstacles.length) return { next: 'restart', state: next };
+        return notRestarted(next, obstacles.map(({ text }) => text).join(' '));
+      },
+
+      async restart({ state, call }) {
+        const of = workloadOf(state.restart);
+        const { uid, generation, checks } = state.checked!;
+        const resource = resourceOf(of);
+        const problems = state
+          .cluster!.problems.filter((item) => item.resource === resource)
+          .map(({ title }) => title);
+        try {
+          const { at } = await call(
+            restart,
+            { ...of, uid, generation },
+            {
+              reason: `The person who started this run asked for it. ${
+                problems.length
+                  ? `Problems found there now: ${problems.join('; ')}.`
+                  : 'No known problem was found there.'
+              }`,
+              impact: checks.map(({ text }) => text).join(' '),
+            },
+          );
+          return { next: 'follow', state: { ...state, restartedAt: at } };
+        } catch (error) {
+          return notRestarted(state, `${messageOf(error)}.`);
+        }
+      },
+
+      /** Only what the cluster says afterwards counts as success. */
+      async follow({ state, call }) {
+        const of = workloadOf(state.restart);
+        const { isFinished, text } = await call(follow, of);
+        const before = state.cluster!;
+        const after = await call(inspect, { namespace: of.namespace });
+        const problems = {
+          ...compareProblems(before.problems, after.problems),
+          isCertain: before.unknowns.length + after.unknowns.length === 0,
+        };
+        return restartResult(
+          { ...state, cluster: after, unknowns: after.unknowns },
+          {
+            outcome: isFinished ? 'finished' : 'unfinished',
+            text,
+            at: state.restartedAt!,
+            problems,
+          },
+        );
+      },
+
       async inspect({ state, call }) {
         const { isConnected } = await call(connected, {});
         if (!isConnected) {

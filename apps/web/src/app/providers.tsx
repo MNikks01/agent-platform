@@ -1,5 +1,6 @@
 'use client';
 import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { LazyMotion, MotionConfig } from 'motion/react';
 import { useState, type ReactNode } from 'react';
 import { ApiError } from '../lib/api.ts';
 
@@ -9,6 +10,8 @@ function signInAgain(error: unknown): void {
   const here = location.pathname + location.search;
   location.replace(`/sign-in?next=${encodeURIComponent(here)}`);
 }
+
+const features = () => import('../lib/motion-features.ts').then((module) => module.default);
 
 export function Providers({ children }: { children: ReactNode }) {
   const [client] = useState(
@@ -26,5 +29,16 @@ export function Providers({ children }: { children: ReactNode }) {
         },
       }),
   );
-  return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  return (
+    <QueryClientProvider client={client}>
+      <LazyMotion features={features} strict>
+        <MotionConfig
+          reducedMotion="user"
+          transition={{ duration: 0.45, ease: [0.2, 0.8, 0.2, 1] }}
+        >
+          {children}
+        </MotionConfig>
+      </LazyMotion>
+    </QueryClientProvider>
+  );
 }

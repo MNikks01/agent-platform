@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { cautionsOf, gradeOf } from './grades.ts';
+import { numberPassages } from './passages.ts';
+
+/** The passage that holds these words, as the model would name it. */
+const passageWith = (report: unknown, words: string) =>
+  [...numberPassages('x', report).passages.values()].find(({ text }) => text.includes(words))!;
 
 const incident = {
   summary: 'A memory limit may be the cause.',
@@ -51,12 +56,13 @@ describe('the grade of a passage', () => {
     ['an-unknown-agent', { evidence: ['anything at all'] }, 'anything at all', 'unverified'],
     ['devops', 'only one text', 'only one text', 'unverified'],
   ])('%s: %#', (agentId, report, quote, grade) => {
-    expect(gradeOf(agentId, report, quote)).toBe(grade);
+    expect(gradeOf(agentId, report, passageWith(report, quote))).toBe(grade);
   });
 
   it('is the most careful one where the passage stands twice', () => {
     const report = { ...incident, evidence: [{ title: 'The memory limit is too low' }] };
-    expect(gradeOf('incident-response', report, 'memory limit is too low')).toBe('unverified');
+    const passage = { path: ['evidence', '0', 'title'], text: 'The memory limit is too low' };
+    expect(gradeOf('incident-response', report, passage)).toBe('unverified');
   });
 });
 

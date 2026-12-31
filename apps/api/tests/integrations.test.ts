@@ -30,6 +30,14 @@ afterAll(async () => {
   server.close();
   await t.stop();
 });
+/** Looks like a key, and is none. */
+const PRIVATE = 'bm90IGEga2V5';
+const githubApp = {
+  type: 'github_app',
+  appId: '42',
+  installationId: '7',
+  privateKey: `-----BEGIN RSA PRIVATE KEY-----\n${PRIVATE}\n-----END RSA PRIVATE KEY-----\n`,
+};
 const credential = (password = SECRET) => ({ type: 'basic', username: 'me', password });
 
 it('stores a secret that no answer, audit entry or table shows', async () => {
@@ -52,6 +60,24 @@ it('stores a secret that no answer, audit entry or table shows', async () => {
   for (const text of [saved.body, listed.body, audit.body, JSON.stringify(stored.rows)]) {
     expect(text).not.toContain(SECRET);
   }
+});
+
+it('stores a GitHub App without showing its private key', async () => {
+  const saved = await owner.call('PUT', `${path}/github`, {
+    url: 'https://api.github.com',
+    credential: githubApp,
+  });
+  expect(saved.statusCode, saved.body).toBe(200);
+  expect(saved.json()).toMatchObject({ data: { kind: 'github', credentialType: 'github_app' } });
+  // Refused here already, so nothing is sent to GitHub.
+  const checked = await owner.call('POST', `${path}/github/check`);
+  expect(checked.json()).toMatchObject({
+    data: { ok: false, problem: expect.stringContaining('cannot be read') as string },
+  });
+  const listed = await owner.call('GET', path);
+  const audit = await owner.call('GET', `/workspaces/${workspaceId}/audit-logs`);
+  for (const { body } of [saved, checked, listed, audit]) expect(body).not.toContain(PRIVATE);
+  expect((await owner.call('DELETE', `${path}/github`)).statusCode).toBe(204);
 });
 
 it('checks a connection with the stored secret', async () => {
@@ -95,6 +121,17 @@ it('does not call internal addresses unless the operator allowed them', async ()
 
 it.each([
   ['an unknown kind', 'grafana', { url: 'https://x.test', credential: { type: 'none' } }],
+  [
+    'a GitHub App for another system',
+    'loki',
+    { url: 'https://api.github.com', credential: githubApp },
+  ],
+  ['a GitHub App of another server', 'github', { url: 'https://x.test', credential: githubApp }],
+  [
+    'GitHub without an App',
+    'github',
+    { url: 'https://api.github.com', credential: { type: 'bearer', token: 'a' } },
+  ],
   ['another protocol', 'loki', { url: 'file:///etc/passwd', credential: { type: 'none' } }],
   [
     'a password in the address',

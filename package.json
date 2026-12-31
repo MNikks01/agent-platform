@@ -1,6 +1,6 @@
 {
   "name": "agent-platform",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@12.26.0",
@@ -19,6 +19,7 @@
     "test:unit": "vitest run --project unit",
     "test:integration": "vitest run --project integration",
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test",
+    "eval:status": "node apps/worker/evals/status.ts",
     "eval:research": "node --env-file-if-exists=.env apps/worker/evals/research.ts",
     "eval:engineering": "node --env-file-if-exists=.env apps/worker/evals/engineering.ts",
     "eval:incident": "node --env-file-if-exists=.env apps/worker/evals/incident.ts",

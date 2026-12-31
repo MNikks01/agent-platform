@@ -5,7 +5,11 @@ import {
   type ModelResponse,
 } from '@platform/agent-runtime';
 import { createAgents } from '@platform/agents';
-import { createEngineeringAgent, type Advisories } from '@platform/agents/software-engineering';
+import {
+  createEngineeringAgent,
+  type Advisories,
+  type RepositoryChanges,
+} from '@platform/agents/software-engineering';
 import { createDockerSandbox, drive, prepareDockerSandbox } from '@platform/agents/evals/shared';
 import {
   engineeringCases,
@@ -13,6 +17,7 @@ import {
   seedRepositories,
 } from '@platform/agents/evals/software-engineering';
 import type { CodeReview, EngineeringReport } from '@platform/contracts';
+import { schema, withContext } from '@platform/database';
 import { existsSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { startRuntime, type Runtime } from './harness.ts';
@@ -592,8 +597,87 @@ describe('in the real runtime', () => {
     ]);
 
     const without = createAgents().get('software-engineering')!;
-    r.worker([without]);
+    const other = r.worker([without]);
     const failed = await r.waitFor(await r.start(without, inputFor(pager!)), 'FAILED');
     expect(failed.run.error).toMatchObject({ code: 'NOT_CONFIGURED' });
+    await other.stop();
+  });
+
+  it('opens a pull request only after approval, with exactly the files of the patch', async () => {
+    type Proposed = Parameters<RepositoryChanges['openPullRequest']>[0];
+    const opened: Proposed[] = [];
+    const url = 'https://github.com/seed/pager/pull/1';
+    const changes: RepositoryChanges = {
+      findBase: () => Promise.resolve('main'),
+      openPullRequest: (change) => {
+        opened.push(change);
+        return Promise.resolve({ url });
+      },
+    };
+    const agent = createEngineeringAgent({ sandbox: adapter, advisories, changes });
+    const ask = async () => {
+      const { model } = scripted([
+        [addTest, fix, ['write', { path: 'src/new file.js', content: 'export const ü = 1;\n' }]],
+        [finish],
+      ]);
+      const worker = r.worker([agent], model);
+      return { id: await r.start(agent, { ...inputFor(pager!), pullRequest: true }), worker };
+    };
+    const resultOf = async (id: string) =>
+      (await r.waitFor(id, 'COMPLETED')).run.output as EngineeringReport;
+
+    // The mode that every workspace starts with changes nothing outside.
+    const assisted = await ask();
+    expect((await resultOf(assisted.id)).pullRequest!.url).toBeNull();
+    await assisted.worker.stop();
+
+    await withContext(r.db, r.owner, (tx) =>
+      tx.insert(schema.agentSettings).values({
+        workspaceId: r.owner.workspaceId,
+        agentId: agent.id,
+        version: 1,
+        enabled: true,
+        mode: 'CONTROLLED',
+        changedBy: r.owner.userId,
+      }),
+    );
+    const rejected = await ask();
+    const first = await r.waitFor(rejected.id, 'WAITING_FOR_APPROVAL');
+    await r.decide(first.approvals[0]!.id, 'reject');
+    const without = await resultOf(rejected.id);
+    expect(without.pullRequest).toEqual({ url: null, problem: 'A person rejected this' });
+    expect(without.outcome).toBe('verified');
+    await rejected.worker.stop();
+    expect(opened).toEqual([]);
+
+    const { id, worker } = await ask();
+    const { approvals } = await r.waitFor(id, 'WAITING_FOR_APPROVAL');
+    expect(approvals[0]).toMatchObject({
+      target: 'https://github.com/seed/pager, into main',
+      risk: 'high',
+    });
+    const { patch } = approvals[0]!.parameters as { patch: string };
+    await r.decide(approvals[0]!.id, 'approve');
+    const report = await resultOf(id);
+    await worker.stop();
+    expect(report.pullRequest).toEqual({ url, problem: null });
+    expect(patch).toBe(report.patch);
+    expect(opened).toHaveLength(1);
+    const { written, deleted, branch, commit } = opened[0]!;
+    expect(branch).toMatch(/^agent-platform\/[0-9a-f]{12}$/);
+    expect(commit).toBe(report.commit);
+    expect(deleted).toEqual([]);
+    const texts = Object.fromEntries(
+      written.map(({ path, contents }) => [path, Buffer.from(contents, 'base64').toString()]),
+    );
+    expect(Object.keys(texts).sort()).toEqual([
+      'src/new file.js',
+      'src/pager.js',
+      'test/pager.test.js',
+    ]);
+    expect(texts['src/new file.js']).toBe('export const ü = 1;\n');
+    expect(texts['src/pager.js']).toBe(
+      pager!.files['src/pager.js']!.replace('Math.floor', 'Math.ceil'),
+    );
   });
 });

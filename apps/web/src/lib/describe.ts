@@ -19,6 +19,9 @@ const AUDIT_LABEL: Record<string, string> = {
   'tool.refused': 'An agent was stopped from using a tool',
   'integration.connected': 'Connected a system',
   'integration.removed': 'Removed a system',
+  'alerts.connected': 'Made a key for alerts',
+  'alerts.removed': 'Removed the key for alerts',
+  'alerts.run_started': 'An alert started a run',
   'agent.settings_changed': 'Changed an agent’s settings',
 };
 export const describeAudit = (action: string) => AUDIT_LABEL[action] ?? action;
@@ -28,6 +31,8 @@ export function describeInput(input: unknown): string {
   if (typeof input !== 'object' || !input) return 'Run';
   const values = input as Record<string, unknown>;
   if (isText(values.scenario)) return `Check: ${values.scenario}`;
+  if (isText(values.restart)) return `Restart ${values.restart}`;
+  if (isText(values.endSessionsOf)) return `End sessions of ${values.endSessionsOf}`;
   const text =
     values.question ??
     values.task ??

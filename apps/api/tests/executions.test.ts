@@ -102,6 +102,7 @@ async function follow(id: string, lastEventId?: number, stopAfter = Infinity) {
   });
   expect(response.status).toBe(200);
   expect(response.headers.get('content-type')).toBe('text/event-stream');
+  expect(response.headers.get('cache-control')).toContain('no-transform');
   const events: ExecutionEvent[] = [];
   let ended = false;
   let buffer = '';

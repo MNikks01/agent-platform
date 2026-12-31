@@ -8,6 +8,8 @@ export const evaluationRun = z.strictObject({
   prompts: z.array(z.string()).nullable(),
   /** Fingerprint of the cases with what they expect. Null: not recorded. */
   dataset: z.string().nullable(),
+  /** Fingerprint of the long texts in the agent's code. Missing: not recorded. */
+  instructions: z.string().optional(),
   model: z.string(),
   finishedAt: z.iso.datetime(),
   /** The code that was tested, from `git describe`. "-dirty" means it had uncommitted changes. */
@@ -24,6 +26,15 @@ export const evaluationRun = z.strictObject({
         /** How often it was tried, and how often it passed. Missing: once. */
         tries: z.number().int().min(2).optional(),
         passed: z.number().int().min(0).optional(),
+        /** Over all tries. `repeated`: the same call with the same input once more. Missing: not recorded. */
+        tools: z
+          .strictObject({
+            calls: z.number().int().min(0),
+            failed: z.number().int().min(0),
+            repeated: z.number().int().min(0),
+          })
+          .optional(),
+        durationMs: z.number().int().min(0).optional(),
       }),
     )
     .min(1),

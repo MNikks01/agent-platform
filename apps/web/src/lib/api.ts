@@ -1,5 +1,7 @@
 import type {
   accountDetail,
+  alertKey,
+  alertOverview,
   agentSummary,
   approval,
   AuditCheck,
@@ -18,6 +20,8 @@ import type { z } from 'zod';
 
 export type Account = z.infer<typeof accountDetail>;
 export type Agent = z.infer<typeof agentSummary>;
+export type AlertKey = z.infer<typeof alertKey>;
+export type AlertOverview = z.infer<typeof alertOverview>;
 export type Approval = z.infer<typeof approval>;
 export type { AuditCheck, PerformanceSummary };
 export type AuditEntry = z.infer<typeof auditEntry>;
