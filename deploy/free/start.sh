@@ -16,23 +16,27 @@ start() {
     for name in $(compgen -e); do
       [[ $keep == *" $name "* ]] || unset "$name"
     done
-    exec setpriv --reuid="$user" --regid="$user" --clear-groups --no-new-privs --bounding-set=-all "$@"
+    exec setpriv --reuid="$user" --regid="$user" --clear-groups --no-new-privs "$@"
   ) <&0 & # Without this, bash gives a program in the background an empty input.
   programs+=($!)
 }
 
 # Not `wait -n`: it forgets a program that was killed before the waiting began.
+# Not `kill -0`: a host may not let root send signals to other users' programs.
 all_run() {
   local program
   for program in "${programs[@]}"; do
-    kill -0 "$program" 2>/dev/null || return 1
+    [ -e "/proc/$program" ] || return 1
   done
 }
 
 stop() { # EXIT CODE
   trap - TERM INT
-  # shellcheck disable=SC2046 # one word for each program
-  kill $(jobs -p) 2>/dev/null || true
+  local program
+  for program in "${programs[@]}"; do
+    # Where signals are not allowed, the programs end with the container.
+    if [ -e "/proc/$program" ] && ! kill "$program" 2>/dev/null; then exit "$1"; fi
+  done
   wait
   exit "$1"
 }
