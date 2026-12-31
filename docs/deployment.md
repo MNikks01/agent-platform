@@ -106,7 +106,7 @@ and `restore` the newest backup.
 
 ## Free hosting without a server
 
-_Prepared on 31 December 2026. Rehearsed on a Mac, not tried at the three services yet._
+_Online at the three services since 31 December 2026. The sign-up mail and a run with live updates were not tried there yet._
 
 For trying the platform out, without a card and without a computer that has to stay on. Why it looks like this is in
 [ADR 21](adr/0021-one-container-on-a-free-host.md).
@@ -119,7 +119,8 @@ For trying the platform out, without a card and without a computer that has to s
 
 Without a card nobody can charge you: a service that reaches its limit stops until the next month.
 
-**What to expect.** After a quiet quarter of an hour the first visitor waits a minute or more. While Render sleeps nothing
+**What to expect.** After a quiet quarter of an hour the server sleeps. The first request then took 31 to 35 seconds, and once
+Render refused it at first with an error 502. Pages ask again by themselves; a form asks the person to try again. While Render sleeps nothing
 happens: no scheduled check, no mail, and an alert from outside only wakes it. A run goes on while somebody has the page
 open, and otherwise continues after the next visit. Redis starts empty each time, and the worker finds its work in PostgreSQL.
 All visitors share one rate limit, because behind Vercel the API cannot tell their addresses apart.
@@ -137,9 +138,12 @@ All visitors share one rate limit, because behind Vercel the API cannot tell the
    deploying after CI has passed. Its settings are those of the API, the worker and the signer in
    [`deploy/compose.yml`](../deploy/compose.yml), with `VARIANT=free`, the `DATABASE_URL` from step 2, `DATABASE_POOL_SIZE=5` and
    `WORKER_CONCURRENCY=1`. `API_ORIGIN` and `WEB_ORIGIN` are both the address at Vercel. The free plan blocks the usual ports for
-   mail, so `SMTP_URL` needs another one, such as 2465 at Resend.
+   mail, so `SMTP_URL` needs another one, such as 2465 at Resend. Paste only these settings, never the `.env` of your computer.
+   In the log, Redis may warn once of a "SECURITY ATTACK" from 127.0.0.1. That is most likely Render looking for open ports: Redis
+   closes the connection, needs a password and cannot be reached from outside.
 4. **Vercel:** a project from this repository with the root directory `apps/web`, `BACKEND_ORIGIN` set to the address at Render, and
-   `API_ORIGIN` to its own address.
+   `API_ORIGIN` to its own address. Vercel derives that address from the project's name; you can add another free one under
+   Settings, Domains. Deploy again after changing a setting.
 
 Migrate before each version that has new migrations, because Render's free plan cannot do it. Back up from your own computer:
 

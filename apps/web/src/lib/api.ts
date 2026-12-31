@@ -70,7 +70,17 @@ export async function api<T = void>(
     throw new ApiError(0, 'OFFLINE', 'The server cannot be reached. Check your connection.');
   }
   const text = await response.text();
-  const json: unknown = text ? JSON.parse(text) : undefined;
+  let json: unknown;
+  try {
+    json = text ? JSON.parse(text) : undefined;
+  } catch {
+    // Not our API: a proxy or the host answered in its place, for example while the server starts.
+    throw new ApiError(
+      Math.max(response.status, 502),
+      'NO_ANSWER',
+      'The server is not ready. It may be starting. Try again in a minute.',
+    );
+  }
   if (response.ok) return json as T;
   // Our routes wrap the error; the auth library's do not.
   const failure = json as { error?: { code: string; message: string } } & {
