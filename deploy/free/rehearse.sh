@@ -67,6 +67,11 @@ docker exec --user worker "$app" bash -c 'for p in /proc/[0-9]*; do
   grep --quiet "^SMTP_URL=" <<<"$own" && ! grep --quiet -E "^(AUDIT_|AUTH_SECRET)" <<<"$own"' ||
   fail 'the worker lacks its settings, or can read those of another program'
 echo 'ok: the settings are apart'
+docker exec "$app" bash -c 'for p in /proc/[0-9]*; do
+    name=$(cat "$p/comm" 2>/dev/null) || continue
+    case $name in node* | redis-server | MainThread) [ "$(stat -c %u "$p")" != 0 ] || exit 1 ;; esac
+  done' || fail 'a program runs as root'
+echo 'ok: no program runs as root'
 
 docker stats --no-stream --format 'memory: {{.MemUsage}}' "$app"
 docker stop --time 30 "$app" >/dev/null

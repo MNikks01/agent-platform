@@ -64,8 +64,10 @@ HEALTHCHECK --interval=10s --timeout=3s --start-period=15s \
   CMD ["node", "-e", "fetch('http://127.0.0.1:' + (process.env.PORT ?? 4000) + '/health/live').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
 CMD ["node", "--import", "./packages/observability/src/telemetry.ts", "apps/api/src/main.ts"]
 
-# For a free host (docs/deployment.md). Starts as root, so that each program can get a user of its own.
+# For a free host (docs/deployment.md). Only the start script is root. It gives each program a user of its own,
+# without rights, so that the worker cannot read the signing key. deploy/free/rehearse.sh checks that.
 FROM app AS free
+# nosemgrep: dockerfile.security.last-user-is-root.last-user-is-root
 USER root
 RUN apt-get update && apt-get install --yes --no-install-recommends redis-server \
   && rm -rf /var/lib/apt/lists/* \
