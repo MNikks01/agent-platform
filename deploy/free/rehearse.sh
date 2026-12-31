@@ -48,7 +48,8 @@ docker run --detach --name "$app" --network "$net" --memory 512m --memory-swap 5
   --env API_ORIGIN=https://app.example.com --env WEB_ORIGIN=https://app.example.com \
   --env AUTH_SECRET="$(openssl rand -base64 48)" --env ENCRYPTION_KEYS="$(openssl rand -base64 32)" \
   --env AUDIT_SIGNING_KEY="$(openssl genpkey -algorithm ed25519 -outform DER | openssl base64 -A)" \
-  --env SMTP_URL=smtp://127.0.0.1:2465 --env MAIL_FROM=no-reply@example.com "$image" >/dev/null
+  --env SMTP_URL=smtp://127.0.0.1:2465 --env MAIL_FROM=no-reply@example.com \
+  --env WORKER_AGENTS=diagnostic,devops --env TAVILY_API_KEY=rehearsal "$image" >/dev/null
 ready="fetch('http://127.0.0.1:10000/health/ready').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
 within 90 'the API is ready' docker exec "$app" node -e "$ready"
 within 60 'the worker runs' logged '"worker started"'
@@ -64,7 +65,11 @@ docker exec --user worker "$app" bash -c 'for p in /proc/[0-9]*; do
       own=$(tr "\0" "\n" < "$p/environ")
     fi
   done
-  grep --quiet "^SMTP_URL=" <<<"$own" && ! grep --quiet -E "^(AUDIT_|AUTH_SECRET)" <<<"$own"' ||
+  # All of its settings, also those at the end of a line in start.sh.
+  for name in REDIS_URL SMTP_URL WORKER_AGENTS TAVILY_API_KEY; do
+    grep --quiet "^$name=" <<<"$own" || exit 1
+  done
+  ! grep --quiet -E "^(AUDIT_|AUTH_SECRET)" <<<"$own"' ||
   fail 'the worker lacks its settings, or can read those of another program'
 echo 'ok: the settings are apart'
 docker exec "$app" bash -c 'for p in /proc/[0-9]*; do
