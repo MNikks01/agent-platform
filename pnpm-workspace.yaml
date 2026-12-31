@@ -20,3 +20,5 @@ overrides:
   better-auth>drizzle-kit: '-'
   # linkedom's parser pins a version that hostile pages can stall. linkedom does not use it itself.
   htmlparser2>domutils: ^4.1.0
+  # @fastify/static and e2b still ask for 14, which has GHSA-ph72-6qx5-m2gq and GHSA-w4g8-mp59-hhc3.
+  glob: ^15.0.14
