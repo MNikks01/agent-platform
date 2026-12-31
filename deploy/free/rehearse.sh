@@ -43,13 +43,20 @@ docker run --rm --network "$net" --env DATABASE_URL="$url" \
   --env DATABASE_ADMIN_URL="postgres://neondb_owner:$password@$db:5432/neondb" \
   "$image" node packages/database/src/migrate.ts
 
-docker run --detach --name "$app" --network "$net" --memory 512m --memory-swap 512m \
-  --env DATABASE_URL="$url" --env DATABASE_POOL_SIZE=5 --env WORKER_CONCURRENCY=1 \
-  --env API_ORIGIN=https://app.example.com --env WEB_ORIGIN=https://app.example.com \
-  --env AUTH_SECRET="$(openssl rand -base64 48)" --env ENCRYPTION_KEYS="$(openssl rand -base64 32)" \
-  --env AUDIT_SIGNING_KEY="$(openssl genpkey -algorithm ed25519 -outform DER | openssl base64 -A)" \
-  --env SMTP_URL=smtp://127.0.0.1:2465 --env MAIL_FROM=no-reply@example.com \
-  --env WORKER_AGENTS=diagnostic,devops --env TAVILY_API_KEY=rehearsal "$image" >/dev/null
+auth_secret=$(openssl rand -base64 48) encryption_keys=$(openssl rand -base64 32)
+signing_key=$(openssl genpkey -algorithm ed25519 -outform DER | openssl base64 -A)
+# Render lets root change its user, but refused to change more. Nobody knows if it may signal other users.
+run_app() { # MORE RIGHTS...
+  docker run --detach --name "$app" --network "$net" --memory 512m --memory-swap 512m \
+    --cap-drop ALL --cap-add SETUID --cap-add SETGID "$@" \
+    --env DATABASE_URL="$url" --env DATABASE_POOL_SIZE=5 --env WORKER_CONCURRENCY=1 \
+    --env API_ORIGIN=https://app.example.com --env WEB_ORIGIN=https://app.example.com \
+    --env AUTH_SECRET="$auth_secret" --env ENCRYPTION_KEYS="$encryption_keys" \
+    --env AUDIT_SIGNING_KEY="$signing_key" \
+    --env SMTP_URL=smtp://127.0.0.1:2465 --env MAIL_FROM=no-reply@example.com \
+    --env WORKER_AGENTS=diagnostic,devops --env TAVILY_API_KEY=rehearsal "$image" >/dev/null
+}
+run_app --cap-add KILL
 ready="fetch('http://127.0.0.1:10000/health/ready').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
 within 90 'the API is ready' docker exec "$app" node -e "$ready"
 within 60 'the worker runs' logged '"worker started"'
@@ -85,8 +92,11 @@ echo 'ok: it stops by itself'
 
 docker start "$app" >/dev/null
 within 90 'it starts again' docker exec "$app" node -e "$ready"
+docker rm --force "$app" >/dev/null
+run_app
+within 90 'it is ready where root may not send signals' docker exec "$app" node -e "$ready"
 kill_redis() {
-  docker exec "$app" bash -c 'for p in /proc/[0-9]*; do
+  docker exec --user redis "$app" bash -c 'for p in /proc/[0-9]*; do
       if grep --quiet redis-server "$p/comm"; then kill -9 "${p#/proc/}" && exit; fi
     done
     exit 1'
