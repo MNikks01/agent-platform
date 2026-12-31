@@ -14,7 +14,7 @@ Nobody pushes to `main` or `development`; changes arrive by pull request.
 **Release.** Raise `version` in `package.json` on a `chore/` branch, merge it, then:
 
 ```bash
-gh pr create --base main --head development --title "chore(release): v0.4.0"
+gh pr create --base main --head development --title "chore(release): v0.5.0"
 ```
 
 **Hotfix.** For a fault in released code that cannot wait. Raise the patch version in the same branch.
