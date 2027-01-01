@@ -71,6 +71,28 @@ test('runs can be cancelled, stop at their limits and are listed', async ({ page
   await inspect(page, 'runs');
 });
 
+test('a page that waits for a slow server shows its outline and says why', async ({ page }) => {
+  const email = await signUp(page, 'Sofia');
+  await signIn(page, email);
+  await newWorkspace(page);
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route(/\/api\/v1\/agents$/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.reload();
+  await page.getByRole('link', { name: 'Agents', exact: true }).click();
+  await expect(page.getByRole('status').first()).toHaveText('Loading');
+  await expect(page.getByRole('status').first()).toContainText('the server has to start first', {
+    timeout: 10_000,
+  });
+  await inspect(page, 'loading');
+  answer();
+  await expect(page.getByRole('link', { name: 'Diagnostic' })).toBeVisible();
+  await expect(page.getByRole('status')).toHaveCount(0);
+});
+
 test('an invited viewer can watch but not act, and loses access when removed', async ({
   page,
   browser,

@@ -13,7 +13,8 @@ export default function AccountPage() {
     queryKey: ['account'],
     queryFn: () => api<{ data: Account }>('GET', '/account'),
   });
-  if (!account.data) return account.error ? <Failure error={account.error} /> : <Loading />;
+  if (!account.data)
+    return account.error ? <Failure error={account.error} /> : <Loading shape="page" />;
   const { name, email, twoFactorEnabled, sessions } = account.data.data;
   return (
     <>

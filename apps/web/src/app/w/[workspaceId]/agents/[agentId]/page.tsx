@@ -23,7 +23,7 @@ export default function AgentPage() {
       ),
     staleTime: 0,
   });
-  if (!agents) return error ? <Failure error={error} /> : <Loading />;
+  if (!agents) return error ? <Failure error={error} /> : <Loading shape="page" />;
   const agent = agents.find(({ id }) => id === agentId);
   if (!agent) return <p>There is no such agent, or your role may not use it.</p>;
   const history = runs.data?.data ?? [];

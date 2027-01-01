@@ -40,7 +40,7 @@ export default function Run() {
   const entries = useMemo(() => toTimeline(events), [events]);
   const [arrived] = useState(() => Date.now());
   const [selected, setSelected] = useState<string>();
-  if (!run.data) return run.error ? <Failure error={run.error} /> : <Loading />;
+  if (!run.data) return run.error ? <Failure error={run.error} /> : <Loading shape="page" />;
   const { data } = run;
   const started = events[0]?.createdAt ?? data.createdAt;
   const call = data.toolExecutions.find((tool) => tool.id === selected);

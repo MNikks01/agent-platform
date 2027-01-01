@@ -64,7 +64,7 @@ export default function Overview() {
           </Link>
         </div>
       )}
-      {(usage.isPending || recent.isPending) && <Loading />}
+      {(usage.isPending || recent.isPending) && <Loading shape="charts" />}
       {recent.isSuccess && !runs.length && (
         <p className="max-w-prose text-soft">
           Nothing has run here yet.

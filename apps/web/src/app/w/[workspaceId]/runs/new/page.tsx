@@ -8,7 +8,7 @@ export default function NewRun() {
   const agents = useAgents();
   const [chosen, setChosen] = useState<string>();
   const agent = agents.data?.find((a) => a.id === chosen) ?? agents.data?.[0];
-  if (!agent) return agents.error ? <Failure error={agents.error} /> : <Loading />;
+  if (!agent) return agents.error ? <Failure error={agents.error} /> : <Loading shape="page" />;
   return (
     <>
       <PageHead title="Start a run" />
