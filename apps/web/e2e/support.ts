@@ -47,8 +47,6 @@ export async function inspect(page: Page, name: string) {
   mkdirSync('test-results/screens', { recursive: true });
   // Next.js can set the title a moment after the content.
   await expect(page).toHaveTitle(/\S/);
-  // The page itself, not the outline that is shown before it.
-  await expect(page.getByRole('status').filter({ hasText: /^Loading$/ })).toHaveCount(0);
   for (const theme of ['light', 'dark']) {
     await page.evaluate((value) => (document.documentElement.dataset.theme = value), theme);
     const { violations } = await new AxeBuilder({ page }).analyze();

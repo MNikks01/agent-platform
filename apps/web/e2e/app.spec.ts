@@ -43,6 +43,7 @@ test('a new person signs up, runs the diagnostic agent and approves its request'
 
   await page.getByRole('link', { name: /Approvals/ }).click();
   await expect(page.getByRole('link', { name: /Approvals 1 waiting/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Approve once' })).toBeVisible();
   await inspect(page, 'approvals');
   await page.getByRole('button', { name: 'Approve once' }).click();
   await expect(page.getByText('Nothing is waiting')).toBeVisible();
@@ -1178,6 +1179,7 @@ test('the overview, usage, agent and audit screens show what really happened', a
   await inspect(page, 'settings with export');
 
   await page.getByRole('link', { name: 'Agents', exact: true }).click();
+  await expect(page.getByRole('link', { name: 'DevOps' })).toBeVisible();
   await inspect(page, 'agents');
   await page.getByRole('link', { name: 'DevOps' }).click();
   await expect(page.getByText('It has not run here yet.')).toBeVisible();
