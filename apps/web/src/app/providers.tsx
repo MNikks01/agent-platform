@@ -2,7 +2,7 @@
 import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { LazyMotion, MotionConfig } from 'motion/react';
 import { useState, type ReactNode } from 'react';
-import { ApiError } from '../lib/api.ts';
+import { ApiError, askAgain } from '../lib/api.ts';
 
 /** A lost session is handled once, here, whichever request notices it. */
 function signInAgain(error: unknown): void {
@@ -22,9 +22,7 @@ export function Providers({ children }: { children: ReactNode }) {
         defaultOptions: {
           queries: {
             staleTime: 5_000,
-            // Asking again helps only if the server was unwell.
-            retry: (count, error) =>
-              count < 2 && error instanceof ApiError && (error.status === 0 || error.status >= 500),
+            retry: askAgain,
           },
         },
       }),

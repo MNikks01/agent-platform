@@ -119,8 +119,8 @@ For trying the platform out, without a card and without a computer that has to s
 
 Without a card nobody can charge you: a service that reaches its limit stops until the next month.
 
-**What to expect.** After a quiet quarter of an hour the server sleeps. The first request then took 31 to 35 seconds, and once
-Render refused it at first with an error 502. Pages ask again by themselves; a form asks the person to try again. While Render sleeps nothing
+**What to expect.** After a quiet quarter of an hour the server sleeps. The first request then took 31 to 35 seconds, and
+before that Render can refuse requests for some seconds with an error 502. Pages ask again by themselves for about a minute; a form asks the person to try again. While Render sleeps nothing
 happens: no scheduled check, no mail, and an alert from outside only wakes it. A run goes on while somebody has the page
 open, and otherwise continues after the next visit. Redis starts empty each time, and the worker finds its work in PostgreSQL.
 All visitors share one rate limit, because behind Vercel the API cannot tell their addresses apart.

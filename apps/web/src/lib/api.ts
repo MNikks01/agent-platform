@@ -48,6 +48,15 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Asking again helps only if the server was unwell. One that is starting needs up to a minute, which
+ * six pauses cover, because each is twice as long as the one before.
+ */
+export const askAgain = (count: number, error: unknown) =>
+  error instanceof ApiError &&
+  (error.status === 0 || error.status >= 500) &&
+  count < (error.code === 'NO_ANSWER' ? 6 : 2);
+
 /** The root layout writes the origin into the page. */
 export const apiUrl = (path: string) =>
   `${document.documentElement.dataset.apiOrigin}/api/v1${path}`;
