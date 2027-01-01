@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { api } from './api.ts';
+import { api, ApiError, askAgain } from './api.ts';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -20,4 +20,14 @@ it.each([
 it('keeps the errors of the API', async () => {
   answer('{"error":{"code":"NOT_FOUND","message":"Route not found"}}', 404);
   await expect(api('GET', '/nothing')).rejects.toMatchObject({ status: 404, code: 'NOT_FOUND' });
+});
+
+it.each([
+  ['NO_ANSWER', 502, 5, true],
+  ['NO_ANSWER', 502, 6, false],
+  ['UNAVAILABLE', 503, 1, true],
+  ['UNAVAILABLE', 503, 2, false],
+  ['NOT_FOUND', 404, 0, false],
+])('asks again after %s (%i), failed before: %i -> %s', (code, status, count, expected) => {
+  expect(askAgain(count, new ApiError(status, code, ''))).toBe(expected);
 });
