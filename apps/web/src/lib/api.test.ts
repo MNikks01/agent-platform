@@ -8,13 +8,15 @@ function answer(body: string, status: number) {
   vi.stubGlobal('fetch', () => Promise.resolve(new Response(body, { status })));
 }
 
-// A host whose service sleeps answers for it with a page of its own.
 it.each([
-  [502, 502],
-  [200, 502],
-])('treats a page in place of an answer (%i) as a server that is unwell', async (sent, status) => {
-  answer('<!DOCTYPE html><title>502</title>', sent);
-  await expect(api('GET', '/workspaces')).rejects.toMatchObject({ status, code: 'NO_ANSWER' });
+  // A host whose service sleeps answers for it with a page of its own.
+  [502, 'NO_ANSWER'],
+  // The pages of this app itself, when API_ORIGIN is wrong.
+  [404, 'WRONG_ANSWER'],
+  [200, 'WRONG_ANSWER'],
+])('tells a server that starts from a wrong address (%i)', async (status, code) => {
+  answer('<!DOCTYPE html><title>A page</title>', status);
+  await expect(api('GET', '/workspaces')).rejects.toMatchObject({ status, code });
 });
 
 it('keeps the errors of the API', async () => {
@@ -28,6 +30,7 @@ it.each([
   ['UNAVAILABLE', 503, 1, true],
   ['UNAVAILABLE', 503, 2, false],
   ['NOT_FOUND', 404, 0, false],
+  ['WRONG_ANSWER', 200, 0, false],
 ])('asks again after %s (%i), failed before: %i -> %s', (code, status, count, expected) => {
   expect(askAgain(count, new ApiError(status, code, ''))).toBe(expected);
 });

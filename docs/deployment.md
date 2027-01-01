@@ -143,7 +143,7 @@ All visitors share one rate limit, because behind Vercel the API cannot tell the
    closes the connection, needs a password and cannot be reached from outside.
 4. **Vercel:** a project from this repository with the root directory `apps/web`, `BACKEND_ORIGIN` set to the address at Render, and
    `API_ORIGIN` to its own address. Vercel derives that address from the project's name; you can add another free one under
-   Settings, Domains. Deploy again after changing a setting.
+   Settings, Domains. Write both addresses with `https://`: a wrong one ends the build. Deploy again after changing a setting.
 
 Migrate before each version that has new migrations, because Render's free plan cannot do it. Back up from your own computer:
 

@@ -84,11 +84,17 @@ export async function api<T = void>(
     json = text ? JSON.parse(text) : undefined;
   } catch {
     // Not our API: a proxy or the host answered in its place, for example while the server starts.
-    throw new ApiError(
-      Math.max(response.status, 502),
-      'NO_ANSWER',
-      'The server is not ready. It may be starting. Try again in a minute.',
-    );
+    throw response.status >= 500
+      ? new ApiError(
+          response.status,
+          'NO_ANSWER',
+          'The server is not ready. It may be starting. Try again in a minute.',
+        )
+      : new ApiError(
+          response.status,
+          'WRONG_ANSWER',
+          'This site asks for its data at a wrong address. Its operator has to correct API_ORIGIN.',
+        );
   }
   if (response.ok) return json as T;
   // Our routes wrap the error; the auth library's do not.
