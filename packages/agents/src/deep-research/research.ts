@@ -133,7 +133,8 @@ const researchTools = ({ search, readPage, earlierResearch }: ResearchAdapters) 
     risk: 'low',
     effect: 'reads',
     repeatable: true,
-    timeoutMs: 30_000,
+    // Fetching and, on a slow server, up to a minute for extracting the text.
+    timeoutMs: 80_000,
     maxOutputBytes: 300_000,
     maxPerMinute: 120,
     target: ({ url }) => url,

@@ -261,7 +261,8 @@ describe('reading a page', () => {
     const started = Date.now();
     const beat = { count: 0 };
     const timer = setInterval(() => beat.count++, 50);
-    await read('/deep').catch((error: unknown) =>
+    const readPage = createPageReader({ ...local, extractTimeoutMs: 10_000 });
+    await readPage(`${origin}/deep`, { signal }).catch((error: unknown) =>
       expect(error).toMatchObject({ code: expect.stringMatching(/^PAGE_/) as string }),
     );
     clearInterval(timer);

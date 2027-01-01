@@ -4,11 +4,16 @@ import { Worker } from 'node:worker_threads';
 import { fetchPublic, type FetchPublicOptions } from './fetch-public.ts';
 import { readPdf } from './read-pdf.ts';
 
-const EXTRACT_TIMEOUT_MS = 10_000;
+// A large page needs 0.4 seconds of a fast processor. The free host gives a tenth of a slow one to up
+// to four pages at once, where 10 seconds were too few for every third page.
+const EXTRACT_TIMEOUT_MS = 60_000;
 
-export function createPageReader(
-  options: Pick<FetchPublicOptions, 'isAllowed'> = {},
-): ResearchAdapters['readPage'] {
+export function createPageReader({
+  extractTimeoutMs = EXTRACT_TIMEOUT_MS,
+  ...options
+}: Pick<FetchPublicOptions, 'isAllowed'> & {
+  extractTimeoutMs?: number;
+} = {}): ResearchAdapters['readPage'] {
   return async (address, { signal }) => {
     const { url, contentType, body } = await fetchPublic(address, { ...options, signal });
     const [type = '', ...parameters] = contentType.toLowerCase().split(';');
@@ -27,7 +32,7 @@ export function createPageReader(
         `it is "${kind || 'unknown'}", not a web page or a PDF`,
       );
     }
-    const page = await extract(raw, signal);
+    const page = await extract(raw, signal, extractTimeoutMs);
     if (!page.text) throw new ToolError('PAGE_EMPTY', 'it has no readable text');
     return { url, ...page };
   };
@@ -42,14 +47,14 @@ function decode(body: Buffer, charset: string): string {
   }
 }
 
-function extract(html: string, signal: AbortSignal): Promise<Omit<Page, 'url'>> {
+function extract(html: string, signal: AbortSignal, timeoutMs: number): Promise<Omit<Page, 'url'>> {
   return new Promise((resolve, reject) => {
     const thread = new Worker(new URL('./extract-text.ts', import.meta.url), {
       workerData: html,
       env: {},
       resourceLimits: { maxOldGenerationSizeMb: 256 },
     });
-    const limit = AbortSignal.any([signal, AbortSignal.timeout(EXTRACT_TIMEOUT_MS)]);
+    const limit = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
     const fail = (cause?: unknown) => {
       void thread.terminate();
       reject(new ToolError('PAGE_FAILED', 'its text could not be extracted', { cause }));
