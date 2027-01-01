@@ -22,7 +22,7 @@ export default function Evaluations() {
         come with this version of the product. They say nothing about your own runs.
       </PageHead>
       <Failure error={error} />
-      {!data && !error && <Loading />}
+      {!data && !error && <Loading shape="charts" />}
       {tested.length > 0 && (
         <Panel title="Newest test of each agent" className="mb-12">
           <Bars

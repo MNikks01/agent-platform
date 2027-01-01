@@ -2,7 +2,7 @@
 import type { ExecutionStatus } from '@platform/contracts';
 import * as m from 'motion/react-m';
 import Link from 'next/link';
-import { useEffect, useId, useRef, type ComponentProps, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { messageOf } from '../lib/api.ts';
 import { STATUS_LABEL } from '../lib/format.ts';
 
@@ -67,12 +67,62 @@ export function Failure({ error }: { error: unknown }) {
   );
 }
 
-export const Loading = () => (
-  <p role="status" className="flex items-center gap-3 text-soft">
-    <span aria-hidden className="h-5 w-1 animate-pulse rounded-full bg-mark" />
-    Loading
-  </p>
+const Bone = ({ className }: { className: string }) => (
+  <span className={`block animate-pulse rounded-md bg-line/60 ${className}`} />
 );
+
+const BONES = {
+  list: (
+    <div className="border-t border-line">
+      {['w-1/3', 'w-1/2', 'w-2/5', 'w-1/4', 'w-1/3'].map((width, row) => (
+        <div key={row} className="flex items-center gap-5 border-b border-line py-5">
+          <Bone className="size-9 shrink-0" />
+          <div className="grow space-y-2.5">
+            <Bone className={`h-4 ${width}`} />
+            <Bone className="h-3 w-3/4" />
+          </div>
+        </div>
+      ))}
+    </div>
+  ),
+  charts: (
+    <div className="grid gap-6 xl:grid-cols-[minmax(0,1.9fr)_minmax(0,1fr)]">
+      <Bone className="h-44 rounded-xl xl:col-span-2" />
+      <Bone className="h-64 rounded-xl" />
+      <Bone className="h-64 rounded-xl" />
+    </div>
+  ),
+  page: (
+    <div className="space-y-4">
+      <Bone className="h-8 w-56 max-w-full" />
+      <Bone className="h-4 w-96 max-w-full" />
+      <Bone className="mt-8 h-40 rounded-xl" />
+      <Bone className="h-4 w-4/5" />
+      <Bone className="h-4 w-2/3" />
+    </div>
+  ),
+};
+
+const SLOW_MS = 5_000;
+
+/** The outline of what will appear. If that takes long, it says why. */
+export function Loading({ shape = 'list' }: { shape?: keyof typeof BONES }) {
+  const [isSlow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), SLOW_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  return (
+    <div>
+      <p role="status" className={isSlow ? 'mb-6 text-soft' : 'sr-only'}>
+        {isSlow
+          ? 'Still loading. After a quiet time the server has to start first, which can take a minute.'
+          : 'Loading'}
+      </p>
+      <div aria-hidden>{BONES[shape]}</div>
+    </div>
+  );
+}
 
 const STATUS_STYLE: Partial<Record<ExecutionStatus, string>> = {
   WAITING_FOR_APPROVAL: 'text-wait font-semibold',

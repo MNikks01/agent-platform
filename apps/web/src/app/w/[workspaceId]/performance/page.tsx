@@ -135,7 +135,7 @@ export default function Performance() {
         />
       </div>
       <Failure error={error} />
-      {!data && !error && <Loading />}
+      {!data && !error && <Loading shape="charts" />}
       {data && (
         <div className="space-y-12">
           {data.hidden && (

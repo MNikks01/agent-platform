@@ -27,7 +27,7 @@ export default function Usage() {
       </PageHead>
       <Period days={days} onChange={setDays} />
       <Failure error={error} />
-      {!data && !error && <Loading />}
+      {!data && !error && <Loading shape="charts" />}
       {data && (
         <div className="space-y-12">
           <div className="grid gap-6 xl:grid-cols-[minmax(0,1.9fr)_minmax(0,1fr)]">

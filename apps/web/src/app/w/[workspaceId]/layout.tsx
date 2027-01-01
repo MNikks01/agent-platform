@@ -57,7 +57,7 @@ export default function WorkspaceLayout({ children }: { children: ReactNode }) {
             <Link href="/">Go to your workspaces</Link>
           </div>
         ) : (
-          <Loading />
+          <Loading shape="page" />
         )}
       </main>
     </div>
