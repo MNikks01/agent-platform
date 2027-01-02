@@ -304,8 +304,8 @@ importers:
         specifier: ^6.0.0
         version: 6.0.0
       '@fontsource-variable/atkinson-hyperlegible-mono':
-        specifier: ^5.3.1
-        version: 5.3.1
+        specifier: ^6.0.0
+        version: 6.0.0
       '@fontsource-variable/atkinson-hyperlegible-next':
         specifier: ^5.3.1
         version: 5.3.1
@@ -1213,8 +1213,8 @@ packages:
   '@fontsource-variable/archivo@6.0.0':
     resolution: {integrity: sha512-dWLt400bTsv722kvSHbtY82TljY6zreUEJijKQtJfbrR3hv9jO/xknO0wrYQegcWAe0Ymf3HGjjJ6cuAb01QyA==}
 
-  '@fontsource-variable/atkinson-hyperlegible-mono@5.3.1':
-    resolution: {integrity: sha512-IH4JIbT3nCSfE59JmTNwR4WEixnvHmPDAWSO3v9hnamV4dn96418CjW1Y9YpaoqOH+TWZvbxxkaFflgfNlncCQ==}
+  '@fontsource-variable/atkinson-hyperlegible-mono@6.0.0':
+    resolution: {integrity: sha512-APQCMD2UqhVzEke3OT5FBdYo6h3C9mfXcpWxZlZ0dwOe3fIOPl2Y77xS02H9oMhhkV7PHRhaEMSRj3icUCbWiQ==}
 
   '@fontsource-variable/atkinson-hyperlegible-next@5.3.1':
     resolution: {integrity: sha512-5WrRLGrLfPmNgLWayN2e5PF7VUk6UE9D1FhQ0QVWZJ4vvCyet5+4n0egqBYTtituEr6JGl/L3DUk2Rd11sl3uA==}
@@ -4560,7 +4560,7 @@ snapshots:
 
   '@fontsource-variable/archivo@6.0.0': {}
 
-  '@fontsource-variable/atkinson-hyperlegible-mono@5.3.1': {}
+  '@fontsource-variable/atkinson-hyperlegible-mono@6.0.0': {}
 
   '@fontsource-variable/atkinson-hyperlegible-next@5.3.1': {}
 
